@@ -104,6 +104,28 @@ Gaps found and fixed in both themes:
   `rgb(245,248,250)` (Cloud) with `rgb(11,31,51)` ink; Inter in both; the
   sign-in primary button computes `rgb(11,31,51)` navy ink on teal; the
   onboarding "Getting started" step 1 renders in both themes.
+### Re-verified from the published bytes
+
+The delivered file was downloaded again from the public release URL and
+measured, rather than trusting the build directory:
+
+```
+asset    NIKA-AI-HUB-Setup-1.0.0-rc.79.exe   120,098,436 bytes
+sha256   8f04de2d498c8081dc21642879b77a9f977ce5a1aaa0def147f679ba378c87e6
+manifest (releases/latest)  version 1.0.0-rc.79  size 120098436  sha256 identical
+PE       FileVersion 1.0.0-rc.79  ProductVersion 1.0.0-rc.79
+         ProductName "NIKA Hub"  CompanyName "OTSI Ltd"
+payload  modern-wizard.bmp 164x314: #0B1F33 97.6 %, #17C3AE present,
+         no #3D2B1F, no #C0D930
+         modern-header.bmp 150x57: #0B1F33 78.7 %, #17C3AE 11.1 %,
+         no #3D2B1F, no #C0D930
+         resources/app.asar contains "Create account" and 1.0.0-rc.79
+```
+
+`checkUpdate()` against that live feed: installed `1.0.0-rc.76` and
+`1.0.0-rc.78` → `update_available`, latest `1.0.0-rc.79`, size and sha256 the
+values above; installed `1.0.0-rc.79` → `up_to_date`.
+
 - Sign-in entry points, driven in the running app at 884 px: the card shows a
   Sign in / Create account switch; clicking Create account changed the heading
   to "Create your owner account", the label to "Owner name", the button to
