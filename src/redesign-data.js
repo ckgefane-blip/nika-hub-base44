@@ -492,6 +492,8 @@ function buildHubData(db, port, setting) {
     language: languageName(L.language),
     logLevel: str(liveSettings.logLevel) || 'Unknown',
     density: str(L.density) || 'comfortable',
+    /* the owner's sidebar width, stored by /api/settings */
+    sidebarWidth: num(liveSettings.sidebarWidth) || 0,
     healthInterval: str(L.healthInterval),
     lastRestart: '', // the live-data layer exposes no restart timestamp
   };

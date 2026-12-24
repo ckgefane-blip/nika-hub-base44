@@ -1889,7 +1889,8 @@ const SETTINGS_ALLOWLIST=new Set(['paid_ceiling_usd','default_classification','l
  'routing_tier_order','advanced_routing','routing_profile','routing_exhausted','routing_features',
  'routing_retries','density','failover_on429','failover_on5xx','failover_onTimeout',
  'gateway_name','default_provider','default_model','request_timeout_s','log_level',
- 'activity_retention','auto_retry','stream_responses','require_local_key','task_rules','chain_disabled']);
+ 'activity_retention','auto_retry','stream_responses','require_local_key','task_rules','chain_disabled',
+ 'sidebar_width']);
 route('POST','/api/settings',async(req,res)=>{const b=await body(req);
  const unknownKeys=Object.keys(b).filter(k=>!k.startsWith('confirm_')&&!SETTINGS_ALLOWLIST.has(k));
  if(unknownKeys.length)return err(res,400,'unknown_setting',
@@ -1898,6 +1899,11 @@ route('POST','/api/settings',async(req,res)=>{const b=await body(req);
   return err(res,400,'invalid_classification','default_classification must be public, internal, confidential or restricted. Nothing was saved.');
  if(b.theme!==undefined&&!['system','light','dark'].includes(String(b.theme)))
   return err(res,400,'invalid_theme','theme must be system, light or dark. Nothing was saved.');
+ /* The console's sidebar width, in pixels: a whole number the drag handler
+    can produce, bounded so the rail always leaves the content its room. */
+ if(b.sidebar_width!==undefined&&(!/^\d+$/.test(String(b.sidebar_width))||
+  +b.sidebar_width<180||+b.sidebar_width>480))
+  return err(res,400,'invalid_sidebar_width','sidebar_width must be a whole number of pixels between 180 and 480. Nothing was saved.');
  if(b.owner_avatar!==undefined&&b.owner_avatar!==null&&b.owner_avatar!==''
   &&!/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(String(b.owner_avatar)))
   return err(res,400,'invalid_avatar','owner_avatar must be an image data URL. Nothing was saved.');

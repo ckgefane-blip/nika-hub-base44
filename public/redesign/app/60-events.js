@@ -295,27 +295,6 @@ function deleteRule(id) {
   })
 }
 
-function addProviderFromConnect(providerId, modelNames) {
-  const cat = catalogOf(providerId)
-  const secret = String((ui.connect && ui.connect.key) || '').trim()
-  if (!secret) {
-    toast('API key required', 'Paste ' + cat.name + "'s key — the Hub verifies it and stores it vault-encrypted.", 'err')
-    return
-  }
-  toast('Connecting ' + cat.name, 'The Hub is verifying the key and reading the model list.', 'info')
-  /* The Hub owns this step: one call, the key goes straight to the vault, and
-     the page is then rebuilt from the Hub's own records — nothing here is
-     guessed, and a refusal is reported instead of an invented success. */
-  hubPost('/api/connect/' + encodeURIComponent(providerId), { api_key: secret })
-    .then((r) => {
-      const found = (r.models || r.proposals || []).length
-      ui.connect = null
-      toast('Connected', cat.name + ' is connected' + (found ? ' · ' + found + ' model' + (found === 1 ? '' : 's') + ' found' : '') + '. Reloading from the Hub…', 'ok')
-      window.setTimeout(() => location.reload(), 1000)
-    })
-    .catch((e) => toast('Not connected', e.message, 'err'))
-}
-
 /* Approving discovery proposals is a Hub write: /api/proposals/bulk turns the
    selected proposals into approved models. The page is then rebuilt from the
    Hub's own model list, so the "Added" state on screen is the Hub's. */
@@ -546,6 +525,9 @@ document.addEventListener('click', function (e) {
       break
     case 'open-guide':
       openGuide()
+      break
+    case 'open-tour':
+      if (window.NikaOnboarding) window.NikaOnboarding.open()
       break
     case 'open-about':
       openAbout()
@@ -1219,12 +1201,26 @@ document.addEventListener('click', function (e) {
         break
       }
       c.error = ''
-      /* No key is checked here: the Hub verifies the key in one call when the
-         provider is added, and that answer is what this page reports. */
-      const installed = new Set(state.models.filter((m) => m.provider === c.providerId).map((m) => m.name))
-      c.selected = connectCandidates().filter((m) => !installed.has(m.name)).map((m) => m.name)
-      c.step = 3
+      /* The Hub verifies the key with a real request and reads the provider's
+         own model list; that answer is the catalogue the next step shows. */
+      c.busy = true
       paint()
+      hubPost('/api/connect/' + encodeURIComponent(c.providerId), { api_key: c.key.trim() })
+        .then((r) => {
+          const models = Array.isArray(r.models) ? r.models : []
+          ui.connect.models = models
+          /* Only a pending entry can be added, and it is added by its proposal id. */
+          ui.connect.selected = models.filter((m) => m.state === 'pending' && m.proposal_id).map((m) => m.proposal_id)
+          ui.connect.busy = false
+          ui.connect.step = 3
+          paint()
+        })
+        .catch((e) => {
+          if (!ui.connect) return
+          ui.connect.busy = false
+          ui.connect.error = e.message
+          paint({ focus: '#connectKey' })
+        })
       break
     }
     case 'connect-toggle-model': {
@@ -1237,20 +1233,25 @@ document.addEventListener('click', function (e) {
     }
     case 'connect-select-new': {
       const c = ui.connect
-      const installed = new Set(state.models.filter((m) => m.provider === c.providerId).map((m) => m.name))
-      const newNames = connectCandidates().filter((m) => !installed.has(m.name)).map((m) => m.name)
-      const pool = newNames.length ? newNames : connectCandidates().map((m) => m.name)
+      const pool = (c.models || []).filter((m) => m.state === 'pending' && m.proposal_id).map((m) => m.proposal_id)
       c.selected = c.selected.length === pool.length ? [] : pool
       paint()
       break
     }
     case 'connect-finish': {
       const c = ui.connect
-      if (!c || !c.providerId || !c.selected.length) break
-      ui.modal = null
-      addProviderFromConnect(c.providerId, c.selected.slice())
-      ui.connect = null
-      paint()
+      if (!c || !c.selected.length) break
+      /* The Hub owns the write: the selected proposals become approved models
+         in one call, and the page is rebuilt from the Hub's own list. */
+      hubPost('/api/proposals/bulk', { action: 'add', ids: c.selected.slice() })
+        .then((r) => {
+          const done = Number(r.done) || 0
+          ui.modal = null
+          ui.connect = null
+          toast('Models added', done + ' model' + (done === 1 ? '' : 's') + ' approved · reloading from the Hub…', 'ok')
+          window.setTimeout(() => location.reload(), 900)
+        })
+        .catch((e) => toast('Models not added', e.message, 'err'))
       break
     }
 
@@ -1678,5 +1679,64 @@ function boot() {
   window.addEventListener('hashchange', syncFromLocation)
   paint({ top: true })
 }
+
+/* ------------------------------------------------------------ sidebar size --
+   The sidebar boundary is draggable, the handle takes the arrow keys, and a
+   double-click restores the default width. The width is the owner's preference,
+   so it is saved to the Hub's settings — localStorage alone would not survive a
+   different browser profile — and mirrored locally for the next paint. */
+function saveSidebarWidth(w) {
+  state.sidebarW = clampSidebarWidth(w)
+  persist()
+  applyTheme()
+  hubPost('/api/settings', { sidebar_width: state.sidebarW }).catch(function () {})
+}
+
+let sidebarDrag = null
+
+document.addEventListener('pointerdown', function (e) {
+  const handle = e.target && e.target.closest ? e.target.closest('.sb-resizer') : null
+  if (!handle || state.collapsed) return
+  e.preventDefault()
+  const shell = document.querySelector('.app-shell')
+  if (shell) shell.classList.add('resizing')
+  sidebarDrag = { x: e.clientX, w: state.sidebarW }
+  if (handle.setPointerCapture) {
+    try { handle.setPointerCapture(e.pointerId) } catch (err) {}
+  }
+}, true)
+
+document.addEventListener('pointermove', function (e) {
+  if (!sidebarDrag) return
+  const next = clampSidebarWidth(sidebarDrag.w + (e.clientX - sidebarDrag.x))
+  if (next === state.sidebarW) return
+  state.sidebarW = next
+  document.documentElement.style.setProperty('--sb', next + 'px')
+})
+
+document.addEventListener('pointerup', function () {
+  if (!sidebarDrag) return
+  sidebarDrag = null
+  const shell = document.querySelector('.app-shell')
+  if (shell) shell.classList.remove('resizing')
+  saveSidebarWidth(state.sidebarW)
+})
+
+document.addEventListener('dblclick', function (e) {
+  const handle = e.target && e.target.closest ? e.target.closest('.sb-resizer') : null
+  if (!handle || state.collapsed) return
+  saveSidebarWidth(SIDEBAR_DEFAULT)
+})
+
+document.addEventListener('keydown', function (e) {
+  if (!e.target || !e.target.classList || !e.target.classList.contains('sb-resizer')) return
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    e.preventDefault()
+    saveSidebarWidth(state.sidebarW + (e.key === 'ArrowRight' ? 16 : -16))
+  } else if (e.key === 'Home') {
+    e.preventDefault()
+    saveSidebarWidth(SIDEBAR_DEFAULT)
+  }
+})
 
 boot()

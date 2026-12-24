@@ -403,6 +403,32 @@ await ta('keyless: an enabled row with no explicit-connect proof is not connecte
   assert.equal((hits.by.localk?.chat || 0), before, 'it must receive no request');
 });
 
+/* ---------------- 9. Connect answers with the provider's own catalogue */
+/* The console's "choose models" step reads this answer. It used to be built
+   from the Hub's already-approved models instead, so a fresh provider showed an
+   empty catalogue and the misleading "every model is already in your list"
+   notice. The Hub's answer must carry the ids the provider actually listed. */
+await ta("connect returns the provider's real catalogue, not the approved list", async () => {
+  const db = new DatabaseSync(path.join(data, 'nika.db'));
+  db.prepare(`INSERT OR REPLACE INTO catalog_presets
+    (id,name,base_url,auth,free_tier,docs_url,verified,setup_reason,updated_at)
+    VALUES(?,?,?,?,?,?,?,?,?)`)
+    .run('catalogmock', 'Catalogue mock', `http://127.0.0.1:${mockPort}/catalogmock/v1`,
+      'key', 'free', '', 0, '', new Date().toISOString());
+  db.close();
+  const r = await post('/api/connect/catalogmock', { api_key: 'sk-catalogue-mock-0001' });
+  assert.equal(r.j.ok, true, 'connect must verify: ' + JSON.stringify(r.j.error || r.j.test || r.j));
+  assert.equal(r.j.models_found >= 1, true, 'the provider listed at least one model');
+  const ids = (r.j.models || []).map((m) => m.model_id + '|' + (m.upstream_id || ''));
+  assert.equal(ids.some((x) => x.includes('mock-1')), true,
+    'the catalogue carries the upstream model id: ' + JSON.stringify(ids));
+  assert.equal((r.j.models || []).every((m) => m.state === 'pending' ? !!m.proposal_id : true), true,
+    'a pending entry carries the proposal id the console adds it by');
+  assert.equal((r.j.models || []).every((m) => m.state === 'pending' || m.state === 'approved'), true,
+    'every entry states whether it is pending or already approved');
+  assert.equal(await stateOf('catalogmock'), 'connected', 'a verified key is Connected');
+});
+
 /* --------------------------------------------------------------- teardown */
 for (const p of procs) await stopServer(p);
 mock.close();

@@ -75,6 +75,7 @@ function avatarPopoverHtml() {
     <button type="button" class="pop-item" data-act="open-profile">${icon('users', 15)} Profile</button>
     <button type="button" class="pop-item" data-act="go" data-page="settings">${icon('gear', 15)} Settings</button>
     <button type="button" class="pop-item" data-act="open-guide">${icon('book', 15)} User guide</button>
+    <button type="button" class="pop-item" data-act="open-tour">${icon('checkCircle', 15)} Getting started</button>
     <button type="button" class="pop-item" data-act="open-about">${icon('info', 15)} About NIKA Hub</button>
     <div class="pop-sep"></div>
     <button type="button" class="pop-item" data-act="sign-out">${icon('lock', 15)} Sign out</button>
@@ -83,11 +84,7 @@ function avatarPopoverHtml() {
 }
 
 function sidebarHtml() {
-  const connected = state.providers.filter((p) => p.status === 'connected').length
-  const limited = state.providers.filter((p) => p.status === 'rate_limited').length
   const attentionCount = state.providers.filter((p) => p.status !== 'connected').length
-  /* "Online" only when a provider is actually connected and answering. */
-  const online = limited === 0 && connected > 0
   const nav = NAV_GROUPS.map((g) => {
     const open = Boolean(state.groups[g.id])
     const items = g.items
@@ -113,12 +110,9 @@ function sidebarHtml() {
       ${nav}
     </nav>
     <div class="side-foot">
-      <div class="gw-card" aria-label="Gateway status">
-        <div class="gw-top">${dot(connected === 0 ? '' : online ? 'ok' : 'warn', true)}<span class="gw-title">${connected === 0 ? 'No provider connected' : online ? 'Gateway online' : 'Limited — Auto working'}</span><span class="gw-ver">${window.__HUB_VERSION__ || ''}</span></div>
-        <div class="gw-url"><span>http://127.0.0.1:${esc(state.settings.port || '8317')}</span><button type="button" aria-label="Copy gateway address" title="Copy gateway address" data-act="copy-gateway">${icon('copy', 13)}</button></div>
-      </div>
       <button type="button" class="side-gear tip tip-right${state.page === 'settings' ? ' active' : ''}" data-tip="Settings" aria-label="Settings" data-act="go" data-page="settings">${icon('gear', 22)}</button>
     </div>
+    <div class="sb-resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" tabindex="0" title="Drag to resize · double-click to reset"></div>
   </aside>
   <div class="scrim${state.mobileNav ? ' on' : ''}" data-act="close-mobile" aria-hidden="true"></div>`
 }

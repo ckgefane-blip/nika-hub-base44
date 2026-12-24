@@ -122,32 +122,9 @@
 
   window.NikaOnboarding = { open: open, close: close }
 
-  /* "Getting started" in the sidebar: the shell repaints on every navigation,
-     so the entry is re-attached whenever it disappears. */
-  function ensureEntry() {
-    var foot = document.querySelector('.side-foot')
-    if (!foot || foot.querySelector('[data-nika-tour]')) return
-    var btn = el('button', 'nika-tour-entry')
-    btn.type = 'button'
-    btn.setAttribute('data-nika-tour', '1')
-    btn.setAttribute('title', 'Open the guided tour again')
-    btn.appendChild(el('span', 'dot'))
-    btn.appendChild(el('span', null, 'Getting started'))
-    btn.addEventListener('click', open)
-    foot.insertBefore(btn, foot.firstChild)
-  }
-
-  function watchShell() {
-    ensureEntry()
-    if (typeof MutationObserver !== 'function') return
-    var queued = false
-    var mo = new MutationObserver(function () {
-      if (queued) return
-      queued = true
-      requestAnimationFrame(function () { queued = false; ensureEntry() })
-    })
-    mo.observe(document.body, { childList: true, subtree: true })
-  }
+  /* "Getting started" lives in the account menu (data-act="open-tour"), which
+     the shell owns; the tour is opened from there, never injected into the
+     sidebar. */
 
   /* Sign out: the account menu's control, handled here because the local
      session — not the interface — is what has to end. */
@@ -162,7 +139,6 @@
   }, false)
 
   function boot() {
-    watchShell()
     if (!state.completed) setTimeout(open, 600)
   }
 

@@ -312,23 +312,6 @@ function modalFrame(title, sub, body, footer, opts) {
   </div></div>`
 }
 
-function connectCandidates() {
-  const pid = ui.connect && ui.connect.providerId
-  if (!pid) return []
-  const map = {}
-  D.catalogModels
-    .filter((m) => m.provider === pid)
-    .forEach((m) => {
-      map[m.name] = m
-    })
-  state.models
-    .filter((m) => m.provider === pid)
-    .forEach((m) => {
-      if (!map[m.name]) map[m.name] = { name: m.name, provider: m.provider, context: m.context, priceIn: m.priceIn, priceOut: m.priceOut, latency: m.latency }
-    })
-  return Object.keys(map).map((k) => map[k])
-}
-
 function connectStepDots(step) {
   return `<div class="step-dots" aria-hidden="true">${[1, 2, 3].map((n) => `<span class="step-dot${step === n ? ' on' : step > n ? ' done' : ''}"></span>`).join('')}</div>`
 }
@@ -368,24 +351,32 @@ function connectModalHtml() {
   }
   const provider = catalogOf(c.providerId)
   const active = state.providers.find((p) => p.id === c.providerId)
-  const candidates = connectCandidates()
-  const installed = new Set(state.models.filter((m) => m.provider === c.providerId).map((m) => m.name))
-  const newNames = candidates.filter((m) => !installed.has(m.name)).map((m) => m.name)
-  const list = candidates
+  /* The Hub's answer is the catalogue: the real list the provider returned for
+     this key, with what is already in the model list marked. Nothing here is
+     guessed from the Hub's own approved models. */
+  const catalogue = Array.isArray(c.models) ? c.models : []
+  const pending = catalogue.filter((m) => m.state === 'pending' && m.proposal_id)
+  /* A pending entry is added by its proposal id — that is what the Hub's bulk
+     add takes; an approved one has no proposal and cannot be selected again. */
+  const list = catalogue
     .map((m) => {
-      const has = installed.has(m.name)
-      const checked = c.selected.indexOf(m.name) > -1
-      return `<label class="choose-row" data-s="cursor:pointer"><input type="checkbox" data-act="connect-toggle-model" data-name="${esc(m.name)}"${checked ? ' checked' : ''}>
-        <span data-s="min-width:0;flex:1"><span class="cr-name">${esc(m.name)}</span><span class="cr-meta">${contextText(m.context)} context · ${priceText(m.priceIn)} / ${priceText(m.priceOut)} per 1M · ${m.latency != null ? m.latency + ' ms' : 'latency unknown'}</span></span>
-        ${has ? pill('muted', 'In list') : ''}</label>`
+      const has = m.state !== 'pending'
+      const key = m.proposal_id || m.model_id
+      const checked = c.selected.indexOf(key) > -1
+      const price = m.price_in == null && m.price_out == null
+        ? 'price unknown'
+        : `${m.price_in == null ? '—' : priceText(m.price_in)} / ${m.price_out == null ? '—' : priceText(m.price_out)} per 1M`
+      return `<label class="choose-row" data-s="cursor:${has ? 'default' : 'pointer'}"><input type="checkbox" data-act="connect-toggle-model" data-name="${esc(key)}"${checked ? ' checked' : ''}${has ? ' disabled' : ''}>
+        <span data-s="min-width:0;flex:1"><span class="cr-name">${esc(m.model_id)}</span><span class="cr-meta">${esc(m.capacity_class || 'capacity unknown')} · ${price}</span></span>
+        ${has ? pill('ok', 'In list') : pill('muted', 'Awaiting approval')}</label>`
     })
     .join('')
-  const body = `<div class="row-between" data-s="margin-bottom:10px"><div class="row" data-s="gap:8px">${pm(c.providerId)}<div><div class="cell-main">${esc(provider.name)}</div><div class="cell-sub">${candidates.length} models in the catalogue</div></div></div>
-      <button type="button" class="btn btn-xs" data-act="connect-select-new">${icon('minus', 12)} Select new</button></div>
+  const body = `<div class="row-between" data-s="margin-bottom:10px"><div class="row" data-s="gap:8px">${pm(c.providerId)}<div><div class="cell-main">${esc(provider.name)}</div><div class="cell-sub">${catalogue.length} model${catalogue.length === 1 ? '' : 's'} listed by the provider · ${pending.length} not in your list yet</div></div></div>
+      <button type="button" class="btn btn-xs" data-act="connect-select-new"${pending.length ? '' : ' disabled'}>${icon('minus', 12)} Select new</button></div>
     <div class="choose-list">${list}</div>
-    ${newNames.length === 0 ? `<div class="callout" data-s="margin-top:10px">${icon('checkCircle', 15)}<span>Every model in this provider's catalogue is already in your list. Select one to re-confirm it, or go back and choose another provider.</span></div>` : ''}
-    <div class="help" data-s="margin-top:10px">The Hub connects the provider, reads its model list and stores the key in the vault. Models stay <b>Connection pending</b> until a real request succeeds.</div>`
-  const footer = `<span class="left"></span><button type="button" class="btn btn-sm" data-act="connect-back">Back</button><button type="button" class="btn btn-sm btn-primary" data-act="connect-finish"${c.selected.length ? '' : ' disabled'}>${icon('plus', 13)} ${active ? 'Add ' + c.selected.length + ' model' + (c.selected.length === 1 ? '' : 's') : 'Add provider'}</button>`
+    ${catalogue.length === 0 ? `<div class="callout" data-s="margin-top:10px">${icon('alert', 15)}<span><b>This provider listed no models for the key.</b> The key was accepted and stored; check that the account behind it has model access, or add models from Discovery.</span></div>` : pending.length === 0 ? `<div class="callout" data-s="margin-top:10px">${icon('checkCircle', 15)}<span>Every model this provider listed is already in your list.</span></div>` : ''}
+    <div class="help" data-s="margin-top:10px">The Hub verified the key with a real request and stored it vault-encrypted. Selected models join your list; they stay <b>Connection pending</b> until a real request succeeds.</div>`
+  const footer = `<span class="left"></span><button type="button" class="btn btn-sm" data-act="close-modal">Close</button><button type="button" class="btn btn-sm btn-primary" data-act="connect-finish"${c.selected.length ? '' : ' disabled'}>${icon('plus', 13)} Add ${c.selected.length} model${c.selected.length === 1 ? '' : 's'}</button>`
   return modalFrame((active ? 'Add models from ' : 'Choose models from ') + provider.name, 'Nothing is added automatically. Select the models you want the gateway to reach.', body, footer, { wide: true, headExtra })
 }
 

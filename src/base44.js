@@ -687,6 +687,8 @@ function liveData(db, port, setting) {
   };
   const settings = {
     gatewayName: set('gateway_name') || 'NIKA Hub',
+    /* the owner's sidebar width in pixels; 0 means "never chosen" */
+    sidebarWidth: num(set('sidebar_width')) || 0,
     port: String(port),
     defaultProvider: set('default_provider') ||
       (providers.find(p => p.status === 'connected') || providers[0] || {}).id || '',
