@@ -2,6 +2,7 @@
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {openDb,id,now,seedDefaults,TABLES}=require('./db');const {seedCatalog,getKeyUrl,searchTerms}=require('./catalog');
 const C=require('./core');const GW=require('./gateway');const D=require('./discovery');const W=require('./wave4');const W5=require('./wave5');const AC=require('./autoclients');const PORTLIB=require('./port');const H=require('./hero');const B44=require('./base44');const REDESIGN=require('./redesign');const P567=require('./phase567');const HUB2=require('./hub2');const LIFE=require('./lifecycle');
+const LOCAL_AUTH=require('./localauth');const AUTHPAGE=require('./authpage');
 const APP_VERSION=(()=>{try{return require('../package.json').version}catch{return 'Unknown'}})();
 const CS=require('./clientstatus');const PIN=require('./pinned');
 /* rc.60 gateway process identity: distinguishes a stale last-request
@@ -24,6 +25,10 @@ try{const marker=path.join(DATA,'pending-restore.json');
   console.log('Staged restore NOT applied:',e.message);}
 const db=openDb(path.join(DATA,'nika.db'));seedCatalog(db);W5.seedSuites(db,id,now);
 try{HUB2.ensureSchema(db);}catch(e){console.log('hub2 schema:',e.message);}
+/* rc.77 local owner account: additive tables in the SAME database (no new
+   file, no reset), so an rc.76 install keeps every provider key, vault entry
+   and setting it already had. */
+try{LOCAL_AUTH.ensureSchema(db);}catch(e){console.log('local auth schema:',e.message);}
 // Wave 3 restart recovery: a request still 'running' at startup was interrupted
 // by a crash/kill. Mark it truthfully — never leave it looking in-flight or ok,
 // and never charge for it (ledger/quota are only written on upstream success).
@@ -3548,6 +3553,10 @@ function adminGate(req,res,u){
   if(!h)continue;let oh;try{oh=new URL(h).host}catch{oh=''}
   if(oh.toLowerCase()!==String(req.headers.host||'').toLowerCase()){
    err(res,403,'csrf_blocked','Cross-origin admin request blocked');return false;}}
+ /* rc.77: a local owner session is the normal owner credential. The console
+    token below stays valid for the desktop shell and the owner's own scripts
+    (it never leaves this machine either). */
+ if(LOCAL_AUTH.currentSession(db,req))return true;
  if(timingEq(req.headers['x-nika-console-token'],CONSOLE_TOKEN))return true;
  const cookieTok=(String(req.headers.cookie||'').match(/(?:^|;\s*)nika_console=([^;]+)/)||[])[1];
  if(cookieTok&&timingEq(decodeURIComponent(cookieTok),CONSOLE_TOKEN))return true;
@@ -3563,10 +3572,61 @@ function adminGate(req,res,u){
  if(c)err(res,403,'insufficient_scope','Admin API needs the console token or an admin-scoped token');
  else err(res,401,'admin_unauthorized','Admin API needs the console token (open the Hub console) or an admin-scoped token');
  return false;}
+/* rc.77 onboarding: a short guided tour that is shown once after the first
+   sign-in, can be skipped, and can be reopened from the console at any time.
+   The state is one owner setting, so it survives restarts and upgrades. */
+const ONBOARDING_STEPS=[
+ {id:'gateway',title:'What NIKA Hub does',body:'NIKA Hub is your local AI gateway. External clients — Jael, Claude Desktop, Codex, Cursor — send their requests to this Hub, and the Hub routes each one to the provider and model that fits. Everything runs on this computer.'},
+ {id:'providers',title:'Add and manage providers',body:'Providers & Keys is where you connect OpenAI, Anthropic, Google, Groq and the rest. Add a provider, paste the key you already own, and the Hub keeps it encrypted in its own vault on this machine.'},
+ {id:'verify',title:'Verify a connection',body:'Saving a key is not the same as a working provider. Verify sends one small, real request with that key and records what came back, so you know a provider works before your traffic depends on it.'},
+ {id:'models',title:'Models and routing',body:'Approved models are the only ones the Hub may route to. Add a model, approve it, then choose a routing profile — free first, best, or local only — and the Hub picks per request.'},
+ {id:'clients',title:'Detect and configure clients',body:'Clients shows what is installed on this computer. Nothing is configured automatically: you decide which client connects, and the Hub writes that client\'s own configuration only when you ask it to.'},
+ {id:'settings',title:'Settings, security and diagnostics',body:'Settings holds the theme, language and update feed; Access & Budgets holds tokens, scopes and spending ceilings; Diagnostics shows why a request failed. Everything here is local and reversible.'}
+];
+route('GET','/api/onboarding',(req,res)=>{
+ send(res,200,{completed:LOCAL_AUTH.onboardingDone(db),steps:ONBOARDING_STEPS});});
+route('POST','/api/onboarding/complete',async(req,res)=>{
+ const b=await body(req);
+ const state=LOCAL_AUTH.setOnboarding(db,!!b.completed);
+ audit('owner','onboarding.complete','',state.completed?'completed':'reset');
+ send(res,200,{ok:true,...state});});
+/* rc.77 local sign-in endpoints. They run BEFORE the admin gate: creating the
+   owner account and signing in are exactly the two actions that cannot need a
+   session. Everything they touch is local (node:crypto + this database). */
+async function handleAuth(req,res,u){
+ const p=u.pathname;
+ if(p==='/api/auth/status'&&req.method==='GET'){
+  send(res,200,LOCAL_AUTH.status(db,req));return true;}
+ if(p==='/api/auth/setup'&&req.method==='POST'){
+  const b=await body(req);
+  const r=LOCAL_AUTH.createOwner(db,{username:b.username,password:b.password,display_name:b.display_name});
+  if(!r.ok){err(res,r.code==='owner_exists'?409:400,r.code,r.message);return true;}
+  audit('owner','auth.setup',r.account.username,'local owner account created');
+  send(res,200,{ok:true,username:r.account.username},{'Set-Cookie':LOCAL_AUTH.cookieHeader(r.token,LOCAL_AUTH.SESSION_MS)});
+  return true;}
+ if(p==='/api/auth/login'&&req.method==='POST'){
+  const b=await body(req);
+  const r=LOCAL_AUTH.login(db,{username:b.username,password:b.password});
+  if(!r.ok){
+   const who=(LOCAL_AUTH.owner(db)||{}).username||'owner';
+   audit('owner','auth.login_failed',who,r.code+(r.attempts_left!=null?' attempts_left='+r.attempts_left:''));
+   err(res,401,r.code,r.message,{retry_after:r.retry_after||null});
+   return true;}
+  audit('owner','auth.login',r.account.username,'');
+  send(res,200,{ok:true,username:r.account.username},{'Set-Cookie':LOCAL_AUTH.cookieHeader(r.token,LOCAL_AUTH.SESSION_MS)});
+  return true;}
+ if(p==='/api/auth/logout'&&req.method==='POST'){
+  const s=LOCAL_AUTH.currentSession(db,req);
+  LOCAL_AUTH.logout(db,req);
+  audit('owner','auth.logout',s?s.account.username:'','');
+  send(res,200,{ok:true},{'Set-Cookie':LOCAL_AUTH.clearCookieHeader()});
+  return true;}
+ return false;}
 const server=http.createServer(async(req,res)=>{const u=new URL(req.url,'http://x');
  const isInference=req.method==='POST'&&/^\/(?:v1\/)+(chat\/completions|messages|responses|embeddings)$/.test(u.pathname);
  if(isInference){inFlightInference++;let done=false;const dec=()=>{if(!done){done=true;inFlightInference=Math.max(0,inFlightInference-1);}};res.on('finish',dec);res.on('close',dec);}
  u.pathname=u.pathname.replace(/^(?:\/v1)+(?=\/|$)/,'/v1').replace(/\/$/,'')||'/'; // rc40 double-/v1 normalize
+ if(u.pathname.startsWith('/api/auth/')){try{if(await handleAuth(req,res,u))return;}catch(e){return err(res,500,'internal',e.message);}}
  if(u.pathname.startsWith('/api/')&&!adminGate(req,res,u))return;
  if(u.pathname.startsWith('/api/')&&!(req.method==='POST'&&u.pathname==='/api/settings')){const rl= // settings exempt: owner recovery path if limit set too low
   W5.rateLimit(req.socket.remoteAddress||'local',+setting('console_rate_limit')||600);
@@ -3585,12 +3645,27 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,'http://
      repository byte-identical (public/base44/, public/index.html,
      REFERENCE-nika-ai-hub.html); /legacy sends the browser to the console. */
   if(u.pathname==='/legacy'){res.writeHead(302,{'Location':'/','Cache-Control':'no-store'});return res.end();}
+  /* rc.77: no local session -> the branded splash and the owner sign-in.
+     The console document (with its records) is never sent to a signed-out
+     request, and no console cookie is handed out either. */
+  const authSession=LOCAL_AUTH.currentSession(db,req);
+  if(!authSession){
+   const authNonce=crypto.randomBytes(16).toString('base64');
+   const authCsp=W5.HEADERS['Content-Security-Policy'].replace("script-src 'self'","script-src 'self' 'nonce-"+authNonce+"'").replace("style-src 'self'","style-src 'self' 'nonce-"+authNonce+"'");
+   const own=LOCAL_AUTH.owner(db);
+   res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache','Expires':'0',...W5.HEADERS,'Content-Security-Policy':authCsp});
+   return res.end(AUTHPAGE.render({mode:own?'login':'setup',nonce:authNonce,version:APP_VERSION,
+    username:own?own.username:'',min_password:LOCAL_AUTH.MIN_PASSWORD,
+    locked_for_seconds:own?Math.ceil(LOCAL_AUTH.lockedFor(own)/1000):0}));}
   const nonce=crypto.randomBytes(16).toString('base64');
   const csp=W5.HEADERS['Content-Security-Policy'].replace("script-src 'self'","script-src 'self' 'nonce-"+nonce+"'").replace("style-src 'self'","style-src 'self' 'nonce-"+nonce+"'");
   res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache','Expires':'0',...W5.HEADERS,'Content-Security-Policy':csp,
    'Set-Cookie':'nika_console='+encodeURIComponent(CONSOLE_TOKEN)+'; HttpOnly; SameSite=Strict; Path=/'});
   const withNonce=h=>h.replaceAll('<script','<script nonce="'+nonce+'"').replaceAll('<style','<style nonce="'+nonce+'"');
-  return res.end(withNonce(REDESIGN.render(db,server.address()?.port||process.env.PORT||8317,setting)));}
+  return res.end(withNonce(REDESIGN.render(db,server.address()?.port||process.env.PORT||8317,setting,{
+   owner:{username:authSession.account.username,display_name:authSession.account.display_name||authSession.account.username,
+    last_login_at:authSession.account.last_login_at||null},
+   onboarding:{completed:LOCAL_AUTH.onboardingDone(db),steps:ONBOARDING_STEPS}})));}
 
  /* rc.67: branded update pop-up page. Clicking Update in the bell must
     pop a separate branded window IMMEDIATELY (Antigravity-style), with

@@ -8,8 +8,11 @@
 ; Paths are overridable: makensis -DUNPACKED=... -DOUTFILE=... -DICON=...
 
 Unicode True
+; rc.77: the installer/uninstaller carry their own brown+lime mark
+; (scripts/installer-branding.mjs), separate from the navy app icon that
+; electron-builder embeds in NIKA AI HUB.exe.
 !ifndef ICON
-  !define ICON "icon.ico"
+  !define ICON "installer-icon.ico"
 !endif
 !ifndef MUI_ICON
   !define MUI_ICON "${ICON}"
@@ -53,13 +56,24 @@ VIAddVersionKey "ProductVersion" "${APPVERSION}"
 VIAddVersionKey "FileVersion" "${APPVERSION}"
 
 !define MUI_ABORTWARNING
-; rc.67: branded Setup window — NIKA Hub logo in the page header
-; (instfiles/update page included) and on welcome/finish pages.
+; rc.77 branding (approved NIKA Hub identity): chocolate brown #3D2B1F,
+; lime green #C0D930, white wordmark. The bitmaps are generated from the
+; shipped wordmark by scripts/installer-branding.mjs, so installer,
+; uninstaller and app show one logo.
+;   header.bmp / unheader.bmp   150x57  brown strip, wordmark, lime base line
+;   welcome.bmp / unwelcome.bmp 164x314 brown panel, wordmark, lime rule
 !define MUI_HEADERIMAGE
 !define MUI_HEADERIMAGE_BITMAP "header.bmp"
-!define MUI_HEADERIMAGE_RIGHT
+; rc.77: the uninstaller gets the same strip instead of NSIS's default art.
+!define MUI_HEADERIMAGE_UNBITMAP "unheader.bmp"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "welcome.bmp"
-!define MUI_UNWELCOMEFINISHPAGE_BITMAP "welcome.bmp"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "unwelcome.bmp"
+; Installing/removing page: charcoal text on an off-white details area
+; instead of the plain white box (InstallColors <text> <bg>).
+!define MUI_INSTFILESPAGE_COLORS "2A2320 F7F3EC"
+; Classic progress bar so the lime fill below is actually honoured by
+; Windows (a themed bar ignores the colour message on Win10/11).
+!define MUI_INSTFILESPAGE_PROGRESSBAR "smooth colored"
 !define MUI_CUSTOMFUNCTION_GUIINIT UpdateGUIInit
 ; rc.63 /UPDATE mode (bell update, Antigravity-style): Setup window shows
 ; only "Installing, please wait..." + progress bar, closes the Hub,
@@ -76,6 +90,11 @@ FunctionEnd
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXENAME}"
 !define MUI_FINISHPAGE_RUN_TEXT "$(StartNow)"
 
+; rc.77: branded welcome wording instead of the stock MUI sentence. The
+; string is defined for the five release languages below and falls back to
+; English (the first loaded language) for the rest.
+!define MUI_WELCOMEPAGE_TITLE "$(WelcomeTitle)"
+!define MUI_WELCOMEPAGE_TEXT "$(WelcomeText)"
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfUpdate
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfUpdate
@@ -85,11 +104,25 @@ FunctionEnd
 ; rc.66: force-show from instfiles PRE, after NSIS dialog exists
 ; (.onGUIInit was too early and hidden launcher state re-hid it).
 !define MUI_PAGE_CUSTOMFUNCTION_PRE ShowUpdateWindow
+; rc.77: lime progress fill on the off-white details area.
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW BrandProgressArea
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfUpdate
 !insertmacro MUI_PAGE_FINISH
+
+; --- Uninstaller: same identity, same controls, honest wording ------------
+; rc.77: the uninstaller used to show only the stock NSIS confirm/log/finish
+; pages with NSIS's own artwork. It now walks welcome -> confirm -> progress
+; -> completion with the NIKA Hub bitmaps, and every page states that the
+; owner's data is kept.
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "$(UnConfirmTop)"
+!insertmacro MUI_UNPAGE_WELCOME
 !insertmacro MUI_UNPAGE_CONFIRM
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.BrandProgressArea
 !insertmacro MUI_UNPAGE_INSTFILES
+!define MUI_FINISHPAGE_TITLE "$(UnFinishTitle)"
+!define MUI_FINISHPAGE_TEXT "$(UnFinishText)"
+!define MUI_UNFINISHPAGE_NOAUTOCLOSE
 !insertmacro MUI_UNPAGE_FINISH
 ; --- 10 installer languages (same set as App) ---
 !insertmacro MUI_LANGUAGE "English"
@@ -143,6 +176,63 @@ LangString DataKept ${LANG_ARABIC} "تم إغلاق NIKA Hub. تم الحفاظ 
 LangString DataKept ${LANG_SIMPCHINESE} "NIKA Hub 已关闭。您的数据已保留。"
 LangString DataKept ${LANG_HINDI} "NIKA Hub बंद हो गया। आपका डेटा सुरक्षित है।"
 LangString DataKept ${LANG_YORUBA} "NIKA Hub ti pa dé. A pa dátà rẹ mọ́."
+
+; rc.77 branded page wording. Defined for English plus the four main release
+; languages; every other language falls back to English (the first loaded
+; MUI language), so no page is ever blank.
+LangString WelcomeTitle ${LANG_ENGLISH} "Welcome to NIKA Hub"
+LangString WelcomeTitle ${LANG_RUSSIAN} "Добро пожаловать в NIKA Hub"
+LangString WelcomeTitle ${LANG_SPANISHINTERNATIONAL} "Bienvenido a NIKA Hub"
+LangString WelcomeTitle ${LANG_FRENCH} "Bienvenue dans NIKA Hub"
+LangString WelcomeTitle ${LANG_GERMAN} "Willkommen bei NIKA Hub"
+LangString WelcomeText ${LANG_ENGLISH} "This will install NIKA Hub ${APPVERSION} on this computer.$\r$\n$\r$\nNIKA Hub is your private local AI gateway: providers, models and every request stay on this PC.$\r$\n$\r$\nClick Next to continue."
+LangString WelcomeText ${LANG_RUSSIAN} "NIKA Hub ${APPVERSION} будет установлен на этот компьютер.$\r$\n$\r$\nNIKA Hub — ваш частный локальный шлюз к ИИ: провайдеры, модели и все запросы остаются на этом ПК.$\r$\n$\r$\nНажмите «Далее», чтобы продолжить."
+LangString WelcomeText ${LANG_SPANISHINTERNATIONAL} "NIKA Hub ${APPVERSION} se instalará en este equipo.$\r$\n$\r$\nNIKA Hub es su pasarela de IA local y privada: los proveedores, los modelos y todas las peticiones permanecen en este equipo.$\r$\n$\r$\nHaga clic en Siguiente para continuar."
+LangString WelcomeText ${LANG_FRENCH} "NIKA Hub ${APPVERSION} va être installé sur cet ordinateur.$\r$\n$\r$\nNIKA Hub est votre passerelle IA locale et privée : les fournisseurs, les modèles et toutes les requêtes restent sur ce PC.$\r$\n$\r$\nCliquez sur Suivant pour continuer."
+LangString WelcomeText ${LANG_GERMAN} "NIKA Hub ${APPVERSION} wird auf diesem Computer installiert.$\r$\n$\r$\nNIKA Hub ist Ihr privates lokales KI-Gateway: Anbieter, Modelle und alle Anfragen bleiben auf diesem PC.$\r$\n$\r$\nKlicken Sie auf Weiter."
+LangString UnConfirmTop ${LANG_ENGLISH} "NIKA Hub will be removed from this computer. Your data, provider keys and settings are kept, so a later reinstall continues where you left off."
+LangString UnConfirmTop ${LANG_RUSSIAN} "NIKA Hub будет удалён с этого компьютера. Ваши данные, ключи провайдеров и настройки сохраняются, поэтому повторная установка продолжит с того же места."
+LangString UnConfirmTop ${LANG_SPANISHINTERNATIONAL} "NIKA Hub se quitará de este equipo. Sus datos, claves de proveedor y ajustes se conservan, de modo que una reinstalación posterior continúa donde lo dejó."
+LangString UnConfirmTop ${LANG_FRENCH} "NIKA Hub va être supprimé de cet ordinateur. Vos données, clés de fournisseur et réglages sont conservés : une réinstallation reprendra là où vous en étiez."
+LangString UnConfirmTop ${LANG_GERMAN} "NIKA Hub wird von diesem Computer entfernt. Ihre Daten, Anbieterschlüssel und Einstellungen bleiben erhalten, sodass eine spätere Neuinstallation dort fortfährt, wo Sie aufgehört haben."
+LangString UnFinishTitle ${LANG_ENGLISH} "NIKA Hub has been removed"
+LangString UnFinishTitle ${LANG_RUSSIAN} "NIKA Hub удалён"
+LangString UnFinishTitle ${LANG_SPANISHINTERNATIONAL} "NIKA Hub se ha quitado"
+LangString UnFinishTitle ${LANG_FRENCH} "NIKA Hub a été supprimé"
+LangString UnFinishTitle ${LANG_GERMAN} "NIKA Hub wurde entfernt"
+LangString UnFinishText ${LANG_ENGLISH} "NIKA Hub was removed from this computer.$\r$\n$\r$\nYour data, provider keys and settings were kept in your Windows user profile, so installing NIKA Hub again finds them exactly as you left them.$\r$\n$\r$\nClick Finish to close Setup."
+LangString UnFinishText ${LANG_RUSSIAN} "NIKA Hub удалён с этого компьютера.$\r$\n$\r$\nВаши данные, ключи провайдеров и настройки сохранены в профиле пользователя Windows, поэтому при повторной установке NIKA Hub найдёт их в том же виде.$\r$\n$\r$\nНажмите «Готово», чтобы закрыть программу установки."
+LangString UnFinishText ${LANG_SPANISHINTERNATIONAL} "NIKA Hub se ha quitado de este equipo.$\r$\n$\r$\nSus datos, claves de proveedor y ajustes se conservaron en su perfil de usuario de Windows, de modo que al instalar NIKA Hub de nuevo los encontrará tal como los dejó.$\r$\n$\r$\nHaga clic en Finalizar para cerrar el programa de instalación."
+LangString UnFinishText ${LANG_FRENCH} "NIKA Hub a été supprimé de cet ordinateur.$\r$\n$\r$\nVos données, clés de fournisseur et réglages ont été conservés dans votre profil utilisateur Windows : une nouvelle installation de NIKA Hub les retrouvera tels quels.$\r$\n$\r$\nCliquez sur Terminer pour fermer le programme d'installation."
+LangString UnFinishText ${LANG_GERMAN} "NIKA Hub wurde von diesem Computer entfernt.$\r$\n$\r$\nIhre Daten, Anbieterschlüssel und Einstellungen wurden in Ihrem Windows-Benutzerprofil behalten; eine erneute Installation von NIKA Hub findet sie unverändert vor.$\r$\n$\r$\nKlicken Sie auf Fertig stellen, um Setup zu schließen."
+LangString WelcomeTitle ${LANG_PORTUGUESEBR} "Bem-vindo ao NIKA Hub"
+LangString WelcomeText ${LANG_PORTUGUESEBR} "O NIKA Hub ${APPVERSION} será instalado neste computador.$\r$\n$\r$\nO NIKA Hub é o seu gateway local e privado de IA: provedores, modelos e todas as solicitações permanecem neste PC.$\r$\n$\r$\nClique em Avançar para continuar."
+LangString UnConfirmTop ${LANG_PORTUGUESEBR} "O NIKA Hub será removido deste computador. Seus dados, chaves de provedor e configurações são mantidos, então uma reinstalação posterior continua de onde você parou."
+LangString UnFinishTitle ${LANG_PORTUGUESEBR} "O NIKA Hub foi removido"
+LangString UnFinishText ${LANG_PORTUGUESEBR} "O NIKA Hub foi removido deste computador.$\r$\n$\r$\nSeus dados, chaves de provedor e configurações foram mantidos no seu perfil de usuário do Windows, então instalar o NIKA Hub novamente os encontrará como você os deixou.$\r$\n$\r$\nClique em Concluir para fechar o programa de instalação."
+LangString WelcomeTitle ${LANG_ARABIC} "مرحبًا بك في NIKA Hub"
+LangString WelcomeText ${LANG_ARABIC} "سيتم تثبيت NIKA Hub ${APPVERSION} على هذا الكمبيوتر.$\r$\n$\r$\nNIKA Hub هو بوابتك المحلية والخاصة للذكاء الاصطناعي: المزوّدون والنماذج وكل الطلبات تبقى على هذا الجهاز.$\r$\n$\r$\nاضغط «التالي» للمتابعة."
+LangString UnConfirmTop ${LANG_ARABIC} "ستتم إزالة NIKA Hub من هذا الكمبيوتر. يتم الاحتفاظ ببياناتك ومفاتيح المزوّدين وإعداداتك، لذا تستأنف إعادة التثبيت من حيث توقفت."
+LangString UnFinishTitle ${LANG_ARABIC} "تمت إزالة NIKA Hub"
+LangString UnFinishText ${LANG_ARABIC} "تمت إزالة NIKA Hub من هذا الكمبيوتر.$\r$\n$\r$\nتم الاحتفاظ ببياناتك ومفاتيح المزوّدين وإعداداتك في ملف تعريف مستخدم Windows، لذا سيجدها تثبيت NIKA Hub مرة أخرى كما تركتها.$\r$\n$\r$\nاضغط «إنهاء» لإغلاق برنامج الإعداد."
+LangString WelcomeTitle ${LANG_SIMPCHINESE} "欢迎使用 NIKA Hub"
+LangString WelcomeText ${LANG_SIMPCHINESE} "即将在此计算机上安装 NIKA Hub ${APPVERSION}。$\r$\n$\r$\nNIKA Hub 是您的本地私有 AI 网关：提供商、模型和所有请求都留在这台电脑上。$\r$\n$\r$\n单击“下一步”继续。"
+LangString UnConfirmTop ${LANG_SIMPCHINESE} "将从这台计算机上移除 NIKA Hub。您的数据、提供商密钥和设置会保留，之后重新安装即可从原处继续。"
+LangString UnFinishTitle ${LANG_SIMPCHINESE} "NIKA Hub 已移除"
+LangString UnFinishText ${LANG_SIMPCHINESE} "NIKA Hub 已从这台计算机上移除。$\r$\n$\r$\n您的数据、提供商密钥和设置已保留在 Windows 用户配置文件中，再次安装 NIKA Hub 时会原样找到它们。$\r$\n$\r$\n单击“完成”关闭安装程序。"
+LangString WelcomeTitle ${LANG_HINDI} "NIKA Hub में आपका स्वागत है"
+LangString WelcomeText ${LANG_HINDI} "यह NIKA Hub ${APPVERSION} को इस कंप्यूटर पर इंस्टॉल करेगा।$\r$\n$\r$\nNIKA Hub आपका निजी स्थानीय AI गेटवे है: प्रदाता, मॉडल और सभी अनुरोध इसी पीसी पर रहते हैं।$\r$\n$\r$\nजारी रखने के लिए अगला क्लिक करें।"
+LangString UnConfirmTop ${LANG_HINDI} "NIKA Hub इस कंप्यूटर से हटाया जाएगा। आपका डेटा, प्रदाता कुंजियाँ और सेटिंग्स सुरक्षित रहती हैं, इसलिए बाद में पुनः इंस्टॉल करने पर वहीं से शुरू होगा जहाँ आपने छोड़ा था।"
+LangString UnFinishTitle ${LANG_HINDI} "NIKA Hub हटा दिया गया है"
+LangString UnFinishText ${LANG_HINDI} "NIKA Hub इस कंप्यूटर से हटा दिया गया है।$\r$\n$\r$\nआपका डेटा, प्रदाता कुंजियाँ और सेटिंग्स आपके Windows उपयोगकर्ता प्रोफ़ाइल में सुरक्षित रखे गए हैं, इसलिए NIKA Hub दोबारा इंस्टॉल करने पर वे वैसे ही मिलेंगे।$\r$\n$\r$\nसेटअप बंद करने के लिए समाप्त पर क्लिक करें।"
+; Yoruba: no verified translation of the new page wording exists, so these
+; entries carry the English text rather than an invented one — the page is
+; never blank and never wrong.
+LangString WelcomeTitle ${LANG_YORUBA} "Welcome to NIKA Hub"
+LangString WelcomeText ${LANG_YORUBA} "This will install NIKA Hub ${APPVERSION} on this computer.$\r$\n$\r$\nNIKA Hub is your private local AI gateway: providers, models and every request stay on this PC.$\r$\n$\r$\nClick Next to continue."
+LangString UnConfirmTop ${LANG_YORUBA} "NIKA Hub will be removed from this computer. Your data, provider keys and settings are kept, so a later reinstall continues where you left off."
+LangString UnFinishTitle ${LANG_YORUBA} "NIKA Hub has been removed"
+LangString UnFinishText ${LANG_YORUBA} "NIKA Hub was removed from this computer.$\r$\n$\r$\nYour data, provider keys and settings were kept in your Windows user profile, so installing NIKA Hub again finds them exactly as you left them.$\r$\n$\r$\nClick Finish to close Setup."
 
 ; ---------------------------------------------------------------------------
 ; Upgrade lock fix (rc.7): the App closes to the system tray, so it is
@@ -347,6 +437,43 @@ FunctionEnd
 Function un.onInit
   Call un.CloseRunningHub
 FunctionEnd
+
+; rc.77: paint the installing / removing page in the installer palette.
+; The details area is already off-white (MUI_INSTFILESPAGE_COLORS); this
+; turns the progress fill lime (#C0D930) instead of the stock green.
+; COLORREF is 0x00BBGGRR, so C0D930 -> 0x0030D9C0 and the trough ECE5DA.
+; A themed progress bar on Windows 10/11 ignores PBM_SETBARCOLOR and uses
+; the system accent instead; the message is harmless there.
+!macro BrandProgressArea UN
+Function ${UN}BrandProgressArea
+  Push $0
+  Push $1
+  Push $2
+  FindWindow $0 "#32770" "" $HWNDPARENT
+  ; A themed progress bar / list view ignores the colour messages, so each
+  ; control is un-themed first (SetWindowTheme with empty names), then painted.
+  GetDlgItem $1 $0 1004
+  System::Call 'uxtheme::SetWindowTheme(p r1, w "", w "")'
+  ; PBM_SETBARCOLOR = WM_USER+9 (0x409), PBM_SETBKCOLOR = CCM_SETBKCOLOR (0x2001)
+  SendMessage $1 0x409 0 0x0030D9C0
+  SendMessage $1 0x2001 0 0x00ECE5DA
+  ; details list 1016: charcoal on the off-white page colour
+  ; LVM_SETBKCOLOR 0x1001, LVM_SETTEXTCOLOR 0x1024, LVM_SETTEXTBKCOLOR 0x1026
+  GetDlgItem $2 $0 1016
+  System::Call 'uxtheme::SetWindowTheme(p r2, w "", w "")'
+  SendMessage $2 0x1001 0 0x00ECE5DA
+  SendMessage $2 0x1026 0 0x00ECE5DA
+  SendMessage $2 0x1024 0 0x0020232A
+  ; status line 1006
+  GetDlgItem $2 $0 1006
+  SetCtlColors $2 "2A2320" "ECE5DA"
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+!macroend
+!insertmacro BrandProgressArea ""
+!insertmacro BrandProgressArea "un."
 
 Section "Install"
   ; rc.68: dialog + instfiles page exist now — force-show again and
