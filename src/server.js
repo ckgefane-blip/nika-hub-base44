@@ -1,7 +1,7 @@
 'use strict';
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {openDb,id,now,seedDefaults,TABLES}=require('./db');const {seedCatalog,getKeyUrl,searchTerms}=require('./catalog');
-const C=require('./core');const GW=require('./gateway');const D=require('./discovery');const W=require('./wave4');const W5=require('./wave5');const AC=require('./autoclients');const PORTLIB=require('./port');const H=require('./hero');const B44=require('./base44');const P567=require('./phase567');const HUB2=require('./hub2');
+const C=require('./core');const GW=require('./gateway');const D=require('./discovery');const W=require('./wave4');const W5=require('./wave5');const AC=require('./autoclients');const PORTLIB=require('./port');const H=require('./hero');const B44=require('./base44');const REDESIGN=require('./redesign');const P567=require('./phase567');const HUB2=require('./hub2');
 const APP_VERSION=(()=>{try{return require('../package.json').version}catch{return 'Unknown'}})();
 const CS=require('./clientstatus');const PIN=require('./pinned');
 /* rc.60 gateway process identity: distinguishes a stale last-request
@@ -3442,7 +3442,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,'http://
   const withNonce=h=>h.replaceAll('<script','<script nonce="'+nonce+'"');
   if(u.pathname==='/legacy')return res.end(withNonce(fs.readFileSync(path.join(__dirname,'..','public','index.html'),'utf8')
    .replaceAll('__NIKA_CONSOLE_TOKEN__','').replaceAll('1.0.0-rc.50',APP_VERSION)));
-  return res.end(withNonce(B44.render(db,server.address()?.port||process.env.PORT||8317,setting,'')));}
+  return res.end(withNonce(REDESIGN.render(db,server.address()?.port||process.env.PORT||8317,setting)));}
 
  /* rc.67: branded update pop-up page. Clicking Update in the bell must
     pop a separate branded window IMMEDIATELY (Antigravity-style), with
