@@ -23,7 +23,8 @@ const b64 = (p) => fs.readFileSync(path.join(DIR, p)).toString('base64');
 let cache = null;
 function parts() {
   if (cache) return cache;
-  let css = read('hub.css');
+  /* the design system first, then the old console's palette and type over it */
+  let css = read('hub.css') + '\n' + read('legacy-theme.css');
   /* the stylesheet points at /fonts/*.woff2; inline them as the design build does */
   for (const f of fs.readdirSync(path.join(DIR, 'fonts')).filter((f) => f.endsWith('.woff2'))) {
     css = css.split(`url('/fonts/${f}')`).join(`url('data:font/woff2;base64,${b64('fonts/' + f)}')`);

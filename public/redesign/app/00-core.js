@@ -314,7 +314,7 @@ function initState() {
   return {
     page: 'overview',
     profile: Object.assign({ name: 'Owner', role: 'This machine', avatar: '' }, D.profile || {}),
-    theme: 'system',
+    theme: 'dark',
     collapsed: false,
     mobileNav: false,
     groups: { gateway: true, observe: false, improve: false, govern: false },
@@ -348,7 +348,10 @@ function loadState() {
     const saved = JSON.parse(raw)
     return {
       ...base,
-      theme: saved.theme || base.theme,
+      /* The console is dark-first now. A preference saved before that change
+         reads "system", which resolved to the old light look, so it starts on
+         the new default; a choice made from here on sticks. */
+      theme: saved.themeVersion === 2 ? (saved.theme || base.theme) : (saved.theme === 'dark' ? 'dark' : base.theme),
       collapsed: Boolean(saved.collapsed),
       groups: { ...base.groups, ...(saved.groups || {}) },
       range: saved.range || base.range,
@@ -363,6 +366,7 @@ function persist() {
   try {
     const payload = {
       theme: state.theme,
+      themeVersion: 2,
       collapsed: state.collapsed,
       groups: state.groups,
       range: state.range,

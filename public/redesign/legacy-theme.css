@@ -1,0 +1,80 @@
+/* ==========================================================================
+   Legacy look — the palette and type voice of the console this redesign
+   replaced. The structure, spacing and every component stay the redesign's;
+   only the colour values and the type scale come from the old dark theme.
+   src/redesign.js inlines this file directly after hub.css, so these
+   declarations win over the design system's defaults.
+   ========================================================================== */
+
+/* Type: the old console set one step per role — 28 / 22 / 16 / 14 / 12 — with
+   tight negative tracking and 640/600 instead of 800 for titles and figures. */
+:root {
+  --font: 'Inter', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  --fs-title: 28px;
+  --fs-heading: 22px;
+  --fs-subhead: 16px;
+  --fs-body: 14px;
+  --fs-caption: 12px;
+}
+
+body {
+  line-height: 1.45;
+}
+
+.page-title {
+  font-weight: 640;
+  letter-spacing: -0.032em;
+}
+
+.kpi-value,
+.spend-mini-val,
+.calc-result b,
+.insight-metric b,
+.usage-total,
+.traffic-stat b,
+.ledger-stat-val {
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+
+/* Palette: the old dark theme — near-black canvas, warm charcoal surfaces,
+   green accent with light green ink, soft warm status colours. */
+[data-theme='dark'] {
+  --bg: #0f1113;
+  --surface: #171a1d;
+  --surface-2: #1c2023;
+  --surface-3: #22272a;
+  --ink: #e9edeb;
+  --ink-2: #c3ccc8;
+  --muted: #93a09b;
+  --muted-2: #6f7b76;
+  --line: #2b3135;
+  --line-strong: #3a4146;
+  --accent: #12946e;
+  --accent-hover: #17a87e;
+  --accent-press: #0f7d5d;
+  --accent-ink: #4fd1a5;
+  --accent-graphic: #17c3ae;
+  --accent-soft: #13312a;
+  --accent-line: #1e4a3b;
+  --on-accent: #ffffff;
+  --link: #4fd1a5;
+  --ok: #4fd1a5;
+  --ok-soft: #13312a;
+  --ok-line: #1e4a3b;
+  --warn: #d9a13c;
+  --warn-soft: #33280f;
+  --warn-line: #4a3a18;
+  --danger: #e0705c;
+  --danger-soft: #3a1f1a;
+  --danger-line: #4d2b24;
+  --focus: #12946e;
+  --scrim: rgba(0, 0, 0, 0.62);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-2: 0 10px 26px -14px rgba(0, 0, 0, 0.6), 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-3: 0 22px 48px -18px rgba(0, 0, 0, 0.75), 0 2px 8px rgba(0, 0, 0, 0.5);
+  --status-healthy: #12a074;
+  --status-warning: #d79a2b;
+  --status-error: #c9503c;
+  --cap-limited: #d9a13c;
+}
