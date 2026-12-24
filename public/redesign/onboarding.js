@@ -19,12 +19,14 @@
 
   function lockup() {
     var wrap = el('span', 'nika-tour-head')
-    var bars = el('span', 'nika-tour-bars')
-    for (var i = 0; i < 4; i++) bars.appendChild(el('i'))
-    wrap.appendChild(bars)
-    var word = el('span', 'nika-tour-word')
-    word.innerHTML = 'NIKA Hub<sup>™</sup>'
-    wrap.appendChild(word)
+    /* the shipped reversed logo (white wordmark, teal bars) on Hub Navy —
+       never retyped or recoloured, per the brand book */
+    var logo = el('img', 'nika-tour-logo')
+    logo.src = '/logo-dark.png'
+    logo.alt = 'NIKA Hub'
+    logo.width = 148
+    logo.height = 25
+    wrap.appendChild(logo)
     wrap.appendChild(el('span', 'nika-tour-tag', 'Getting started'))
     return wrap
   }

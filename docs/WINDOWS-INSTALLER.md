@@ -79,8 +79,10 @@ of damage.
 
 MUI2 reads fixed-size 24-bit BMPs, so the installer identity is not an SVG or a
 PNG. `node scripts/installer-branding.mjs` derives all four from the shipped
-wordmark (`public/redesign/brand/nika-hub-dark.png`), recolouring its signal bars
-to lime so the installer, the uninstaller and the console show one mark:
+reversed wordmark (`public/redesign/brand/nika-hub-dark.png`) **unmodified** on
+Hub Navy `#0B1F33`, with Signal Teal `#17C3AE` rules (brand book v1.0: the logo
+is never recoloured), so the installer, the uninstaller and the console show
+one mark:
 
 | File | Size | Pages |
 |---|---|---|
@@ -95,7 +97,7 @@ Run it with `--check` to confirm the committed bitmaps still match the wordmark.
 `MUI_HEADERIMAGE_UNBITMAP`; the compiling step above needs no extra flags.
 
 The installing page uses `MUI_INSTFILESPAGE_PROGRESSBAR "smooth colored"` so the
-lime fill is honoured where Windows allows it. With themes on, Windows 10/11
+teal fill is honoured where Windows allows it. With themes on, Windows 10/11
 still paints the bar in the system accent colour — that is Windows behaviour and
 cannot be overridden from the script.
 

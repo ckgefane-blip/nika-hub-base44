@@ -1,7 +1,6 @@
 /* ==========================================================================
-   Legacy look — the palette and type voice of the console this redesign
-   replaced. The structure, spacing and every component stay the redesign's;
-   only the colour values and the type scale come from the old dark theme.
+   Legacy type scale of the console this redesign replaced. Colours are NOT
+   part of it: they come from the brand palette in hub.css only.
    src/redesign.js inlines this file directly after hub.css, so these
    declarations win over the design system's defaults.
    ========================================================================== */
@@ -37,44 +36,7 @@ body {
   letter-spacing: -0.025em;
 }
 
-/* Palette: the old dark theme's voice — green accent with light green ink and
-   soft warm status colours — on an ash grey canvas instead of near-black. */
-[data-theme='dark'] {
-  --bg: #2a2d2f;
-  --surface: #33373a;
-  --surface-2: #3b3f43;
-  --surface-3: #454a4e;
-  --ink: #f3f5f4;
-  --ink-2: #d6dbd9;
-  --muted: #a8b1ad;
-  --muted-2: #848e8a;
-  --line: #474c50;
-  --line-strong: #5b6165;
-  --accent: #12946e;
-  --accent-hover: #17a87e;
-  --accent-press: #0f7d5d;
-  --accent-ink: #4fd1a5;
-  --accent-graphic: #17c3ae;
-  --accent-soft: #1f3f36;
-  --accent-line: #2a5a49;
-  --on-accent: #ffffff;
-  --link: #4fd1a5;
-  --ok: #4fd1a5;
-  --ok-soft: #1f3f36;
-  --ok-line: #2a5a49;
-  --warn: #d9a13c;
-  --warn-soft: #3d3216;
-  --warn-line: #57461f;
-  --danger: #e0705c;
-  --danger-soft: #44251f;
-  --danger-line: #5c3229;
-  --focus: #12946e;
-  --scrim: rgba(24, 26, 27, 0.66);
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --shadow-2: 0 10px 26px -14px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.35);
-  --shadow-3: 0 22px 48px -18px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
-  --status-healthy: #12a074;
-  --status-warning: #d79a2b;
-  --status-error: #c9503c;
-  --cap-limited: #d9a13c;
-}
+/* Palette: intentionally NOT overridden. The console's colours come only from
+   hub.css, which carries the NIKA Hub brand book palette (Near Black canvas,
+   Hub Navy surfaces, Signal Teal accents). The earlier ash-grey / green dark
+   override was off-brand and has been removed. */

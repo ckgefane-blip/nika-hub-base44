@@ -26,12 +26,12 @@ const PRIVKEY = '-----BEGIN ' + 'PRIVATE KEY-----';
 
 await t('version stays rc70 (branch fix, no install)', () =>
   assert.equal(JSON.parse(fs.readFileSync(
-    path.join(ROOT, 'package.json'), 'utf8')).version, '1.0.0-rc.78'));
+    path.join(ROOT, 'package.json'), 'utf8')).version, '1.0.0-rc.79'));
 
 // ---- No finding -------------------------------------------------------
 const NO_FINDING = [
   ['plain hello', 'Hello'],
-  ['package version', 'pkg@1.0.0-rc.78'],
+  ['package version', 'pkg@1.0.0-rc.79'],
   ['prerelease version', 'react@18.3.1-beta.next'],
   ['retina file name', 'icon@2x.png'],
   ['sk inside a word', 'task-classification-rules'],

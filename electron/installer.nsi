@@ -8,9 +8,8 @@
 ; Paths are overridable: makensis -DUNPACKED=... -DOUTFILE=... -DICON=...
 
 Unicode True
-; rc.77: the installer/uninstaller carry their own brown+lime mark
-; (scripts/installer-branding.mjs), separate from the navy app icon that
-; electron-builder embeds in NIKA AI HUB.exe.
+; rc.77: the installer/uninstaller carry the brand-book navy+teal mark
+; (scripts/installer-branding.mjs): Hub Navy #0B1F33, Signal Teal #17C3AE.
 !ifndef ICON
   !define ICON "installer-icon.ico"
 !endif
@@ -24,7 +23,7 @@ Unicode True
 !include "LogicLib.nsh"
 
 !define APPNAME "NIKA Hub"
-!define APPVERSION "1.0.0-rc.78"
+!define APPVERSION "1.0.0-rc.79"
 !define /date INSTALLDATE "%Y%m%d"
 ; EstimatedSize KB = unpacked payload (measured du -sk win-unpacked); update per release. Standard for all OTSI installers incl. Studio.
 !define ESTIMATEDSIZE_KB 370584
@@ -45,8 +44,8 @@ SetCompressor lzma
 SetCompressorDictSize 4
 BrandingText "${APPNAME} ${APPVERSION} - ${PUBLISHER} - $(BrandSub)"
 ; Setup exe metadata (Properties > Details): owner/publisher OTSI Ltd.
-VIProductVersion "1.0.0.78"
-VIFileVersion "1.0.0.78"
+VIProductVersion "1.0.0.79"
+VIFileVersion "1.0.0.79"
 VIAddVersionKey "CompanyName" "${PUBLISHER}"
 VIAddVersionKey "ProductName" "${APPNAME}"
 VIAddVersionKey "FileDescription" "${APPNAME} Setup - private gateway for Jael"
@@ -56,22 +55,22 @@ VIAddVersionKey "ProductVersion" "${APPVERSION}"
 VIAddVersionKey "FileVersion" "${APPVERSION}"
 
 !define MUI_ABORTWARNING
-; rc.77 branding (approved NIKA Hub identity): chocolate brown #3D2B1F,
-; lime green #C0D930, white wordmark. The bitmaps are generated from the
-; shipped wordmark by scripts/installer-branding.mjs, so installer,
+; NIKA Hub brand book: Hub Navy #0B1F33, Signal Teal #17C3AE, white, Cloud
+; #F5F8FA, Dark Gray #2A3A4A. The bitmaps are generated from the shipped,
+; unmodified wordmark by scripts/installer-branding.mjs, so installer,
 ; uninstaller and app show one logo.
-;   header.bmp / unheader.bmp   150x57  brown strip, wordmark, lime base line
-;   welcome.bmp / unwelcome.bmp 164x314 brown panel, wordmark, lime rule
+;   header.bmp / unheader.bmp   150x57  navy strip, reversed logo, teal base line
+;   welcome.bmp / unwelcome.bmp 164x314 navy panel, reversed logo, teal rule
 !define MUI_HEADERIMAGE
 !define MUI_HEADERIMAGE_BITMAP "header.bmp"
 ; rc.77: the uninstaller gets the same strip instead of NSIS's default art.
 !define MUI_HEADERIMAGE_UNBITMAP "unheader.bmp"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "welcome.bmp"
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP "unwelcome.bmp"
-; Installing/removing page: charcoal text on an off-white details area
+; Installing/removing page: Dark Gray text on a Cloud details area
 ; instead of the plain white box (InstallColors <text> <bg>).
-!define MUI_INSTFILESPAGE_COLORS "2A2320 F7F3EC"
-; Classic progress bar so the lime fill below is actually honoured by
+!define MUI_INSTFILESPAGE_COLORS "2A3A4A F5F8FA"
+; Classic progress bar so the teal fill below is actually honoured by
 ; Windows (a themed bar ignores the colour message on Win10/11).
 !define MUI_INSTFILESPAGE_PROGRESSBAR "smooth colored"
 !define MUI_CUSTOMFUNCTION_GUIINIT UpdateGUIInit
@@ -104,7 +103,7 @@ FunctionEnd
 ; rc.66: force-show from instfiles PRE, after NSIS dialog exists
 ; (.onGUIInit was too early and hidden launcher state re-hid it).
 !define MUI_PAGE_CUSTOMFUNCTION_PRE ShowUpdateWindow
-; rc.77: lime progress fill on the off-white details area.
+; Teal progress fill on the Cloud details area.
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW BrandProgressArea
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfUpdate
@@ -439,9 +438,10 @@ Function un.onInit
 FunctionEnd
 
 ; rc.77: paint the installing / removing page in the installer palette.
-; The details area is already off-white (MUI_INSTFILESPAGE_COLORS); this
-; turns the progress fill lime (#C0D930) instead of the stock green.
-; COLORREF is 0x00BBGGRR, so C0D930 -> 0x0030D9C0 and the trough ECE5DA.
+; The details area is already Cloud (MUI_INSTFILESPAGE_COLORS); this
+; turns the progress fill Signal Teal (#17C3AE) instead of the stock green.
+; COLORREF is 0x00BBGGRR, so 17C3AE -> 0x00AEC317, the trough DCE5ED ->
+; 0x00EDE5DC and Cloud F5F8FA -> 0x00FAF8F5.
 ; A themed progress bar on Windows 10/11 ignores PBM_SETBARCOLOR and uses
 ; the system accent instead; the message is harmless there.
 !macro BrandProgressArea UN
@@ -455,18 +455,18 @@ Function ${UN}BrandProgressArea
   GetDlgItem $1 $0 1004
   System::Call 'uxtheme::SetWindowTheme(p r1, w "", w "")'
   ; PBM_SETBARCOLOR = WM_USER+9 (0x409), PBM_SETBKCOLOR = CCM_SETBKCOLOR (0x2001)
-  SendMessage $1 0x409 0 0x0030D9C0
-  SendMessage $1 0x2001 0 0x00ECE5DA
-  ; details list 1016: charcoal on the off-white page colour
+  SendMessage $1 0x409 0 0x00AEC317
+  SendMessage $1 0x2001 0 0x00EDE5DC
+  ; details list 1016: Dark Gray on the Cloud page colour
   ; LVM_SETBKCOLOR 0x1001, LVM_SETTEXTCOLOR 0x1024, LVM_SETTEXTBKCOLOR 0x1026
   GetDlgItem $2 $0 1016
   System::Call 'uxtheme::SetWindowTheme(p r2, w "", w "")'
-  SendMessage $2 0x1001 0 0x00ECE5DA
-  SendMessage $2 0x1026 0 0x00ECE5DA
-  SendMessage $2 0x1024 0 0x0020232A
+  SendMessage $2 0x1001 0 0x00FAF8F5
+  SendMessage $2 0x1026 0 0x00FAF8F5
+  SendMessage $2 0x1024 0 0x004A3A2A
   ; status line 1006
   GetDlgItem $2 $0 1006
-  SetCtlColors $2 "2A2320" "ECE5DA"
+  SetCtlColors $2 "2A3A4A" "F5F8FA"
   Pop $2
   Pop $1
   Pop $0

@@ -1,4 +1,4 @@
-/* rc73: build version 1.0.0-rc.78 — one version across package metadata,
+/* rc73: build version 1.0.0-rc.79 — one version across package metadata,
    the NSIS installer script and the running console's About/gateway display.
    Plus the owner's confidential-traffic policy: 'local_only' stays the
    fail-closed default, 'approved_cloud' is an explicit opt-in that lets
@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process'; import assert from 'node:assert';
 import { openDb } from '../src/db.js'; import C from '../src/core.js';
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
-const V = '1.0.0-rc.78';
+const V = '1.0.0-rc.79';
 let pass = 0, fail = 0;
 async function t(n, fn) {
   try { await fn(); pass++; console.log('PASS', n) }
@@ -21,8 +21,8 @@ await t('version rc73 in package.json', () =>
 await t('installer script carries rc73 and no stale rc72', () => {
   const nsi = read('electron/installer.nsi');
   assert.ok(nsi.includes('!define APPVERSION "' + V + '"'), 'APPVERSION');
-  assert.ok(nsi.includes('VIProductVersion "1.0.0.78"'), 'VIProductVersion');
-  assert.ok(nsi.includes('VIFileVersion "1.0.0.78"'), 'VIFileVersion');
+  assert.ok(nsi.includes('VIProductVersion "1.0.0.79"'), 'VIProductVersion');
+  assert.ok(nsi.includes('VIFileVersion "1.0.0.79"'), 'VIFileVersion');
   assert.ok(!/1\.0\.0-rc\.7[0123]/.test(nsi), 'no earlier rc left in installer');
   assert.ok(nsi.includes('NIKA-AI-HUB-Setup-${APPVERSION}.exe'), 'OutFile follows APPVERSION');
 });

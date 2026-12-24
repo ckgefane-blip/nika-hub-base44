@@ -6,15 +6,13 @@
    wordmark the console ships (public/redesign/brand/nika-hub-dark.png), so the
    installer, the uninstaller and the app show one logo.
 
-   Palette (the approved installer identity):
-     chocolate brown  #3D2B1F  background of the panel and the header strip
-     lime green       #C0D930  the signal bars of the mark, rule accents
-     white            #FFFFFF  the NIKA Hub wordmark
-     off-white        #F7F3EC  the installing page detail area (in the .nsi)
+   Palette (NIKA Hub brand book v1.0, "Colour"):
+     Hub Navy     #0B1F33  background of the panel and the header strip
+     Signal Teal  #17C3AE  the signal bars (never recoloured) and rule accents
+     White        #FFFFFF  the NIKA Hub wordmark (reversed logo, for navy)
 
-   The wordmark PNG carries the teal signal bars of the console palette; they
-   are recoloured to lime here rather than redrawn, so the mark's geometry is
-   exactly the shipped one.
+   The shipped reversed wordmark is used as-is: the brand book forbids
+   recolouring the bars or wordmark, so nothing is repainted here.
 
    Usage: node scripts/installer-branding.mjs [--check]
    --check only verifies the committed files still match what this produces.
@@ -28,11 +26,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORDMARK = path.join(ROOT, 'public/redesign/brand/nika-hub-dark.png');
 const OUT_DIR = path.join(ROOT, 'electron');
 
-const BROWN = [0x3d, 0x2b, 0x1f];
-const BROWN_DEEP = [0x2e, 0x1f, 0x16];
-const LIME = [0xc0, 0xd9, 0x30];
-const WHITE = [0xff, 0xff, 0xff];
-const CHARCOAL = [0x2a, 0x23, 0x20];
+const NAVY = [0x0b, 0x1f, 0x33];
+const TEAL = [0x17, 0xc3, 0xae];
 
 /* ---------- PNG in ---------- */
 function decodePng(buf) {
@@ -147,22 +142,6 @@ function over(c, img, x0, y0) {
   }
 }
 
-/* The console wordmark is white text + teal bars; the installer identity is
-   white text + lime bars, so only the teal pixels change. */
-function toLime(wordmark) {
-  const out = { w: wordmark.w, h: wordmark.h, data: Buffer.from(wordmark.data) };
-  for (let i = 0; i < out.w * out.h; i++) {
-    const o = i * 4;
-    if (out.data[o + 3] < 8) continue;
-    const [r, g, b] = [out.data[o], out.data[o + 1], out.data[o + 2]];
-    const isTeal = g > 0x90 && b > 0x80 && r < 0x70;
-    const isWhite = r > 0xd0 && g > 0xd0 && b > 0xd0;
-    if (isTeal) { out.data[o] = LIME[0]; out.data[o + 1] = LIME[1]; out.data[o + 2] = LIME[2]; }
-    else if (!isWhite) { out.data[o] = WHITE[0]; out.data[o + 1] = WHITE[1]; out.data[o + 2] = WHITE[2]; }
-  }
-  return out;
-}
-
 /* ---------- BMP / ICO out ---------- */
 function encodeBmp24(c) {
   const rowSize = Math.floor((24 * c.w + 31) / 32) * 4;
@@ -245,45 +224,43 @@ function crc32(buf) {
 /* ---------- the artwork ---------- */
 function welcomePanel(wordmark, opts) {
   const o = opts || {};
-  const c = canvas(164, 314, BROWN);
-  /* a deeper band behind the lockup keeps the wordmark off a flat field */
-  rect(c, 0, 0, 164, 314, BROWN);
-  rect(c, 0, 96, 164, 122, BROWN_DEEP);
+  const c = canvas(164, 314, NAVY);
+  rect(c, 0, 0, 164, 314, NAVY);
   const logo = scale(wordmark, 132, 18);
   const logoY = o.logoY || 146;
   over(c, logo, 16, logoY);
   if (o.ruleAbove) {
-    rect(c, 16, logoY - 14, 52, 3, LIME);
+    rect(c, 16, logoY - 14, 52, 3, TEAL);
   } else {
-    rect(c, 16, logoY + 26, 52, 3, LIME);
+    rect(c, 16, logoY + 26, 52, 3, TEAL);
   }
   return c;
 }
 
 function headerStrip(wordmark) {
-  const c = canvas(150, 57, BROWN);
-  rect(c, 0, 0, 150, 57, BROWN);
+  const c = canvas(150, 57, NAVY);
+  rect(c, 0, 0, 150, 57, NAVY);
   over(c, scale(wordmark, 120, 16), 15, 17);
-  rect(c, 0, 53, 150, 4, LIME); /* lime base line under the strip */
+  rect(c, 0, 53, 150, 4, TEAL); /* teal base line under the strip */
   return c;
 }
 
 function iconCanvas(size) {
   /* Same mark geometry as public/redesign/icon.svg (bars at 42,50 of a 180
-     box), on the installer's brown field with lime bars. */
-  const c = canvas(size, size, BROWN);
+     box), on Hub Navy with Signal Teal bars. */
+  const c = canvas(size, size, NAVY);
   const s = size / 180;
   const bars = [[0, 56, 18, 24], [26, 36, 18, 44], [52, 18, 18, 62], [78, 0, 18, 80]];
   for (const [bx, by, bw, bh] of bars) {
     const x0 = Math.round((42 + bx) * s), y0 = Math.round((50 + by) * s);
     const w = Math.max(1, Math.round(bw * s)), h = Math.max(1, Math.round(bh * s));
-    rect(c, x0, y0, w, h, LIME);
+    rect(c, x0, y0, w, h, TEAL);
   }
   return c;
 }
 
 function build() {
-  const wordmark = toLime(decodePng(fs.readFileSync(WORDMARK)));
+  const wordmark = decodePng(fs.readFileSync(WORDMARK));
   const files = {
     'welcome.bmp': encodeBmp24(welcomePanel(wordmark, { logoY: 146 })),
     'unwelcome.bmp': encodeBmp24(welcomePanel(wordmark, { logoY: 150, ruleAbove: true })),

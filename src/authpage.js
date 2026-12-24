@@ -6,18 +6,27 @@
    a session cookie exists. The whole screen is one self-contained document
    with a nonce'd script and style block, matching the console's CSP.
 
-   Identity: chocolate brown #3D2B1F, lime green #C0D930, white — the same
-   lockup the Windows installer and the app icon use.
+   Identity: NIKA Hub brand book v1.0 — Hub Navy #0B1F33, Signal Teal #17C3AE,
+   Cloud #F5F8FA, White, Dark Gray #2A3A4A, set in Inter. The logo is the
+   shipped artwork (/logo-dark.png reversed on navy, /logo-light.png on white),
+   never retyped or recoloured, exactly as the brand book requires.
 */
+
+const fs = require('fs');
+const path = require('path');
+/* Inter ships with the app; it is inlined (the CSP only allows data: fonts) so the
+   sign-in page works offline and before any other asset is served. */
+let INTER = '';
+try {
+  INTER = 'data:font/woff2;base64,' + fs.readFileSync(
+    path.join(__dirname, '..', 'public', 'redesign', 'fonts', 'inter-latin.woff2')).toString('base64');
+} catch (_) { INTER = ''; }
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
 ));
 
-const LOCKUP = `<span class="lockup" aria-hidden="true">
-  <span class="bars"><i></i><i></i><i></i><i></i></span>
-  <span class="word">NIKA Hub<sup>™</sup></span>
-</span>`;
+const logo = (v, kind, cls, w) => `<img class="${cls}" src="/logo-${kind}.png?v=${esc(v)}" alt="NIKA Hub" width="${w}" height="${Math.round(w * 156 / 942)}">`;
 
 function render(opts) {
   const o = opts || {};
@@ -37,69 +46,61 @@ function render(opts) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light">
 <title>${esc(title)} — NIKA Hub</title>
 <link rel="icon" type="image/x-icon" href="/favicon.ico?v=${esc(version)}">
 <style nonce="${nonce}">
+  @font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;
+    ${INTER ? `src:url('${INTER}') format('woff2')` : 'src:local(Inter)'}}
   *,*::before,*::after{box-sizing:border-box}
   html,body{margin:0;height:100%}
-  body{background:#3D2B1F;color:#FFFFFF;font:15px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif;
-    display:grid;place-items:center;padding:28px;min-height:100%}
-  .lockup{display:inline-flex;align-items:center;gap:11px}
-  .bars{display:inline-flex;align-items:flex-end;gap:4px;height:26px}
-  .bars i{display:block;width:6px;border-radius:2px;background:#C0D930}
-  .bars i:nth-child(1){height:9px}.bars i:nth-child(2){height:15px}
-  .bars i:nth-child(3){height:21px}.bars i:nth-child(4){height:26px}
-  .word{font-size:24px;font-weight:700;letter-spacing:-.01em;white-space:nowrap}
-  .word sup{font-size:10px;font-weight:600;opacity:.75;top:-.7em;position:relative}
+  body{background:#0B1F33;color:#FFFFFF;font:16px/1.5 Inter,system-ui,"Segoe UI",Roboto,Arial,sans-serif;
+    display:grid;place-items:center;padding:24px;min-height:100%}
+  .logo{display:block;height:auto}
   /* ---- splash ---- */
-  #splash{position:fixed;inset:0;background:#3D2B1F;display:grid;place-items:center;
+  #splash{position:fixed;inset:0;background:#0B1F33;display:grid;place-items:center;
     transition:opacity .35s ease;z-index:10}
   #splash.gone{opacity:0;pointer-events:none}
-  .splash-inner{display:grid;justify-items:center;gap:22px}
-  .splash-rule{width:132px;height:3px;border-radius:99px;background:rgba(255,255,255,.16);overflow:hidden}
-  .splash-rule i{display:block;height:100%;width:0;background:#C0D930;border-radius:99px;
+  .splash-inner{display:grid;justify-items:center;gap:24px}
+  .splash-rule{width:136px;height:3px;border-radius:99px;background:rgba(255,255,255,.16);overflow:hidden}
+  .splash-rule i{display:block;height:100%;width:0;background:#17C3AE;border-radius:99px;
     animation:fill 1.05s cubic-bezier(.4,0,.2,1) forwards}
-  .splash-note{font-size:12.5px;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.62)}
+  .splash-note{font-size:13px;color:#FFFFFF;opacity:.8}
   @keyframes fill{to{width:100%}}
   @media (prefers-reduced-motion: reduce){.splash-rule i{animation-duration:.2s}}
   /* ---- card ---- */
-  .card{width:min(430px,100%);background:#FFFFFF;color:#2A2320;border-radius:14px;padding:30px 30px 26px;
+  .card{width:min(432px,100%);background:#FFFFFF;color:#0B1F33;border-radius:16px;padding:32px 32px 24px;
     box-shadow:0 22px 60px rgba(0,0,0,.35)}
-  .card .head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:22px}
-  .card .head .word{color:#3D2B1F;font-size:20px}
-  .card .head .bars{height:22px}
-  .card .head .bars i{width:5px}
-  .card .head .bars i:nth-child(1){height:8px}.card .head .bars i:nth-child(2){height:13px}
-  .card .head .bars i:nth-child(3){height:18px}.card .head .bars i:nth-child(4){height:22px}
-  .ver{font-size:11.5px;color:#8A7C71;font-variant-numeric:tabular-nums}
-  h1{font-size:20px;line-height:1.25;margin:0 0 8px;letter-spacing:-.01em;color:#2A2320}
-  .lead{margin:0 0 20px;font-size:13.5px;color:#5A4C42}
-  label{display:block;font-size:12.5px;font-weight:600;color:#3D2B1F;margin:0 0 6px;letter-spacing:.01em}
-  input{width:100%;padding:11px 12px;font:inherit;font-size:14.5px;color:#2A2320;background:#FBF8F4;
-    border:1px solid #D9CFC4;border-radius:9px;outline:none}
-  input:focus{border-color:#3D2B1F;box-shadow:0 0 0 3px rgba(61,43,31,.14);background:#fff}
-  .field{margin-bottom:15px}
-  .hint{font-size:12px;color:#7C6D62;margin-top:6px}
-  button{width:100%;padding:12px 16px;font:inherit;font-size:14.5px;font-weight:600;color:#2A2320;
-    background:#C0D930;border:0;border-radius:9px;cursor:pointer}
-  button:hover{filter:brightness(1.04)}
-  button:focus-visible{outline:3px solid rgba(61,43,31,.45);outline-offset:2px}
+  .card .head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:24px}
+  .ver{font-size:13px;color:#2A3A4A;font-variant-numeric:tabular-nums}
+  h1{font-size:20px;line-height:1.15;font-weight:800;margin:0 0 8px;color:#0B1F33}
+  .lead{margin:0 0 24px;font-size:14px;color:#2A3A4A}
+  label{display:block;font-size:13px;font-weight:600;color:#0B1F33;margin:0 0 6px}
+  input{width:100%;padding:12px;font:inherit;font-size:16px;color:#0B1F33;background:#F5F8FA;
+    border:1px solid #C5D2DE;border-radius:8px;outline:none}
+  input:focus{border-color:#0FA890;box-shadow:0 0 0 3px rgba(23,195,174,.28);background:#fff}
+  .field{margin-bottom:16px}
+  .hint{font-size:13px;color:#2A3A4A;margin-top:6px}
+  button{width:100%;padding:12px 16px;font:inherit;font-size:16px;font-weight:600;color:#0B1F33;
+    background:#17C3AE;border:0;border-radius:8px;cursor:pointer}
+  button:hover{background:#5EEAD4}
+  button:active{background:#0FA890}
+  button:focus-visible{outline:3px solid #0B1F33;outline-offset:2px}
   button[disabled]{opacity:.6;cursor:not-allowed}
-  .msg{margin:0 0 14px;font-size:13px;padding:10px 12px;border-radius:9px;display:none}
+  .msg{margin:0 0 16px;font-size:14px;padding:12px;border-radius:8px;display:none;color:#0B1F33}
   .msg.show{display:block}
-  .msg.err{background:#FDECEA;color:#8C2A1E;border:1px solid #F3C9C3}
-  .msg.ok{background:#F3F8E4;color:#3C4A12;border:1px solid #DCE8B6}
-  .foot{margin-top:18px;padding-top:14px;border-top:1px solid #EDE6DD;font-size:12px;color:#7C6D62;
-    display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
-  .foot b{color:#3D2B1F;font-weight:600}
-  @media (max-width:520px){.card{padding:24px 20px 20px}.word{font-size:21px}}
+  .msg.err{background:#FDEEEE;border:1px solid #E5484D}
+  .msg.ok{background:#E6FAF6;border:1px solid #17C3AE}
+  .foot{margin-top:24px;padding-top:16px;border-top:1px solid #DCE5ED;font-size:13px;color:#2A3A4A;
+    display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .foot b{color:#0B1F33;font-weight:600}
+  @media (max-width:520px){.card{padding:24px 16px 16px}}
 </style>
 </head>
 <body>
 <div id="splash" role="status" aria-live="polite">
   <div class="splash-inner">
-    ${LOCKUP}
+    ${logo(version, 'dark', 'logo', 264)}
     <div class="splash-rule"><i></i></div>
     <div class="splash-note">Starting local gateway</div>
   </div>
@@ -107,10 +108,7 @@ function render(opts) {
 
 <main class="card" id="card">
   <div class="head">
-    <span class="lockup" aria-hidden="true">
-      <span class="bars"><i></i><i></i><i></i><i></i></span>
-      <span class="word">NIKA Hub<sup>™</sup></span>
-    </span>
+    ${logo(version, 'light', 'logo', 168)}
     <span class="ver">${esc(version)}</span>
   </div>
   <h1>${esc(title)}</h1>
