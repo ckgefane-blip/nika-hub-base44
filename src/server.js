@@ -3473,11 +3473,22 @@ route('GET','/api/aliases',(req,res)=>{
  const chains=H.listChains(db).map(c=>({id:c.callable,display_name:'Auto · Chain '+c.name,
   capacity_class:'virtual',chain:c.name,model_ids:c.model_ids}));
  send(res,200,{aliases:[...virtuals,...chains],virtuals,chains});});
+// Base44 sandbox preview only (BASE44_PREVIEW_MODE === "1"): the preview proxy
+// delivers a non-loopback Host while the browser's Origin/Referer carry the
+// public preview host. Allow exactly that one sandbox host so the console can
+// load through the preview; the Origin==Host CSRF check and the console token
+// still apply. With the flag unset this is the original loopback list.
+function loopbackHost(header){
+ const host=String(header||'').replace(/:\d+$/,'').toLowerCase();
+ if(['127.0.0.1','localhost','[::1]','::1'].includes(host))return true;
+ if(process.env.BASE44_PREVIEW_MODE!=='1')return false;
+ const suffix=String(process.env.BASE44_PUBLIC_HOST_SUFFIX||'').toLowerCase();
+ return !!suffix&&host==='3000-'+suffix;}
 function adminGate(req,res,u){
  // Loopback Host only (DNS-rebinding defence) + same-origin Origin/
  // Referer when present (CSRF) + console token or 'admin'-scoped token.
  const host=String(req.headers.host||'').replace(/:\d+$/,'').toLowerCase();
- if(!['127.0.0.1','localhost','[::1]','::1'].includes(host)){
+ if(!loopbackHost(host)){
   err(res,403,'forbidden_host','Admin API is loopback-only');return false;}
  for(const h of[req.headers.origin,req.headers.referer]){
   if(!h)continue;let oh;try{oh=new URL(h).host}catch{oh=''}
@@ -3511,8 +3522,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,'http://
   const m=u.pathname.match(new RegExp('^'+pat+'$'));if(m){const params={};(r.pat.match(/:([^/]+)/g)||[]).forEach((k,i)=>params[k.slice(1)]=m[i+1]);
    try{await r.fn(req,res,params)}catch(e){err(res,500,'internal',e.message)}return;}}
  if(u.pathname==='/'||u.pathname==='/index.html'||u.pathname==='/legacy'){
-  const host=String(req.headers.host||'').replace(/:\d+$/,'').toLowerCase();
-  if(!['127.0.0.1','localhost','[::1]','::1'].includes(host))
+  if(!loopbackHost(req.headers.host))
    return err(res,403,'forbidden_host','Console is loopback-only');
   const nonce=crypto.randomBytes(16).toString('base64');
   const csp=W5.HEADERS['Content-Security-Policy'].replace("script-src 'self'","script-src 'self' 'nonce-"+nonce+"'");
@@ -3531,8 +3541,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,'http://
     page polls the same progress endpoint (cookie auth, nonce CSP, no
     token in HTML) and renders logo + phase + progress bar. */
  if(u.pathname==='/update-window'){
-  const host=String(req.headers.host||'').replace(/:\d+$/,'').toLowerCase();
-  if(!['127.0.0.1','localhost','[::1]','::1'].includes(host))
+  if(!loopbackHost(req.headers.host))
    return err(res,403,'forbidden_host','Update window is loopback-only');
   const nonce=crypto.randomBytes(16).toString('base64');
   const csp=W5.HEADERS['Content-Security-Policy'].replace("script-src 'self'","script-src 'self' 'nonce-"+nonce+"'");
