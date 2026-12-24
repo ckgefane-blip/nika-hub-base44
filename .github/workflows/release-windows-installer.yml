@@ -42,7 +42,11 @@ jobs:
         shell: pwsh
         run: |
           choco install nsis -y --no-progress
-          makensis -VERSION
+          $nsis = "C:\Program Files (x86)\NSIS"
+          & "$nsis\makensis.exe" -VERSION
+          if ($LASTEXITCODE -ne 0) { throw "makensis is not usable" }
+          # choco does not refresh PATH inside the same step; later steps need it.
+          $nsis | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - name: Install build toolchain
         shell: pwsh
@@ -56,6 +60,8 @@ jobs:
         shell: pwsh
         run: |
           $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $payload = (Get-ChildItem dist/win-unpacked -Recurse -File | Measure-Object -Property Length -Sum).Sum
+          Write-Output "PAYLOAD bytes=$payload"
           New-Item -ItemType Directory -Force release | Out-Null
           Push-Location electron
           makensis "-DUNPACKED=../dist/win-unpacked" "-DOUTFILE=../release/NIKA-AI-HUB-Setup-$v.exe" installer.nsi
