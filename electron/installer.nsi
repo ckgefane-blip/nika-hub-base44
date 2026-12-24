@@ -24,7 +24,7 @@ Unicode True
 !define APPVERSION "1.0.0-rc.72"
 !define /date INSTALLDATE "%Y%m%d"
 ; EstimatedSize KB = unpacked payload (measured du -sk win-unpacked); update per release. Standard for all OTSI installers incl. Studio.
-!define ESTIMATEDSIZE_KB 370596
+!define ESTIMATEDSIZE_KB 370536
 !define PUBLISHER "OTSI Ltd"
 !define EXENAME "NIKA AI HUB.exe"
 !ifndef UNPACKED
