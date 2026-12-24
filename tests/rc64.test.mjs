@@ -40,7 +40,7 @@ await new Promise(r=>upstream.listen(0,'127.0.0.1',r));
 const up=`http://127.0.0.1:${upstream.address().port}/v1`;
 {const db=openDb(path.join(data,'nika.db'));const vkey=C.vaultKey(data);const now=new Date().toISOString();
  db.prepare('INSERT INTO providers VALUES(?,?,?,?,1,0,?)').run('particle','particle',up,'openai-compat',now);
- db.prepare(`INSERT INTO provider_keys(id,provider_id,label,secret_enc,capacity_class,enabled,created_at,model_scope,last_test_at,last_test_ok) VALUES('k1','particle','main',?,'free',1,?,'[]',?,1)`).run(C.enc(vkey,'test-key-123456'),now,now);
+ db.prepare(`INSERT INTO provider_keys(id,provider_id,label,secret_enc,capacity_class,enabled,created_at,model_scope,last_test_at,last_test_ok,verified_at) VALUES('k1','particle','main',?,'free',1,?,'[]',?,1,?)`).run(C.enc(vkey,'test-key-123456'),now,now,now);
  db.prepare(`INSERT INTO models(id,provider_id,upstream_id,display_name,capacity_class,context_limit,capabilities,approved,enabled,quality,speed,reliability,price_in,price_out,source,modality,created_at) VALUES('particle/gpt-oss-120b','particle','gpt-oss-120b','gpt-oss-120b','free',128000,'{"tools":true}',1,1,90,90,90,0,0,'test','chat',?)`).run(now);
  db.prepare(`INSERT OR REPLACE INTO clients(id,name,kind,enabled,budget_usd,profile,created_at) VALUES('claude-desktop','Claude Desktop','desktop',1,0,'auto:free-first',?)`).run(now);
  db.prepare(`INSERT INTO client_tokens(id,client_id,token_hash,scopes,revoked,created_at,suffix) VALUES('tok1','claude-desktop',?,'inference,models',0,?,'live')`).run(C.hash('nika_live_token_123456'),now);

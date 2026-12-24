@@ -112,8 +112,10 @@ function liveData(db, port, setting) {
       ...healths.map(h => h.last_checked)].filter(Boolean).sort().pop() || null;
     const circ = circuits[p.id];
     const last = recentErr[p.id];
-    const verified = p.kind === 'local' || (keyTest[p.id] && keyTest[p.id].last_test_ok === 1) ||
-      healths.some(h => h.status === 'green');
+    /* Verified is the lifecycle's fact — an explicit owner Connect recorded by
+       the Hub. A key test or a green model listing is evidence, never a
+       connection, so it cannot make a provider read as Connected. */
+    const verified = life ? !!life.verified : false;
     let status = 'not_connected', statusReason = 'No key stored';
     if (p.enabled && (keys > 0 || p.kind === 'local')) {
       status = verified ? 'connected' : 'not_verified';
@@ -714,7 +716,9 @@ function liveData(db, port, setting) {
     activity, clients, ledgerByRange, routing, rules, chains, suites, evals,
     version: VERSION, endpoint: 'http://127.0.0.1:' + port, rootEndpoint: 'http://127.0.0.1:' + port, port: port,
     seriesHourlyCost,
-    healthSub: providerCounts.configured + ' of ' + providerCounts.total + ' connected · ' +
+    /* Real connections only: a provider that merely holds a key is not
+       connected, so the headline never counts it as one. */
+    healthSub: providerCounts.connected + ' of ' + providerCounts.total + ' connected · ' +
       providerCounts.connected + ' healthy' +
       (providerCounts.limited ? ' · ' + providerCounts.limited + ' rate limited' : '') +
       (providerCounts.failed ? ' · ' + providerCounts.failed + ' failed' : '') +

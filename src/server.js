@@ -212,6 +212,9 @@ function detectClients(reason){
   audit('system','clients.detect',reason,JSON.stringify({detected:out.detected.length,registered:out.registered.length,new:out.newly_registered.length}));
   return out;}catch(e){console.log('Client detection failed:',e.message);return null;}}
 function approvedModels(){return db.prepare('SELECT * FROM models WHERE approved=1 AND enabled=1 ORDER BY capacity_class,display_name').all();}
+/* Truthful connection count for every dashboard figure: the lifecycle's
+   Connected state only, never "has an enabled key" or "is enabled". */
+function connectedProviders(){try{return LIFE.list(db).filter(p=>p.state==='connected').length}catch{return 0}}
 function hasUsableApprovedModel(){try{return approvedModels().some(m=>providerEnabled(m)&&hasUsableKey(m))}catch{return approvedModels().length>0}}
 function hasProviderKey(){return db.prepare('SELECT COUNT(*)c FROM provider_keys WHERE enabled=1').get().c>0;}
 function clientHandshakes(){const out={};
@@ -233,12 +236,13 @@ function modelEntry(m){const pool=db.prepare('SELECT * FROM capacity_pools WHERE
 // speed, enabled and created_at survive a re-add/re-connect.
 function upsertProvider(pid,name,baseUrl,kind,enabled,terms){
  const ex=db.prepare('SELECT * FROM providers WHERE id=?').get(pid);
+ const on=enabled===null||enabled===undefined?(ex?ex.enabled:0):(enabled?1:0);
  if(ex)db.prepare('UPDATE providers SET name=?,base_url=?,kind=?,enabled=?,terms_reviewed=? WHERE id=?')
-  .run(name||ex.name,baseUrl||ex.base_url,kind||ex.kind,
-   enabled===null||enabled===undefined?ex.enabled:(enabled?1:0),
+  .run(name||ex.name,baseUrl||ex.base_url,kind||ex.kind,on,
    terms===null||terms===undefined?ex.terms_reviewed:(terms?1:0),pid);
- else db.prepare('INSERT INTO providers VALUES(?,?,?,?,?,?,?)')
-  .run(pid,name,baseUrl,kind||'openai-compat',enabled?1:0,terms?1:0,now());
+ else db.prepare(`INSERT INTO providers(id,name,base_url,kind,enabled,terms_reviewed,created_at)
+   VALUES(?,?,?,?,?,?,?)`)
+  .run(pid,name,baseUrl,kind||'openai-compat',on,terms?1:0,now());
  return db.prepare('SELECT * FROM providers WHERE id=?').get(pid);}
 function upsertModel(f){
  const ex=db.prepare('SELECT * FROM models WHERE id=?').get(f.id);
@@ -1079,7 +1083,7 @@ route('POST','/nika/v1/client/handshake',async(req,res)=>{const c=requireScope(r
 route('GET','/nika/v1/client/usage',(req,res)=>{const c=requireScope(req,res,'inference','models');if(!c)return;
  send(res,200,db.prepare('SELECT COUNT(*)requests,COALESCE(SUM(tokens),0)tokens,COALESCE(SUM(cost_usd),0)cost FROM usage_ledger WHERE client_id=?').get(c.client_id));});
 // Admin API (loopback console; owner session = local trust, documented)
-route('GET','/api/overview',(req,res)=>send(res,200,{brain:HUB2.brainStatus(db),router_mode:HUB2.routerMode(db),ledger:C.ledger(db),models:approvedModels().length,proposals:db.prepare("SELECT COUNT(*)c FROM discovery_proposals WHERE status='pending'").get().c,requests:db.prepare('SELECT COUNT(*)c FROM requests').get().c,alerts:db.prepare('SELECT * FROM alerts ORDER BY at DESC LIMIT 10').all(),paid_ceiling_usd:+setting('paid_ceiling_usd'),presets:db.prepare('SELECT COUNT(*)c FROM catalog_presets').get().c,presets_verified:db.prepare('SELECT COUNT(*)c FROM catalog_presets WHERE verified=1').get().c,watchers:D.watcherStatus(db),degraded_mode:setting('degraded_mode')==='1',external_routing_paused:externalPaused(),update_feed:!!setting('update_manifest_url'),connected_providers:db.prepare('SELECT COUNT(DISTINCT p.id)c FROM providers p JOIN provider_keys k ON k.provider_id=p.id AND k.enabled=1 WHERE p.enabled=1').get().c,configured_providers:db.prepare('SELECT COUNT(DISTINCT provider_id)c FROM provider_keys WHERE enabled=1').get().c,degraded_providers:db.prepare('SELECT COUNT(*)c FROM providers WHERE enabled=0').get().c,provider_keys:db.prepare('SELECT COUNT(*)c FROM provider_keys WHERE enabled=1').get().c,playground_ok:db.prepare("SELECT COUNT(*)c FROM requests WHERE client_id='nika-playground' AND status IN ('ok','cached')").get().c,clients_connected:AC.statusList(db,clientStateOpts()).filter(c=>c.status==='connected').length,clients_detected:AC.statusList(db,clientStateOpts()).filter(c=>c.status==='detected').length,has_provider_key:hasProviderKey(),has_usable_model:hasUsableApprovedModel(),clients:db.prepare('SELECT COUNT(*)c FROM clients WHERE enabled=1').get().c,jael:(()=>{const j=db.prepare("SELECT id,name,enabled,last_seen,profile FROM clients WHERE id='jael-ai'").get()||null;const st=AC.statusList(db,clientStateOpts()).find(c=>c.id==='jael-ai');return j?{...j,status:st?st.status:'not_installed'}:null})()}));
+route('GET','/api/overview',(req,res)=>send(res,200,{brain:HUB2.brainStatus(db),router_mode:HUB2.routerMode(db),ledger:C.ledger(db),models:approvedModels().length,proposals:db.prepare("SELECT COUNT(*)c FROM discovery_proposals WHERE status='pending'").get().c,requests:db.prepare('SELECT COUNT(*)c FROM requests').get().c,alerts:db.prepare('SELECT * FROM alerts ORDER BY at DESC LIMIT 10').all(),paid_ceiling_usd:+setting('paid_ceiling_usd'),presets:db.prepare('SELECT COUNT(*)c FROM catalog_presets').get().c,presets_verified:db.prepare('SELECT COUNT(*)c FROM catalog_presets WHERE verified=1').get().c,watchers:D.watcherStatus(db),degraded_mode:setting('degraded_mode')==='1',external_routing_paused:externalPaused(),update_feed:!!setting('update_manifest_url'),connected_providers:connectedProviders(),configured_providers:db.prepare('SELECT COUNT(DISTINCT provider_id)c FROM provider_keys WHERE enabled=1').get().c,degraded_providers:db.prepare('SELECT COUNT(*)c FROM providers WHERE enabled=0').get().c,provider_keys:db.prepare('SELECT COUNT(*)c FROM provider_keys WHERE enabled=1').get().c,playground_ok:db.prepare("SELECT COUNT(*)c FROM requests WHERE client_id='nika-playground' AND status IN ('ok','cached')").get().c,clients_connected:AC.statusList(db,clientStateOpts()).filter(c=>c.status==='connected').length,clients_detected:AC.statusList(db,clientStateOpts()).filter(c=>c.status==='detected').length,has_provider_key:hasProviderKey(),has_usable_model:hasUsableApprovedModel(),clients:db.prepare('SELECT COUNT(*)c FROM clients WHERE enabled=1').get().c,jael:(()=>{const j=db.prepare("SELECT id,name,enabled,last_seen,profile FROM clients WHERE id='jael-ai'").get()||null;const st=AC.statusList(db,clientStateOpts()).find(c=>c.id==='jael-ai');return j?{...j,status:st?st.status:'not_installed'}:null})()}));
 route('GET','/api/catalog',(req,res)=>send(res,200,{presets:db.prepare('SELECT * FROM catalog_presets ORDER BY verified DESC,name').all().map(pr=>({...pr,get_key_url:getKeyUrl(pr),search_terms:searchTerms(pr)}))}));
 route('GET','/api/models',(req,res)=>send(res,200,{models:db.prepare('SELECT * FROM models ORDER BY created_at DESC').all().map(modelEntry)}));
 route('POST','/api/models/reset',async(req,res)=>{const b=await body(req);
@@ -1233,8 +1237,9 @@ async function probeModelHealth(reason='manual'){
      if(!raw.length){ids=null;errMsg='provider returned an empty model list';}}
    }catch(e){errMsg=e.message;}
    const latency=Date.now()-t0;
-   if(key)try{db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=?,last_error=? WHERE id=?')
-     .run(now(),ids?1:0,ids?null:String(errMsg||'check failed').slice(0,300),key.id);}catch{}
+   /* A health probe is availability checking, not verification: it records
+      model health below and never touches the key's test/verification facts,
+      so an automatic probe can never connect a provider. */
    if(!ms.length)checked++;
    for(const m of ms){checked++;
     HUB2.recordSpeed(db,m,null,latency,'health_listing');
@@ -1377,10 +1382,10 @@ route('DELETE','/api/chains/:id',(req,res,p)=>{
  catch(e){err(res,e.status||400,e.code||'invalid_chain',e.message);}});
 route('GET','/api/providers',(req,res)=>send(res,200,{providers:db.prepare('SELECT p.*,COUNT(k.id)keys FROM providers p LEFT JOIN provider_keys k ON k.provider_id=p.id GROUP BY p.id').all()}));
 route('POST','/api/providers',async(req,res)=>{const b=await body(req);const pid=b.id||id();
- const exProv=db.prepare('SELECT enabled FROM providers WHERE id=?').get(pid);
- upsertProvider(pid,b.name,b.base_url,b.kind||'openai-compat',exProv?null:1,b.terms_reviewed?1:0);
- if(b.api_key&&exProv&&!exProv.enabled){/* disabled provider stays disabled until key test/connect */}
- if(b.api_key)insertKey(pid,b);
+ /* Adding an endpoint is not connecting it: a new provider row is created
+    disabled and its credential is stored disabled, until an explicit Connect. */
+ upsertProvider(pid,b.name,b.base_url,b.kind||'openai-compat',null,b.terms_reviewed?1:0);
+ if(b.api_key)insertKey(pid,{...b,enabled:false});
  audit('owner','provider.add',pid);send(res,201,{id:pid});});
 function recordDiscovered(prov,raw,fallbackClass,score){
  const m=typeof raw==='string'?{id:raw}:raw;if(!m?.id)return false;
@@ -1564,8 +1569,10 @@ route('POST','/api/models/manual',async(req,res)=>{const b=await body(req);
  const exProv=db.prepare('SELECT * FROM providers WHERE id=?').get(providerId);
  // Failed test + add_anyway: keep the working provider/key untouched; the
  // new key is stored DISABLED until a test passes.
+ /* Adding a model is not connecting its provider: the provider's connection
+    state is preserved and only an explicit Connect can switch it on. */
  upsertProvider(providerId,providerName,test.ok?baseUrl:(exProv?exProv.base_url:baseUrl),
-  'openai-compat',test.ok?1:(exProv?null:0),b.terms_reviewed?1:0);
+  'openai-compat',exProv?null:0,b.terms_reviewed?1:0);
  let keyMetaOut=null;
  if(b.api_key){
   if(test.ok&&!b.add_key)db.prepare('DELETE FROM provider_keys WHERE provider_id=? AND label=?').run(providerId,b.label||'main');
@@ -1588,7 +1595,7 @@ route('POST','/api/models/manual',async(req,res)=>{const b=await body(req);
  audit('owner','model.manual_add',hubId,test.method+':'+test.detail.slice(0,160));
  send(res,201,{ok:true,added:true,test,model:modelEntry(db.prepare('SELECT * FROM models WHERE id=?').get(hubId)),
   key:keyMetaOut,dropdown:true,
-  next:test.ok?'Model is approved and in the dropdown everywhere (/v1/models grouped by class).':'Added anyway: the new key is DISABLED until its test passes; any previous working key was preserved.'});});
+  next:test.ok?'Model is approved. Connect this provider to start routing through it — adding a model never connects a provider.':'Added anyway: the new key is DISABLED until its test passes; any previous working key was preserved.'});});
 route('GET','/api/clients',(req,res)=>send(res,200,{clients:db.prepare('SELECT * FROM clients ORDER BY CASE id WHEN ? THEN 0 ELSE 1 END,name').all('jael-ai')}));
 route('POST','/api/clients',async(req,res)=>{const b=await body(req);
  const name=String(b.name||'').trim();if(!name)return err(res,400,'name_required','Client name is required');
@@ -2281,7 +2288,8 @@ async function testAndDiscover(prov,keyRow,capacityClass){
    .run(now(),String(j.errors?.[0]?.message||j.error?.message||('upstream '+r.status)).slice(0,300),keyRow.id);
   throw Object.assign(new Error(j.errors?.[0]?.message||j.error?.message||('upstream '+r.status)),
   {status:r.status,stage:r.status===401||r.status===403?'auth':'upstream'});}
- if(keyRow&&keyRow.id)db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=1,last_error=NULL,enabled=1 WHERE id=?').run(now(),keyRow.id);
+ /* Evidence only: a re-test never enables a key or a provider. */
+ if(keyRow&&keyRow.id)db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=1,last_error=NULL WHERE id=?').run(now(),keyRow.id);
  let added=0;const raws=(isCf?(j.result||[]).map(m=>({id:m.name||m.id}))
   :(j.data||j.models||[])).filter(m=>typeof m==='string'||m?.id);
  const models=raws.map(m=>typeof m==='string'?m:m.id);
@@ -2293,7 +2301,7 @@ route('GET','/api/connect/presets',(req,res)=>{
   const keys=prov?db.prepare('SELECT COUNT(*)c FROM provider_keys WHERE provider_id=? AND enabled=1').get(pr.id).c:0;
   return {...pr,get_key_url:getKeyUrl(pr),search_terms:searchTerms(pr),needs_key:pr.auth!=='none',
    account_specific:!pr.base_url||pr.base_url.includes('{'),
-   connected:!!prov&&prov.enabled===1,keys};});
+   connected:(()=>{try{const s=LIFE.stateOf(db,pr.id,prov||null);return !!s&&s.state==='connected'}catch{return false}})(),keys};});
  send(res,200,{presets,note:'Choose any provider — free, limited-time, paid within your ceiling, or local. Get its key from its official page (local may need none), paste it here. Keys are vault-encrypted on this machine, never hardcoded, never sent anywhere except to that provider.'});});
 route('POST','/api/connect/:presetId',async(req,res,p)=>{const b=await body(req);
  const preset=db.prepare('SELECT * FROM catalog_presets WHERE id=?').get(p.presetId);
@@ -2312,7 +2320,7 @@ route('POST','/api/connect/:presetId',async(req,res,p)=>{const b=await body(req)
   if(b.api_key){const kid=id();
    if(!b.add_key)db.prepare('DELETE FROM provider_keys WHERE provider_id=? AND label=?').run(preset.id,b.label||'main');
    insertKey(preset.id,{...b,capacity_class:b.capacity_class||preset.capacity_class||'unknown'},kid);
-   db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=1,last_error=NULL WHERE id=?').run(now(),kid);
+   db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=1,last_error=NULL,enabled=1,verified_at=? WHERE id=?').run(now(),now(),kid);
    keyRow=db.prepare('SELECT * FROM provider_keys WHERE id=?').get(kid);}
   audit('owner','provider.connect',preset.id,out.models_found+' models');
   send(res,201,{ok:true,provider:preset.id,name:preset.name,connected:true,verified:true,
@@ -2321,7 +2329,8 @@ route('POST','/api/connect/:presetId',async(req,res,p)=>{const b=await body(req)
    key:keyRow?keyMeta(keyRow):null,...out,...providerModelsDetail(preset.id),
    next:'Add models individually or in bulk right here, or from Discovery.'});}
  catch(e){audit('owner','provider.connect_failed',preset.id,String(e.message).slice(0,200));
-  const preserved=!!(existing&&existing.enabled===1);
+  const life=LIFE.stateOf(db,preset.id);
+  const preserved=!!life&&life.state==='connected';
   if(!existing)upsertProvider(preset.id,preset.name,baseUrl,'openai-compat',0,b.terms_reviewed?1:0);
   send(res,200,{ok:false,provider:preset.id,connected:preserved,verified:preserved,
    preserved_working_connection:preserved,stage:e.stage||'network',
@@ -2334,13 +2343,18 @@ route('POST','/api/connect/:presetId/test',async(req,res,p)=>{
  if(!prov)return err(res,404,'not_found','Provider not connected yet');
  const preset=db.prepare('SELECT * FROM catalog_presets WHERE id=?').get(p.presetId);
  const keyRow=db.prepare('SELECT * FROM provider_keys WHERE provider_id=? AND enabled=1 ORDER BY created_at DESC').get(p.presetId);
+ /* Re-testing is availability checking: it reports the real lifecycle state
+     and never enables or disables the provider by itself. */
  try{const out=await testAndDiscover(prov,keyRow,preset?.capacity_class);
-  db.prepare('UPDATE providers SET enabled=1 WHERE id=?').run(p.presetId);
-  send(res,200,{ok:true,provider:p.presetId,connected:true,verified:true,...out,...providerModelsDetail(p.presetId)});}
- catch(e){const otherOk=db.prepare('SELECT COUNT(*)c FROM provider_keys WHERE provider_id=? AND enabled=1 AND last_test_ok=1 AND id<>?').get(p.presetId,keyRow?.id||'').c;
-  if(!otherOk)db.prepare('UPDATE providers SET enabled=0 WHERE id=?').run(p.presetId);
-  send(res,200,{ok:false,provider:p.presetId,connected:otherOk>0,verified:otherOk>0,stage:e.stage||'network',error:String(e.message).slice(0,300),
-   hint:otherOk?'This key failed its test and is marked failed; another verified key keeps the provider connected.':'Key failed its test — provider marked not connected until a key passes.'});}});
+  const life=LIFE.stateOf(db,p.presetId);
+  send(res,200,{ok:true,provider:p.presetId,state:life&&life.state,
+   connected:!!life&&life.state==='connected',verified:!!life&&!!life.verified,
+   ...out,...providerModelsDetail(p.presetId)});}
+ catch(e){const life=LIFE.stateOf(db,p.presetId);
+  send(res,200,{ok:false,provider:p.presetId,state:life&&life.state,
+   connected:!!life&&life.state==='connected',verified:!!life&&!!life.verified,
+   stage:e.stage||'network',error:String(e.message).slice(0,300),
+   hint:'This test did not pass. The provider\'s connection state is unchanged — disconnect it, or fix the key and connect again.'});}});
 route('GET','/api/providers/:id/keys',(req,res,p)=>send(res,200,
  {keys:db.prepare('SELECT * FROM provider_keys WHERE provider_id=? ORDER BY created_at DESC').all(p.id).map(keyMeta)}));
 route('DELETE','/api/providers/:id/keys/:keyId',(req,res,p)=>{
@@ -2356,7 +2370,7 @@ route('POST','/api/providers/:id/keys/:keyId/rotate',async(req,res,p)=>{const b=
  if(!old)return err(res,404,'not_found','Key');
  const prov=db.prepare('SELECT * FROM providers WHERE id=?').get(p.id);
  try{const out=await testAndDiscover(prov,{secret_enc:C.enc(vkey,b.api_key)},old.capacity_class);
-  db.prepare('UPDATE provider_keys SET secret_enc=?,last_test_at=?,last_test_ok=1,last_error=NULL,enabled=1 WHERE id=?').run(C.enc(vkey,b.api_key),now(),p.keyId);
+  db.prepare('UPDATE provider_keys SET secret_enc=?,last_test_at=?,last_test_ok=1,last_error=NULL,enabled=1,verified_at=? WHERE id=?').run(C.enc(vkey,b.api_key),now(),now(),p.keyId);
   db.prepare('UPDATE providers SET enabled=1 WHERE id=?').run(p.id);
   audit('owner','key.rotate',p.id);
   const keyRow=db.prepare('SELECT * FROM provider_keys WHERE id=?').get(p.keyId);
@@ -2685,7 +2699,7 @@ route('POST','/mcp',async(req,res)=>{const c=auth(req);const b=await body(req);
 // ---- Wave 6: first-run wizard (state persisted in settings) ----
 function wizardState(){let st={step:0,done:false,skipped:false,completed:[],updated_at:null};
  try{Object.assign(st,JSON.parse(setting('wizard_state')||'{}'))}catch{}
- const connected=db.prepare('SELECT COUNT(*)c FROM providers WHERE enabled=1').get().c;
+ const connected=connectedProviders();
  const proposals=db.prepare("SELECT COUNT(*)c FROM discovery_proposals WHERE status='pending'").get().c;
  const models=approvedModels().length;
  const chats=db.prepare("SELECT COUNT(*)c FROM requests WHERE status IN ('ok','cached')").get().c;
@@ -3206,18 +3220,20 @@ async function testOneKey(prov,keyRow){
    new Error(j.errors?.[0]?.message||j.error?.message||('upstream '+r.status)),
    {status:r.status,stage:r.status===401||r.status===403?'auth':'upstream'});
   const models=(isCf?(j.result||[]).map(m=>m.name||m.id):(j.data||j.models||[]).map(m=>typeof m==='string'?m:m.id)).filter(Boolean);
-  if(keyRow)db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=1,last_error=NULL,enabled=1,cooldown_until=NULL WHERE id=?')
+  /* Testing a key is availability checking: it records the test evidence and
+     never enables the provider, the key or the connection. Only the owner's
+     explicit Connect marks a key verified and switches the provider on. */
+  if(keyRow)db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=1,last_error=NULL,cooldown_until=NULL WHERE id=?')
    .run(now(),keyRow.id);
-  db.prepare('UPDATE providers SET enabled=1 WHERE id=?').run(prov.id);
   return {ok:true,provider:prov.id,key_id:keyRow?.id||null,
    label:keyRow?.label||null,models_found:models.length,
    health:'unknown',health_proof:'listing_only',
    health_note:'Key accepted for the model list. Health stays Unknown until a real request answers.',
    last_checked_at:now(),latency_ms:Date.now()-t0};}
- catch(e){if(keyRow){db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=0,last_error=? WHERE id=?')
+ catch(e){if(keyRow)db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=0,last_error=? WHERE id=?')
    .run(now(),String(e.message).slice(0,300),keyRow.id);
-   const otherOk=db.prepare('SELECT COUNT(*)c FROM provider_keys WHERE provider_id=? AND enabled=1 AND last_test_ok=1 AND id<>?').get(prov.id,keyRow.id).c;
-   if(!otherOk)db.prepare('UPDATE providers SET enabled=0 WHERE id=?').run(prov.id);}
+  /* The failed test alone un-routes the key (routing needs last_test_ok=1),
+     so a test never has to rewrite the provider's connection state. */
   return {ok:false,provider:prov.id,key_id:keyRow?.id||null,
    label:keyRow?.label||null,stage:e.stage||'network',
    error:String(e.message).slice(0,300),latency_ms:Date.now()-t0};}}
@@ -3261,10 +3277,10 @@ route('POST','/api/providers/:id/keys',async(req,res,p)=>{
   keyRow=db.prepare('SELECT * FROM provider_keys WHERE id=?').get(kid);}
  let test=null;
  if(b.test!==false)test=await testOneKey(prov,keyRow);
- if(test&&test.ok)db.prepare('UPDATE providers SET enabled=1 WHERE id=?').run(p.id);
+ /* Storing a key (even one that tests OK) never connects the provider. */
  audit('owner','key.add',p.id,(b.label||'')+' test='+(test?test.ok:'skipped'));
  send(res,201,{ok:!!test&&test.ok,provider:p.id,
-  note:test?(test.ok?'Key tested and enabled.':'Key stored DISABLED — its test failed; fix and re-test to enable it.'):'Key stored DISABLED — test it to enable.',
+  note:test?(test.ok?'Key tested OK and stored DISABLED — connect this provider to start routing.':'Key stored DISABLED — its test failed; fix and re-test, then connect.'):'Key stored DISABLED — test it, then connect.',
   key:keyRow?keyMeta(db.prepare('SELECT * FROM provider_keys WHERE id=?').get(keyRow.id)):null,
   test});});
 route('POST','/api/providers/:id/keys/:keyId/test',async(req,res,p)=>{
@@ -3333,7 +3349,8 @@ route('POST','/api/keys/import',async(req,res)=>{
    const exists=db.prepare('SELECT id FROM providers WHERE id=?').get(prov.id);
    if(!exists){db.prepare('INSERT INTO providers VALUES(?,?,?,?,?,?,?)')
      .run(prov.id,prov.name||prov.id,prov.base_url,prov.kind||'openai-compat',
-      prov.enabled?1:0,0,now());provAdded++;}
+      /* Imported settings never connect a provider: it arrives disconnected. */
+      0,0,now());provAdded++;}
    for(const k of prov.keys||[]){
     if(!k.secret)continue;
     const label=k.label||'main';
@@ -3421,7 +3438,20 @@ route('POST','/api/providers/:id/connect',async(req,res,p)=>{
   }else{
    test=await testOneKey(target,null);
   }
-  if(!test.ok)db.prepare('UPDATE providers SET enabled=0 WHERE id=?').run(pid);
+  /* The explicit Connect is the only place a provider is switched on: the
+     key the Hub just verified is enabled, marked verified, and the provider
+     becomes routable. A failed verification leaves it disconnected. */
+  if(test.ok){
+   if(test.key_id)db.prepare('UPDATE provider_keys SET enabled=1 WHERE id=?').run(test.key_id);
+   LIFE.markVerified(db,test.key_id);
+   db.prepare('UPDATE providers SET enabled=1 WHERE id=?').run(pid);
+  }else{
+   db.prepare('UPDATE providers SET enabled=0 WHERE id=?').run(pid);
+   db.prepare('UPDATE provider_keys SET enabled=0,verified_at=NULL WHERE provider_id=?').run(pid);
+  }
+  /* The attempt is over before the state is read, so the response reports the
+     real resulting state (connected / failed), never the in-flight one. */
+  LIFE.endAttempt(pid);
   audit('owner','provider.connect',pid,test.ok?'verified':('failed: '+String(test.error||'').slice(0,120)));
   const life=LIFE.stateOf(db,pid);
   send(res,test.ok?200:502,{ok:!!test.ok,provider:pid,state:life.state,lifecycle:life,test,

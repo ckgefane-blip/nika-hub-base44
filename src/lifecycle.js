@@ -6,9 +6,14 @@
  *     actually seen it). Catalogue availability is never connection.
  *   - Detection creates no provider row, no key and no enabled flag.
  *   - CONNECTED requires a real, successful verification recorded by the Hub
- *     (a key whose last test passed, or a genuinely local provider).
+ *     through an explicit owner Connect (provider_keys.verified_at), or a
+ *     genuinely local provider.
+ *   - A key TEST, a health probe or a model listing records evidence
+ *     (last_test_at/last_test_ok) but NEVER verification: those paths cannot
+ *     promote a provider to Connected.
  *   - DISCONNECT is a real state change: provider disabled, its keys disabled
- *     but kept, so an existing legitimate configuration survives.
+ *     and their verification cleared, but the keys kept, so an existing
+ *     legitimate configuration survives.
  *
  * Every state below is derived from stored rows; nothing is guessed and no
  * state is written unless an owner action caused it.
@@ -77,7 +82,10 @@ function stateOf(db, id, prov) {
   const keylessProv = keyless(db, id, prov);
   /* Nothing is verified without a provider record: a catalogue entry can be
      keyless and still never have been connected. */
-  const verified = !!prov && (keylessProv || ks.some((k) => k.enabled === 1 && k.last_test_ok === 1));
+  /* verified_at is written ONLY by an explicit owner Connect. A test or a
+     listing may set last_test_ok, but without verified_at it is evidence,
+     not a connection. */
+  const verified = !!prov && (keylessProv || ks.some((k) => k.enabled === 1 && k.last_test_ok === 1 && !!k.verified_at));
   const failedKey = ks.filter((k) => k.last_test_at && k.last_test_ok === 0)
     .sort((a, b) => String(b.last_test_at).localeCompare(String(a.last_test_at)))[0] || null;
 
@@ -120,6 +128,9 @@ function stateOf(db, id, prov) {
   /* Stored but never tested is Configured, not Disconnected: the owner has a
      credential on file and has not verified it yet. */
   if (ks.length && !ks.some((k) => k.last_test_at)) return { ...base, state: 'configured', reason: 'Credentials stored — never verified. Connect to verify them.', can_connect: true };
+  /* A key that passed a test is still not connected: a test is availability
+     evidence, and only an explicit Connect may start routing. */
+  if (ks.some((k) => k.last_test_ok === 1)) return { ...base, state: 'configured', reason: 'Credentials passed a test — connect this provider to start routing.', can_connect: true };
   if (ks.length) return { ...base, state: 'disconnected', reason: 'Disconnected by the owner. Stored credentials were kept.', can_connect: true };
   return { ...base, state: 'not_configured', reason: keylessProv ? 'Local provider — connect it to start routing.' : 'No credentials stored. Connect it and paste its key.', can_connect: true };
 }
@@ -149,7 +160,19 @@ function routingEligible(db, providerId) {
   if (!prov || prov.enabled !== 1) return false;
   if (keyless(db, providerId, prov)) return true;
   return db.prepare(`SELECT COUNT(*)c FROM provider_keys
-   WHERE provider_id=? AND enabled=1 AND last_test_ok=1`).get(providerId).c > 0;
+   WHERE provider_id=? AND enabled=1 AND last_test_ok=1 AND verified_at IS NOT NULL`)
+   .get(providerId).c > 0;
+}
+
+/* The one way a credential becomes verified: the owner's explicit Connect,
+   after the Hub's real verification of that key succeeded. */
+function markVerified(db, keyId) {
+  if (!keyId) return false;
+  try {
+    db.prepare('UPDATE provider_keys SET verified_at=? WHERE id=?')
+      .run(new Date().toISOString(), keyId);
+    return true;
+  } catch { return false; }
 }
 
 /* Real disconnect: stop routing through the provider, keep its credentials so
@@ -158,8 +181,14 @@ function disconnect(db, id) {
   const prov = db.prepare('SELECT * FROM providers WHERE id=?').get(id);
   if (!prov) return null;
   db.prepare('UPDATE providers SET enabled=0 WHERE id=?').run(id);
-  const keysOff = db.prepare('UPDATE provider_keys SET enabled=0 WHERE provider_id=?').run(id).changes;
+  /* The key is disabled and its verification and last test result withdrawn:
+     the owner's Disconnect is the latest fact, so the provider reads
+     Disconnected (not "configured") until it is explicitly connected again.
+     The credential itself is kept, never deleted. */
+  const keysOff = db.prepare(
+    'UPDATE provider_keys SET enabled=0, verified_at=NULL, last_test_ok=NULL WHERE provider_id=?'
+  ).run(id).changes;
   return { id, keys_disabled: keysOff, state: stateOf(db, id) };
 }
 
-module.exports = { STATES, LABELS, list, stateOf, disconnect, routingEligible, keyless, isConnecting, beginAttempt, endAttempt, preset };
+module.exports = { STATES, LABELS, list, stateOf, disconnect, routingEligible, keyless, isConnecting, beginAttempt, endAttempt, preset, markVerified };

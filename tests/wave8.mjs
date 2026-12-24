@@ -45,7 +45,9 @@ r=await post('/api/models/manual',{preset_id:'groq',capacity_class:'free'});
 ok('model id required',r.r.status===400);
 r=await post('/api/models/manual',{model_id:'x',capacity_class:'bogus',base_url:'http://127.0.0.1:18441/v1',provider_name:'P'});
 ok('capacity class validated',r.r.status===400);
-// dropdown grouped includes manual models
+// dropdown grouped includes manual models — after the owner explicitly connects
+// the provider (adding a model never connects one).
+await post('/api/providers/groq/connect',{});
 const tok=fs.readFileSync('/tmp/nika-test8/jael-ai-token.txt','utf8').trim();
 r=await j('/v1/models',{headers:{Authorization:'Bearer '+tok}});
 ok('dropdown free group has manual',r.j.groups.free.some(m=>m.id==='groq/mock-llama-1'));

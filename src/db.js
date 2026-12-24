@@ -42,6 +42,10 @@ for(const [table,col] of [['models','modality TEXT'],
  ['provider_keys',"model_scope TEXT DEFAULT '[]'"],['provider_keys','group_label TEXT'],
  ['provider_keys','last_test_at TEXT'],['provider_keys','last_test_ok INTEGER'],
  ['provider_keys','last_error TEXT'],['provider_keys','last_used_at TEXT'],
+ // Explicit-connect verification marker. Existing installs have none, so an
+ // upgrade can never turn a previously detected/credential-bearing provider
+ // into a connected one: the owner connects each provider once, explicitly.
+ ['provider_keys','verified_at TEXT'],
  ['requests',"modality TEXT DEFAULT 'chat'"],['requests','units REAL'],['client_tokens','label TEXT'],['client_tokens','suffix TEXT'],['client_tokens','last_used_at TEXT'],
  ['requests','unit_label TEXT'],['requests','hub_version TEXT'],['requests','boot_id TEXT']])
  try{db.exec('ALTER TABLE '+table+' ADD COLUMN '+col)}catch(e){}

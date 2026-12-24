@@ -15,7 +15,7 @@ try { fs.unlinkSync(file); } catch {}
 const db = new DatabaseSync(file);
 db.exec(`
 CREATE TABLE providers(id TEXT PRIMARY KEY,name TEXT,base_url TEXT,kind TEXT,enabled INTEGER DEFAULT 0,terms_reviewed INTEGER DEFAULT 0,created_at TEXT);
-CREATE TABLE provider_keys(id TEXT PRIMARY KEY,provider_id TEXT,label TEXT,secret_enc TEXT,capacity_class TEXT,balance REAL,expires_at TEXT,enabled INTEGER DEFAULT 1,created_at TEXT,last_test_at TEXT,last_test_ok INTEGER,last_error TEXT,cooldown_until TEXT);
+CREATE TABLE provider_keys(id TEXT PRIMARY KEY,provider_id TEXT,label TEXT,secret_enc TEXT,capacity_class TEXT,balance REAL,expires_at TEXT,enabled INTEGER DEFAULT 1,created_at TEXT,last_test_at TEXT,last_test_ok INTEGER,last_error TEXT,cooldown_until TEXT,verified_at TEXT);
 CREATE TABLE models(id TEXT PRIMARY KEY,provider_id TEXT,approved INTEGER DEFAULT 1,enabled INTEGER DEFAULT 1);
 CREATE TABLE catalog_presets(id TEXT PRIMARY KEY,name TEXT,base_url TEXT,auth TEXT,verified INTEGER);
 CREATE TABLE discovery_proposals(id TEXT PRIMARY KEY,provider TEXT,status TEXT);
@@ -74,8 +74,16 @@ t('configured but unverified never reads as connected', () => {
   assert.equal(LIFE.routingEligible(db, 'openai'), false);
 });
 
+t('a passing test alone is evidence, never a connection', () => {
+  db.prepare("UPDATE provider_keys SET last_test_ok=1,last_test_at=?,verified_at=NULL WHERE id='k1'").run(now);
+  assert.equal(state('openai'), 'configured', 'a tested key must not read as connected');
+  assert.equal(LIFE.stateOf(db, 'openai').verified, false);
+  assert.equal(LIFE.routingEligible(db, 'openai'), false, 'a tested key must not route');
+});
+
 t('a verified credential is the only path to connected, and it routes', () => {
   db.prepare("UPDATE provider_keys SET last_test_ok=1,last_test_at=? WHERE id='k1'").run(now);
+  LIFE.markVerified(db, 'k1');
   assert.equal(state('openai'), 'connected');
   assert.equal(LIFE.routingEligible(db, 'openai'), true);
   assert.ok(LIFE.stateOf(db, 'openai').verified);
@@ -109,8 +117,12 @@ t('disconnect stops routing, keeps credentials, and survives a restart read', ()
 });
 
 t('reconnect after disconnect verifies again and restores routing', () => {
+  assert.equal(db.prepare("SELECT verified_at FROM provider_keys WHERE id='k1'").get().verified_at, null,
+    'disconnect must clear the verification fact');
   db.prepare("UPDATE provider_keys SET enabled=1,last_test_ok=1,last_test_at=? WHERE id='k1'").run(now);
   db.prepare("UPDATE providers SET enabled=1 WHERE id='openai'").run();
+  assert.equal(state('openai'), 'configured', 're-enabling the key is not a verification');
+  LIFE.markVerified(db, 'k1');
   assert.equal(state('openai'), 'connected');
   assert.equal(LIFE.routingEligible(db, 'openai'), true);
 });
