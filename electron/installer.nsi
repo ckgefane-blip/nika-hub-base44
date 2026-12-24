@@ -21,7 +21,7 @@ Unicode True
 !include "LogicLib.nsh"
 
 !define APPNAME "NIKA Hub"
-!define APPVERSION "1.0.0-rc.72"
+!define APPVERSION "1.0.0-rc.73"
 !define /date INSTALLDATE "%Y%m%d"
 ; EstimatedSize KB = unpacked payload (measured du -sk win-unpacked); update per release. Standard for all OTSI installers incl. Studio.
 !define ESTIMATEDSIZE_KB 370536
@@ -42,8 +42,8 @@ SetCompressor lzma
 SetCompressorDictSize 4
 BrandingText "${APPNAME} ${APPVERSION} - ${PUBLISHER} - $(BrandSub)"
 ; Setup exe metadata (Properties > Details): owner/publisher OTSI Ltd.
-VIProductVersion "1.0.0.72"
-VIFileVersion "1.0.0.72"
+VIProductVersion "1.0.0.73"
+VIFileVersion "1.0.0.73"
 VIAddVersionKey "CompanyName" "${PUBLISHER}"
 VIAddVersionKey "ProductName" "${APPNAME}"
 VIAddVersionKey "FileDescription" "${APPNAME} Setup - private gateway for Jael"
@@ -224,7 +224,7 @@ Function .onInit
   ; visible update window: un-silence, skip welcome/directory/finish,
   ; show "Installing, please wait..." + progress, relaunch, auto-close.
   ; A silent FRESH install (no existing install) stays silent.
-  ; rc.72 repair-in-place: a previous install can be broken (owner lost
+  ; rc.73 repair-in-place: a previous install can be broken (owner lost
   ; Uninstall.exe, or the folder was only partly removed) and the owner
   ; then runs Setup by hand. Adopt the recorded install location in EVERY
   ; mode, so this build repairs that same folder instead of leaving a
@@ -389,7 +389,7 @@ Section "Install"
     Abort
   verify_done:
 
-  ; rc.72: recreate the uninstaller BEFORE registering it, so a broken
+  ; rc.73: recreate the uninstaller BEFORE registering it, so a broken
   ; previous install (Uninstall.exe missing or corrupt) ends up with a
   ; real file and a registration that points at it. Overwrites any stale
   ; copy; retried once if the first write did not land.

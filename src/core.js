@@ -30,9 +30,16 @@ function countEmails(text){
   n++;}
  return n;}
 const PLACEHOLDER_VALUES=new Set(['string','number','boolean','object','array','null','undefined','example','placeholder','redacted','required','optional','true','false','password','api_key','apikey','token','secret','your_api_key','your-api-key','your_password','changeme','none','n/a','missing','invalid','incorrect','expired','field','policy','manager','reset','protection','authentication','credentials','credential','value','values','key','keys','here','this','that','with','from','your','mine','the','and','for','not','set','get','use','using','used','enter','provide','provided','prompt','input','output','header','headers','variable','environment','config','configuration','settings','setting','await','return','function','async','new','typeof','void','delete','instanceof','prompt(']);
+// rc.73: type annotations are not credentials. `password: str`,
+// `access_token: bytes`, `api_key: SecretStr` and `secret: str = env[...]`
+// are declarations a coding agent reads in ordinary source code; the value
+// is a type name, so no literal credential is present. Genuine labelled
+// literals (`password: q7`, `api_key: sk-...`) still count.
+const TYPE_NAMES=new Set(['str','int','bool','float','bytes','bytearray','dict','list','set','tuple','frozenset','complex','decimal','any','unknown','never','void','char','long','short','double','bigint','symbol','json','uuid','guid','buffer','secretstr','secretbytes','datetime','timestamp','duration']);
 function isPlaceholderValue(v){
  const low=v.toLowerCase();
  if(PLACEHOLDER_VALUES.has(low))return true;
+ if(TYPE_NAMES.has(low))return true;
  if(/^(?:x{2,}|\*{2,}|\.{2,}|-{2,}|_{2,}|<[^>]*>|\{\{.*\}\}|\$\{.*\}|%[^%]+%|your[-_]|example[-_]?|placeholder|redacted|insert[-_]|replace[-_]|todo\b|tbd\b)/i.test(v))return true;
  if(/^(?:string|number|boolean|object|array)(?:\[\])?$/.test(low))return true;
  return false;}

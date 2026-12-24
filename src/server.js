@@ -389,6 +389,28 @@ function quotaExhausted(m){const pool=poolFor(m.id);if(!pool)return false;
  const w=db.prepare('SELECT * FROM quota_windows WHERE pool_id=?').all(pool.id);
  return w.some(x=>x.limit_v!==null&&x.used>=x.limit_v&&(!x.reset_at||Date.parse(x.reset_at)>Date.now()));}
 function externalPaused(){return setting('external_routing_paused')==='1';}
+// Owner policy for CONFIDENTIAL traffic when no local model can answer.
+// 'local_only' (the default) is the fail-closed law: confidential and
+// restricted content never leaves this machine. 'approved_cloud' is an
+// explicit owner choice that lets CONFIDENTIAL content (PII, financial,
+// health) use the owner's own approved providers; RESTRICTED content
+// (credentials, keys) stays local-only under either policy.
+const CONFIDENTIAL_POLICIES=['local_only','approved_cloud'];
+function confidentialRouting(){const v=String(setting('confidential_routing')||'local_only');
+ return CONFIDENTIAL_POLICIES.includes(v)?v:'local_only';}
+function localOnlyEnforced(classification){
+ if(!C.localOnly(classification))return false;
+ if(classification==='restricted')return true;
+ return confidentialRouting()!=='approved_cloud';}
+// Redacted reason a request reached a local-only class: rule id and part
+// only — never the matched value.
+function classificationReason(trace){
+ const f=(trace&&trace.findings)||[];
+ if(!f.length)return trace&&trace.floor?'floor '+trace.floor
+  :'declared '+String((trace&&trace.classification)||'confidential');
+ const r=f[0];
+ return r.rule_id+' in '+(r.part||'content')+
+  (r.message_index===null||r.message_index===undefined?'':' message '+(r.message_index+1));}
 function chainFor(reqModel){if(!reqModel||!reqModel.startsWith('auto:'))return null;
  const name=reqModel.slice(5);
  try{if(JSON.parse(setting('chain_disabled')||'[]').includes(name))return null;}catch{}
@@ -474,8 +496,9 @@ function candidateStages(reqModel,classification,profile,modality='chat',est={})
  ms=stage(ms,'no_usable_key',m=>hasUsableKey(m));
  if(modality==='chat')ms=stage(ms,'chat_incompatible',m=>!H.chatIncompatible(m));
  const chain=chainFor(reqModel);
- if(C.localOnly(classification)||externalPaused()||reqModel==='auto:private')
-  ms=stage(ms,C.localOnly(classification)?'local_only':'external_paused',
+ const clsLocalOnly=localOnlyEnforced(classification);
+ if(clsLocalOnly||externalPaused()||reqModel==='auto:private')
+  ms=stage(ms,clsLocalOnly?'local_only':'external_paused',
    m=>GW.effectiveClass(m)==='local');
  // Specific chat model name -> preference + auto mapping (see above).
  // Other modalities keep exact scope.
@@ -573,6 +596,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
  const classDetail=classificationDetailFor(client,b.nika?.classification||b.classification,
   C.requestParts(canon),req.headers['x-nika-classification']);
  const classification=classDetail.classification;
+ const clsLocalOnly=localOnlyEnforced(classification);
  const budgetBlock=W5.budgetCheck(db,client);
  if(budgetBlock)return ierr(res,429,budgetBlock.code,budgetBlock.message,{request_id:rid,retryable:false});
  const profile=(b.model?.startsWith('auto:')||b.model==='claude-hub-auto')?aliasModel(b.model):client.profile;
@@ -643,9 +667,15 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
    const i=cands.findIndex(m=>m.id===st.model_id);if(i>0){const [m]=cands.splice(i,1);cands.unshift(m);}}}
  db.prepare("INSERT INTO requests(id,client_id,requested_model,classification,status,modality,created_at,hub_version,boot_id) VALUES(?,?,?,?,?,'chat',?,?,?)").run(rid,client.client_id,b.model,classification,'running',now(),APP_VERSION,BOOT_ID);
  if(!cands.length){releasePaid(reservation.id);const elig={approved:stages.approved,excluded:stages.excluded,router_rejected:routerRejected,classification,classification_trace:classDetail,requested_model:b.model||null,paid_ceiling_usd:+setting('paid_ceiling_usd')||0};
-  db.prepare("UPDATE requests SET status='blocked',error=?,latency_ms=? WHERE id=?").run((C.localOnly(classification)?'classification_blocked':'no_eligible_model')+' | eligibility '+JSON.stringify(elig),Date.now()-started,rid);
+  db.prepare("UPDATE requests SET status='blocked',error=?,latency_ms=? WHERE id=?").run((clsLocalOnly?'classification_blocked':'no_eligible_model')+' | eligibility '+JSON.stringify(elig),Date.now()-started,rid);
   try{db.prepare('INSERT INTO request_attempts VALUES(?,?,?,?,?,?,?,?)').run(id(),rid,null,b.model,'blocked',JSON.stringify(elig).slice(0,900),Date.now()-started,now());}catch{}
-  return ierr(res,C.localOnly(classification)||externalPaused()?403:503,externalPaused()&&!C.localOnly(classification)?'classification_blocked':C.localOnly(classification)?'classification_blocked':'no_eligible_model',externalPaused()&&!C.localOnly(classification)?'External routing is paused by the owner. Only local models may answer until resumed.':C.localOnly(classification)?'Confidential/restricted is local-only and no eligible local model is available. Fail-closed.':'No eligible approved model. Exclusion reasons are in error.eligibility.excluded (approved='+stages.approved+').',{request_id:rid,eligibility:elig});}
+  const blockedCode=clsLocalOnly||externalPaused()?'classification_blocked':'no_eligible_model';
+  const blockedMsg=clsLocalOnly
+   ?'Confidential/restricted is local-only and no eligible local model is available. Fail-closed — raised by '+classificationReason(classDetail)+'. Add a local model, or allow confidential traffic to your approved providers in Settings → Privacy.'
+   :externalPaused()
+    ?'External routing is paused by the owner. Only local models may answer until resumed.'
+    :'No eligible approved model. Exclusion reasons are in error.eligibility.excluded (approved='+stages.approved+').';
+  return ierr(res,blockedCode==='classification_blocked'?403:503,blockedCode,blockedMsg,{request_id:rid,eligibility:elig});}
  let messages=canon.messages;
  let compressed=0;
  if(b.nika?.compress||setting('compression')==='1'){const c=C.compressMessages(messages);messages=c.messages;compressed=c.tokens_saved;
@@ -981,7 +1011,9 @@ route('POST','/v1/chat/completions',async(req,res)=>{const c=requireScope(req,re
 route('POST','/v1/responses',async(req,res)=>{const c=requireScope(req,res,'inference');if(!c)return;await inference(req,res,await body(req),c,'responses');});
 route('POST','/v1/messages',async(req,res)=>{const c=requireScope(req,res,'inference');if(!c)return;await inference(req,res,await body(req),c,'messages');});
 route('POST','/v1/embeddings',async(req,res)=>{const c=requireScope(req,res,'inference');if(!c)return;const b=await body(req);
- const classification=classificationFor(c,b.nika?.classification||b.classification,JSON.stringify(b.input||''),req.headers['x-nika-classification']);
+ // rc.73: embeddings inspect the same request part as chat (user content),
+ // so identical content classifies identically on every entry point.
+ const classification=classificationFor(c,b.nika?.classification||b.classification,{user:b.input||''},req.headers['x-nika-classification']);
  if(b.model?.startsWith('auto:')&&!isKnownVirtual(b.model))return err(res,400,'unknown_virtual_model','Unknown virtual model');
  const budgetBlock=W5.budgetCheck(db,c);
  if(budgetBlock)return err(res,429,budgetBlock.code,budgetBlock.message,{retryable:false});
@@ -1009,8 +1041,8 @@ route('POST','/v1/embeddings',async(req,res)=>{const c=requireScope(req,res,'inf
  releasePaid(reservation.id);
  db.prepare("UPDATE requests SET status=?,error=? WHERE id=?").run(cands.length?'error':'blocked',cands.length?String(lastErr?.message||'failed'):'no_eligible_model',rid);
  // Fail closed: never fabricate a hash embedding.
- if(!cands.length)return err(res,C.localOnly(classification)?403:503,C.localOnly(classification)?'classification_blocked':'no_eligible_model',
-  C.localOnly(classification)?'Confidential/restricted is local-only and no eligible local embedding model is available. Fail-closed — no fake embedding was generated.'
+ if(!cands.length)return err(res,localOnlyEnforced(classification)?403:503,localOnlyEnforced(classification)?'classification_blocked':'no_eligible_model',
+  localOnlyEnforced(classification)?'Confidential/restricted is local-only and no eligible local embedding model is available. Fail-closed — no fake embedding was generated.'
    :'No eligible approved embedding model (check $0 paid ceiling, allowed classes, quota and key). No fake embedding was generated.',{request_id:rid});
  if(lastErr?.status===429){const ra=Math.max(1,+lastErr.retry_after||60);
   return err(res,429,'quota_exhausted',String(lastErr.message),{request_id:rid,retryable:true,retry_after:ra,headers:{'Retry-After':String(ra)}});}
@@ -1747,10 +1779,13 @@ route('POST','/api/security/classify-test',async(req,res)=>{const b=await body(r
  const det=C.detectContent(text);
  send(res,200,{declared,effective,matches:det.matches,specifics:det.specifics,patterns:C.DETECTORS,
   rules:det.rules, // redacted trace: rule id, kind, level, count — matched values never returned
-  local_only:C.localOnly(effective),
-  external_allowed:!C.localOnly(effective)&&!externalPaused(),
+  local_only:localOnlyEnforced(effective),
+  confidential_routing:confidentialRouting(),
+  external_allowed:!localOnlyEnforced(effective)&&!externalPaused(),
   paid_ceiling_usd:+setting('paid_ceiling_usd')||0,
-  note:C.localOnly(effective)?'External route blocked — this content must stay local.':'External route allowed to approved providers within policy.'});});
+  note:localOnlyEnforced(effective)?'External route blocked — this content must stay local.'
+   :C.localOnly(effective)?'Confidential content may use your approved providers (owner policy approved_cloud).'
+   :'External route allowed to approved providers within policy.'});});
 const backupMeta=()=>{try{return JSON.parse(setting('backup_meta')||'{}')}catch{return{}}};
 route('GET','/api/backup/list',(req,res)=>{
  const meta=backupMeta();let files=[];try{files=fs.readdirSync(DATA).filter(f=>f.startsWith('backup-')&&f.endsWith('.enc'))
@@ -1818,7 +1853,7 @@ route('POST','/api/backup/restore',async(req,res)=>{const b=await body(req);
  catch(e){send(res,200,{ok:false,staged:false,file,
   error:'Restore staging failed — wrong passphrase or corrupt backup. Live data untouched.'});}});
 const SETTINGS_ALLOWLIST=new Set(['paid_ceiling_usd','default_classification','language','theme','appearance',
- 'external_routing_paused','degraded_mode','compression','hedge_ms','retry_budget_ms','max_attempts',
+ 'external_routing_paused','confidential_routing','degraded_mode','compression','hedge_ms','retry_budget_ms','max_attempts',
  'circuit_threshold','circuit_cooldown_ms','console_rate_limit','health_probe_interval_min',
  'quality_schedule','quality_schedule_suite','quality_floor','scoring_weights','routing_strategy',
  'routing_weights','manual_order','active_routing_profile','auto_configure_clients','approval_owner_session',
@@ -1858,6 +1893,8 @@ route('POST','/api/settings',async(req,res)=>{const b=await body(req);
  if(b.brain_enabled!==undefined)HUB2.brainSetEnabled(db,String(b.brain_enabled)==='1');
  if(b.external_routing_paused!==undefined&&!['0','1'].includes(String(b.external_routing_paused)))
   return err(res,400,'invalid_value','external_routing_paused must be 0 or 1.');
+ if(b.confidential_routing!==undefined&&!CONFIDENTIAL_POLICIES.includes(String(b.confidential_routing)))
+  return err(res,400,'invalid_value','confidential_routing must be local_only or approved_cloud. Nothing was saved.');
  for(const[k,v]of Object.entries(b)){if(k.startsWith('confirm_'))continue;
   db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run(k,String(v));}
  audit('owner','settings',JSON.stringify(Object.keys(b)));
@@ -1928,7 +1965,7 @@ route('GET','/api/route-explain',(req,res)=>{const u=new URL(req.url,'http://x')
  const eligible=new Set(ranked.map(m=>m.id));const ceiling=+setting('paid_ceiling_usd')||0;
  const excluded=approvedModels().filter(m=>!eligible.has(m.id)).map(m=>({id:m.id,provider:m.provider_id,capacity_class:m.capacity_class,
   reason:externalPaused()&&m.capacity_class!=='local'?'External routing paused — local only':
-   C.localOnly(classification)&&m.capacity_class!=='local'?'Classification is local-only (fail-closed)':
+   localOnlyEnforced(classification)&&m.capacity_class!=='local'?'Classification is local-only (fail-closed)':
    model==='auto:private'&&m.capacity_class!=='local'?'auto:private is local-only':
    chainFor(model)&&!chainFor(model).model_ids.includes(m.id)?'Not in chain '+model:
    ceiling<=0&&GW.effectiveClass(m)==='paid'?'Paid ceiling is $0 — never silent paid (specific names map to eligible free routing)':
@@ -3050,10 +3087,10 @@ async function runModality(modality,b,client){
   .run(rid,client.client_id,requested,classification,'running',modality,now(),APP_VERSION,BOOT_ID);
  if(!cands.length){releasePaid(reservation.id);
   db.prepare("UPDATE requests SET status='blocked',error='no_eligible_model' WHERE id=?").run(rid);
-  throw Object.assign(new Error(C.localOnly(classification)
+  throw Object.assign(new Error(localOnlyEnforced(classification)
    ?'Confidential/restricted is local-only and no eligible local '+modality+' model is available. Fail-closed.'
    :'No eligible approved '+modality+' model. Connect a provider or add a '+modality+' model first (check $0 paid ceiling, quota and key scope).'),
-   {code:C.localOnly(classification)?'classification_blocked':'no_eligible_model',
+   {code:localOnlyEnforced(classification)?'classification_blocked':'no_eligible_model',
     status:403,request_id:rid});}
  let lastErr=null;const failed=[];
  for(let i=0;i<Math.min(cands.length,20);i++){

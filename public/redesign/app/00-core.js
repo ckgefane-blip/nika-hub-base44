@@ -220,8 +220,9 @@ function clientMarkHtml(name, connected, size) {
 function switchBtn(on, act, attrs, label) {
   return `<button type="button" role="switch" aria-checked="${on ? 'true' : 'false'}" aria-label="${esc(label)}" class="switch${on ? ' on' : ''}" data-act="${act}" ${attrs || ''}><span></span></button>`
 }
-function segHtml(value, options, act, label) {
-  return `<div class="seg" role="group" aria-label="${esc(label)}">${options.map((o) => `<button type="button" class="${value === o.value ? 'on' : ''}" aria-pressed="${value === o.value}" data-act="${act}" data-value="${esc(o.value)}">${o.icon ? icon(o.icon, 14) : ''}${esc(o.label)}</button>`).join('')}</div>`
+function segHtml(value, options, act, label, key) {
+  const keyAttr = key ? ` data-key="${esc(key)}"` : ''
+  return `<div class="seg" role="group" aria-label="${esc(label)}">${options.map((o) => `<button type="button" class="${value === o.value ? 'on' : ''}" aria-pressed="${value === o.value}" data-act="${act}"${keyAttr} data-value="${esc(o.value)}">${o.icon ? icon(o.icon, 14) : ''}${esc(o.label)}</button>`).join('')}</div>`
 }
 const CAPACITY_LABELS = { free: 'Free', limited: 'Limited-time', paid: 'Paid', local: 'Local' }
 function classBadgeHtml(cls) {

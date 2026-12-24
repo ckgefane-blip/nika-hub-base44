@@ -1057,6 +1057,7 @@ document.addEventListener('click', function (e) {
       body.stream_responses = d.streaming ? '1' : '0'
       body.body_capture = d.logPrompts ? '1' : '0'
       body.require_local_key = d.requireKey ? '1' : '0'
+      if (d.confidentialRouting) body.confidential_routing = text(d.confidentialRouting) === 'approved_cloud' ? 'approved_cloud' : 'local_only'
       if (d.retention) body.activity_retention = text(d.retention)
       const hubSettings = D.settings || {}
       if (text(d.language) && text(d.language) !== text(hubSettings.language)) {
@@ -1092,6 +1093,13 @@ document.addEventListener('click', function (e) {
       const d = ensureSettingsDraft()
       const key = el.dataset.key
       d[key] = !d[key]
+      paint()
+      break
+    }
+    case 'setting-seg': {
+      const d = ensureSettingsDraft()
+      const key = el.dataset.key
+      if (key) d[key] = el.dataset.value
       paint()
       break
     }

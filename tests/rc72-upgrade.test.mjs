@@ -16,7 +16,7 @@ await t('setup never launches the old uninstaller',()=>{
 });
 
 await t('setup adopts the recorded install location in every mode',()=>{
-  const repair=nsi.indexOf('rc.72 repair-in-place');
+  const repair=nsi.indexOf('rc.73 repair-in-place');
   assert.ok(repair>0,'repair block present');
   const read=nsi.indexOf('ReadRegStr $1 HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NIKA Hub" "InstallLocation"');
   const silent=nsi.indexOf('${AndIf} ${Silent}');
