@@ -1,12 +1,13 @@
 # NIKA AI HUB — Windows installer build (exact steps)
 
-Honest status: the NSIS script (`electron/installer.nsi`) and the
-electron-builder config (`electron/electron-builder.json`) are ready and
-validated, but no installer .exe exists yet — building one needs a
-Windows machine (or Wine + makensis), and code-signing needs the owner's
-Authenticode certificate. Until then the portable zip is the deliverable
-and Windows SmartScreen will warn on unsigned builds. That warning is
-expected; it is not a sign of damage.
+Honest status: the installer builds. `NIKA-AI-HUB-Setup-1.0.0-rc.70.exe`
+(120,093,516 bytes, sha256
+682e14fd97768a09b2b96d2be92f54513989252d73442dbedbd447a5a85ba71b) was
+produced from commit `05a6a84` with the Linux route below — no Windows
+machine and no Wine were needed for the `--win dir` payload, only
+`makensis` 3.08. Code-signing is still pending (owner Authenticode
+certificate), so Windows SmartScreen will warn on this unsigned build.
+That warning is expected; it is not a sign of damage.
 
 ## What you need on the Windows build machine
 
@@ -60,3 +61,27 @@ Windows 10/11 64-bit, 2 GB free RAM, 500 MB free disk for the Hub.
 No particular PC or GPU is required; local models need their own
 extra RAM/disk. The portable zip additionally needs Node.js 24+;
 the Electron installer bundles its runtime and does not.
+
+## Linux build route (used for the rc.70 installer)
+
+Cross-building the `dir` target needs no Wine: electron-builder only
+unpacks the Windows Electron zip, and `makensis` (Debian package `nsis`)
+compiles the installer. Run inside `node:22` with the repository mounted
+at `/project`:
+
+1. `apt-get update && apt-get install -y nsis`
+2. `npm install --no-save electron electron-builder` — if
+   `node_modules/electron/dist` stays empty (npm skipped the postinstall),
+   finish the download with `node node_modules/electron/install.js`.
+3. `npx electron-builder --win dir --x64 --config electron/electron-builder.json`
+   → `dist/win-unpacked/` with `NIKA AI HUB.exe`.
+4. `cd electron && makensis -DUNPACKED=../dist/win-unpacked -DOUTFILE=../release/NIKA-AI-HUB-Setup-1.0.0-rc.70.exe installer.nsi`
+
+Payload facts worth keeping: Electron 45.8.2 carries Node 24.24.0, so
+`node:sqlite` (the Hub's database) works inside the packaged app — checked
+by starting `src/server.js` under Electron's Node and getting the normal
+`admin_unauthorized` health answer. The installer is per-user
+(`%LOCALAPPDATA%\Programs\NIKA AI HUB`), keeps owner data in
+`%APPDATA%\NIKA AI HUB\data`, and leaves that folder behind on uninstall.
+Artifacts (`dist/`, `release/`) and `node_modules/` stay git-ignored: the
+installer is published as a release download, never committed.
