@@ -103,6 +103,23 @@ await t('F-15: applying a spec keeps allowed declarations and drops the rest', (
   assert.deepEqual(set, [['width', '42%'], ['color', 'var(--ink)']]);
 });
 
+await t('F-15: an inline image value keeps the semicolon inside its url()', () => {
+  const set = [];
+  const el = {
+    nodeType: 1,
+    getAttribute: () => 'width:18px;height:18px;--logo-src:url(data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=)',
+    removeAttribute: () => {},
+    style: { setProperty: (p, v) => set.push([p, v]) },
+  };
+  S.apply(el);
+  assert.deepEqual(set, [
+    ['width', '18px'],
+    ['height', '18px'],
+    ['--logo-src', 'url(data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=)'],
+  ], JSON.stringify(set));
+  assert.deepEqual(S.splitDecls('a:1;b:2'), ['a:1', 'b:2'], 'plain declarations still split');
+});
+
 await t('F-15: no view carries a style attribute any more', () => {
   const files = fs.readdirSync(path.join(ROOT, 'public/redesign/app')).filter((f) => f.endsWith('.js'));
   for (const f of files) {

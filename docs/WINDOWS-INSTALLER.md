@@ -1,16 +1,21 @@
 # NIKA AI HUB — Windows installer build (exact steps)
 
 Honest status: the installer builds. The current artifact is
+`NIKA-AI-HUB-Setup-1.0.0-rc.76.exe` (120,103,593 bytes, sha256
+f3268bddcd1691dbf8f58d5fae56a4834c56284144ba8b39576b22f64cacd598),
+built from the rc76-development tree at commit `659453a` plus the
+in-branch fix to `public/redesign/app/56-style-apply.js` that this
+artifact was rebuilt for. The previous one,
 `NIKA-AI-HUB-Setup-1.0.0-rc.74.exe` (120,099,332 bytes, sha256
 3f25b286b2da85f0069e02b3bb3983c4c3dc37325d6b9d82bd8f665cbe099b81,
-commit 2922ed5). The previous one, `NIKA-AI-HUB-Setup-1.0.0-rc.73.exe`
-(120,099,387 bytes, sha256
-922ed5b03b2adb948ced1f984e27e63e4d4455d1178b0d3efb52699926578d1b,
-commit c52766b), was produced from the rc.73 tree with the Linux route
+commit 2922ed5), was produced from the rc.74 tree with the Linux route
 below — no Windows
 machine and no Wine were needed for the `--win dir` payload, only
-`makensis` 3.08. Code-signing is still pending (owner Authenticode
-certificate), so Windows SmartScreen will warn on this unsigned build.
+`makensis` 3.08 (on Linux, invoke it with the ABSOLUTE script path so
+the script's own `${__FILEDIR__}` language folder and its relative
+`..\dist\win-unpacked` payload both resolve). Code-signing is still
+pending: no Authenticode certificate exists in this build environment,
+so the artifact is unsigned and Windows SmartScreen will warn on it.
 That warning is expected; it is not a sign of damage.
 
 ## What you need on the Windows build machine
@@ -36,13 +41,13 @@ That warning is expected; it is not a sign of damage.
      `electron\icon.ico` (256x256) with any icon tool and re-run.
 4. Build the installer from the script:
    `makensis electron\installer.nsi`
-   - Success looks like `release\NIKA-AI-HUB-Setup-1.0.0-rc.1.exe`.
+   - Success looks like `release\NIKA-AI-HUB-Setup-1.0.0-rc.76.exe`.
    - Alternative one-step route (electron-builder's own NSIS target,
      using the same config): `npx electron-builder --win nsis --x64
      --config electron/electron-builder.json` — use ONE route, not both,
      so there is exactly one installer artifact to vet.
 5. Record the artifact: in PowerShell,
-   `Get-FileHash release\NIKA-AI-HUB-Setup-1.0.0-rc.1.exe -Algorithm SHA256`
+   `Get-FileHash release\NIKA-AI-HUB-Setup-1.0.0-rc.76.exe -Algorithm SHA256`
    and note the size. These numbers go in the vet-once pack.
 6. Test install on a clean Windows user account: run the installer,
    accept the directory, finish with "Start NIKA AI HUB now", confirm
@@ -54,8 +59,8 @@ That warning is expected; it is not a sign of damage.
 ## Signing (owner certificate required)
 
 1. With the certificate file available, sign the installer:
-   `signtool sign /f <certificate.pfx> /p <password> /tr http://timestamp.digicert.com /td sha256 /fd sha256 release\NIKA-AI-HUB-Setup-1.0.0-rc.1.exe`
-2. Verify: `signtool verify /pa /v release\NIKA-AI-HUB-Setup-1.0.0-rc.1.exe`
+   `signtool sign /f <certificate.pfx> /p <password> /tr http://timestamp.digicert.com /td sha256 /fd sha256 release\NIKA-AI-HUB-Setup-1.0.0-rc.76.exe`
+2. Verify: `signtool verify /pa /v release\NIKA-AI-HUB-Setup-1.0.0-rc.76.exe`
 3. Re-record the SHA-256 hash AFTER signing (signing changes the file).
 4. Never commit the .pfx or its password to the repository.
 

@@ -46,6 +46,31 @@
     return true
   }
 
+  /* Declarations are separated by ';', but a ';' also occurs inside a value:
+     an inline image is `url(data:image/svg+xml;base64,…)`. Splitting on every
+     one of them would leave `url(data:image/svg+xml`, which the browser then
+     tries to load as an image and rejects. So only a ';' at the top level,
+     outside quotes and parentheses, ends a declaration. */
+  function splitDecls(spec) {
+    var out = [], buf = '', quote = '', depth = 0
+    for (var i = 0; i < spec.length; i++) {
+      var ch = spec.charAt(i)
+      if (quote) {
+        if (ch === '\\') { buf += ch + spec.charAt(++i); continue }
+        if (ch === quote) quote = ''
+        buf += ch
+        continue
+      }
+      if (ch === '"' || ch === "'") { quote = ch; buf += ch; continue }
+      if (ch === '(') depth++
+      else if (ch === ')' && depth > 0) depth--
+      if (ch === ';' && depth === 0) { out.push(buf); buf = ''; continue }
+      buf += ch
+    }
+    out.push(buf)
+    return out
+  }
+
   /* Apply one element's declarations and drop the attribute, so a later pass
      never re-applies a stale value over a live one. */
   function apply(el) {
@@ -53,7 +78,7 @@
     var spec = el.getAttribute('data-s')
     if (!spec) return
     el.removeAttribute('data-s')
-    var decls = spec.split(';')
+    var decls = splitDecls(spec)
     for (var d = 0; d < decls.length; d++) {
       var at = decls[d].indexOf(':')
       if (at < 0) continue
@@ -90,5 +115,5 @@
     }).observe(document.body, { childList: true, subtree: true })
   }
 
-  return { PROPS: PROPS, safeValue: safeValue, apply: apply, applyTree: applyTree, mount: mount }
+  return { PROPS: PROPS, safeValue: safeValue, splitDecls: splitDecls, apply: apply, applyTree: applyTree, mount: mount }
 })
