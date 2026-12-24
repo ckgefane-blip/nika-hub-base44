@@ -224,6 +224,19 @@ Function .onInit
   ; visible update window: un-silence, skip welcome/directory/finish,
   ; show "Installing, please wait..." + progress, relaunch, auto-close.
   ; A silent FRESH install (no existing install) stays silent.
+  ; rc.72 repair-in-place: a previous install can be broken (owner lost
+  ; Uninstall.exe, or the folder was only partly removed) and the owner
+  ; then runs Setup by hand. Adopt the recorded install location in EVERY
+  ; mode, so this build repairs that same folder instead of leaving a
+  ; second copy behind. Setup never launches the old uninstaller: it only
+  ; closes the Hub image and overwrites the app files in place.
+  ReadRegStr $1 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "InstallLocation"
+  ${If} $1 == ""
+    StrCpy $1 "$LOCALAPPDATA\Programs\NIKA AI HUB"
+  ${EndIf}
+  IfFileExists "$1\.nika-ai-hub-install" 0 repair_none
+    StrCpy $INSTDIR $1
+  repair_none:
   ${If} $UpdateMode == 0
   ${AndIf} ${Silent}
     ReadRegStr $1 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "InstallLocation"
@@ -376,6 +389,18 @@ Section "Install"
     Abort
   verify_done:
 
+  ; rc.72: recreate the uninstaller BEFORE registering it, so a broken
+  ; previous install (Uninstall.exe missing or corrupt) ends up with a
+  ; real file and a registration that points at it. Overwrites any stale
+  ; copy; retried once if the first write did not land.
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  IfFileExists "$INSTDIR\Uninstall.exe" uninst_ready 0
+    Sleep 500
+    WriteUninstaller "$INSTDIR\Uninstall.exe"
+    IfFileExists "$INSTDIR\Uninstall.exe" uninst_ready 0
+      MessageBox MB_OK|MB_ICONEXCLAMATION "NIKA Hub is installed, but Setup could not create Uninstall.exe in $INSTDIR. Uninstall registration may be incomplete — close any program locking that folder and run Setup again. Your data is preserved."
+  uninst_ready:
+
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "DisplayName" "${APPNAME}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "DisplayVersion" "${APPVERSION}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "Publisher" "${PUBLISHER}"
@@ -392,7 +417,6 @@ Section "Install"
   FileOpen $4 "$INSTDIR\.nika-ai-hub-install" w
   FileWrite $4 "${APPNAME} ${APPVERSION} by ${PUBLISHER}"
   FileClose $4
-  WriteUninstaller "$INSTDIR\Uninstall.exe"
   ; Chosen installer language -> App first launch adopts it.
   StrCpy $2 "en"
   ${If} $LANGUAGE == 1049
