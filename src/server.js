@@ -3654,7 +3654,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,'http://
    const authCsp=W5.HEADERS['Content-Security-Policy'].replace("script-src 'self'","script-src 'self' 'nonce-"+authNonce+"'").replace("style-src 'self'","style-src 'self' 'nonce-"+authNonce+"'");
    const own=LOCAL_AUTH.owner(db);
    res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache','Expires':'0',...W5.HEADERS,'Content-Security-Policy':authCsp});
-   return res.end(AUTHPAGE.render({mode:own?'login':'setup',nonce:authNonce,version:APP_VERSION,
+   return res.end(AUTHPAGE.render({mode:own?'login':'setup',nonce:authNonce,version:APP_VERSION,has_owner:!!own,
     username:own?own.username:'',min_password:LOCAL_AUTH.MIN_PASSWORD,
     locked_for_seconds:own?Math.ceil(LOCAL_AUTH.lockedFor(own)/1000):0}));}
   const nonce=crypto.randomBytes(16).toString('base64');
@@ -3684,17 +3684,18 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,'http://
   return res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8">
 <title>NIKA Hub Update</title><link rel="icon" href="/app-icon.png?v=${APP_VERSION}">
 <style nonce="${nonce}">
- html,body{margin:0;height:100%;background:#0B1F33;color:#EAF6F8;font-family:"Segoe UI",system-ui,sans-serif}
+ @font-face{font-family:'Inter';font-style:normal;font-weight:100 900;font-display:swap;src:url('/fonts/inter-latin.woff2') format('woff2')}
+ html,body{margin:0;height:100%;background:#0B1F33;color:#FFFFFF;font-family:'Inter',system-ui,'Segoe UI',sans-serif}
  .wrap{box-sizing:border-box;height:100%;display:flex;flex-direction:column;justify-content:center;padding:34px 40px;gap:14px}
  .brand{display:flex;align-items:center;gap:14px}
  .brand img.word{height:40px;object-fit:contain}
  h1{font-size:20px;font-weight:600;margin:6px 0 0}
- .msg{font-size:13.5px;color:#B9D6DE;min-height:20px}
+ .msg{font-size:13px;color:#A7B8C8;min-height:20px}
  .bar{height:10px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden}
  .fill{height:100%;width:0%;border-radius:99px;background:#17C3AE;transition:width .25s ease}
- .row{display:flex;justify-content:space-between;font-size:12.5px;color:#B9D6DE}
- .err{color:#FFB4A2}
- button{align-self:flex-end;background:#17C3AE;color:#04222B;border:0;border-radius:8px;padding:9px 22px;font-size:13.5px;font-weight:600;cursor:pointer;display:none}
+ .row{display:flex;justify-content:space-between;font-size:13px;color:#A7B8C8}
+ .err{color:#FF8A8D}
+ button{align-self:flex-end;background:#17C3AE;color:#0B1F33;border:0;border-radius:8px;padding:9px 22px;font-size:13px;font-weight:600;cursor:pointer;display:none}
 </style></head><body><div class="wrap">
  <div class="brand"><img class="word" src="/logo-dark.png?v=${APP_VERSION}" alt="NIKA Hub"></div>
  <h1 id="title">Updating NIKA Hub…</h1>
@@ -3737,6 +3738,15 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,'http://
   res.writeHead(404);return res.end();}
  if(/^\/(?:provider-logos|client-logos)\/[a-z0-9-]+\.ico$/.test(u.pathname)){const f=path.join(__dirname,'..','public',u.pathname.slice(1));if(fs.existsSync(f)){res.writeHead(200,{'Content-Type':'image/x-icon','Cache-Control':'no-store, no-cache, must-revalidate',...W5.HEADERS});return res.end(fs.readFileSync(f));}res.writeHead(404);return res.end();}
  if(['/logo-dark.png','/logo-light.png','/jael-ai-logo-light.png','/jael-ai-logo-dark.png','/app-icon.png'].includes(u.pathname)){const f=path.join(__dirname,'..','public',u.pathname.slice(1));if(fs.existsSync(f)){res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'no-store, no-cache, must-revalidate',...W5.HEADERS});return res.end(fs.readFileSync(f));}res.writeHead(404);return res.end();}
+ /* rc.79 brand typography: hub.css, onboarding.css and the update window
+    load Inter from /fonts/<face>.woff2. There was no route for it, so the
+    @font-face 404'd and every surface silently rendered in a system font —
+    the brand book requires Inter. Only the bundled faces are served, and
+    CSP font-src 'self' data: already allows them. */
+ if(/^\/fonts\/(?:inter|geist)[a-z-]*\.woff2$/.test(u.pathname)){
+  const f=path.join(__dirname,'..','public','redesign','fonts',u.pathname.slice('/fonts/'.length));
+  if(fs.existsSync(f)){res.writeHead(200,{'Content-Type':'font/woff2',...W5.HEADERS,'Cache-Control':'public, max-age=31536000, immutable'});return res.end(req.method==='HEAD'?undefined:fs.readFileSync(f));}
+  res.writeHead(404);return res.end();}
  err(res,404,'not_found','Not found');});
 let startInfo=null;
 function publishEndpoint(info){

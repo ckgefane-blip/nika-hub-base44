@@ -1,6 +1,7 @@
 name: release-windows-installer
 # Trigger marker: bumping this comment republishes the release (the `paths`
-# filter above only watches this file). rc.79 publication, revision 1.
+# filter above only watches this file). rc.79 publication, revision 2
+# (rebuilt with the sign-in page's create-account entry point).
 
 # Publishes the Windows installer and the in-app update manifest to a
 # permanent, owner-controlled https location: this repository's Releases.

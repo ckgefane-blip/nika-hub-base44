@@ -35,6 +35,10 @@ function render(opts) {
   const version = o.version || '';
   const username = o.username || '';
   const isSetup = mode === 'setup';
+  /* A Hub that already has an owner offers both entry points: sign in, or the
+     first-time create-account form (which the server still refuses if an owner
+     exists). A fresh Hub has nothing to sign in to, so it opens on setup. */
+  const hasOwner = !!o.has_owner;
 
   const title = isSetup ? 'Create your owner account' : 'Sign in to NIKA Hub';
   const lead = isSetup
@@ -74,22 +78,28 @@ function render(opts) {
   .card .head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:24px}
   .ver{font-size:13px;color:#2A3A4A;font-variant-numeric:tabular-nums}
   h1{font-size:20px;line-height:1.15;font-weight:800;margin:0 0 8px;color:#0B1F33}
-  .lead{margin:0 0 24px;font-size:14px;color:#2A3A4A}
+  .lead{margin:0 0 24px;font-size:16px;color:#2A3A4A}
   label{display:block;font-size:13px;font-weight:600;color:#0B1F33;margin:0 0 6px}
   input{width:100%;padding:12px;font:inherit;font-size:16px;color:#0B1F33;background:#F5F8FA;
     border:1px solid #C5D2DE;border-radius:8px;outline:none}
   input:focus{border-color:#0FA890;box-shadow:0 0 0 3px rgba(23,195,174,.28);background:#fff}
   .field{margin-bottom:16px}
   .hint{font-size:13px;color:#2A3A4A;margin-top:6px}
+  .switch{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:#F5F8FA;
+    border:1px solid #DCE5ED;border-radius:10px;margin:0 0 20px}
+  .switch button{width:auto;background:transparent;color:#2A3A4A;font-size:13px;font-weight:600;
+    padding:8px 10px;border-radius:7px}
+  .switch button:hover{background:#DCE5ED;color:#0B1F33}
+  .switch button[aria-selected="true"],.switch button[aria-selected="true"]:hover{background:#0B1F33;color:#FFFFFF}
   button{width:100%;padding:12px 16px;font:inherit;font-size:16px;font-weight:600;color:#0B1F33;
     background:#17C3AE;border:0;border-radius:8px;cursor:pointer}
   button:hover{background:#5EEAD4}
   button:active{background:#0FA890}
   button:focus-visible{outline:3px solid #0B1F33;outline-offset:2px}
   button[disabled]{opacity:.6;cursor:not-allowed}
-  .msg{margin:0 0 16px;font-size:14px;padding:12px;border-radius:8px;display:none;color:#0B1F33}
+  .msg{margin:0 0 16px;font-size:16px;padding:12px;border-radius:8px;display:none;color:#0B1F33}
   .msg.show{display:block}
-  .msg.err{background:#FDEEEE;border:1px solid #E5484D}
+  .msg.err{background:#FBEBEC;border:1px solid #E5484D}
   .msg.ok{background:#E6FAF6;border:1px solid #17C3AE}
   .foot{margin-top:24px;padding-top:16px;border-top:1px solid #DCE5ED;font-size:13px;color:#2A3A4A;
     display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
@@ -111,26 +121,27 @@ function render(opts) {
     ${logo(version, 'light', 'logo', 168)}
     <span class="ver">${esc(version)}</span>
   </div>
-  <h1>${esc(title)}</h1>
-  <p class="lead">${esc(lead)}</p>
+  ${hasOwner ? `<div class="switch" role="tablist" aria-label="Account access">
+    <button type="button" role="tab" class="tab" id="tabLogin" data-mode="login" aria-selected="${isSetup ? 'false' : 'true'}">Sign in</button>
+    <button type="button" role="tab" class="tab" id="tabSetup" data-mode="setup" aria-selected="${isSetup ? 'true' : 'false'}">Create account</button>
+  </div>` : ''}
+  <h1 id="title">${esc(title)}</h1>
+  <p class="lead" id="lead">${esc(lead)}</p>
   <p class="msg" id="msg" role="alert"></p>
   <form id="form" autocomplete="on" novalidate>
-    ${isSetup ? `<div class="field">
-      <label for="user">Owner name</label>
+    <div class="field">
+      <label for="user" id="userLabel">${isSetup ? 'Owner name' : 'Owner'}</label>
       <input id="user" name="username" type="text" value="${esc(username || 'owner')}" autocomplete="username" spellcheck="false" required>
-    </div>` : `<div class="field">
-      <label for="user">Owner</label>
-      <input id="user" name="username" type="text" value="${esc(username)}" autocomplete="username" spellcheck="false" required>
-    </div>`}
+    </div>
     <div class="field">
       <label for="pass">Password</label>
       <input id="pass" name="password" type="password" autocomplete="${isSetup ? 'new-password' : 'current-password'}" required ${isSetup ? '' : 'autofocus'}>
-      ${isSetup ? `<div class="hint">At least ${esc(o.min_password || 8)} characters. Stored salted and hashed (scrypt) in this Hub's own database.</div>` : ''}
+      <div class="hint" id="hint2"${isSetup ? '' : ' hidden'}>At least ${esc(o.min_password || 8)} characters. Stored salted and hashed (scrypt) in this Hub's own database.</div>
     </div>
-    ${isSetup ? `<div class="field">
+    <div class="field" id="field2"${isSetup ? '' : ' hidden'}>
       <label for="pass2">Repeat password</label>
-      <input id="pass2" name="password2" type="password" autocomplete="new-password" required>
-    </div>` : ''}
+      <input id="pass2" name="password2" type="password" autocomplete="new-password">
+    </div>
     <button type="submit" id="submit">${isSetup ? 'Create account and open NIKA Hub' : 'Sign in'}</button>
   </form>
   <div class="foot">
@@ -143,6 +154,11 @@ function render(opts) {
 (function(){
   var MODE=${JSON.stringify(mode)};
   var LOCK_FOR=${Number(o.locked_for_seconds) || 0};
+  var MIN_PW=${Number(o.min_password) || 8};
+  var COPY={
+    login:{title:'Sign in to NIKA Hub',lead:'This Hub runs on this computer only. Your password never leaves this machine.',label:'Owner',submit:'Sign in'},
+    setup:{title:'Create your owner account',lead:'NIKA Hub keeps your providers, keys and requests on this computer. Choose a password for the owner account — it is stored only here, salted and hashed.',label:'Owner name',submit:'Create account and open NIKA Hub'}
+  };
   var splash=document.getElementById('splash'),form=document.getElementById('form'),
       msg=document.getElementById('msg'),submit=document.getElementById('submit'),
       user=document.getElementById('user'),pass=document.getElementById('pass'),
@@ -156,6 +172,31 @@ function render(opts) {
   function show(kind,text){msg.className='msg show '+kind;msg.textContent=text;}
   function hide(){msg.className='msg';msg.textContent='';}
 
+  /* Sign in / Create account. Both are the same local owner account: the
+     create form is the first-time path, and the server refuses it once an
+     owner exists, so switching is safe. */
+  function setMode(m,opts){
+    opts=opts||{};
+    MODE=(m==='setup')?'setup':'login';
+    var c=COPY[MODE];
+    document.getElementById('title').textContent=c.title;
+    document.getElementById('lead').textContent=c.lead;
+    document.getElementById('userLabel').textContent=c.label;
+    submit.textContent=c.submit;
+    var isNew=MODE==='setup';
+    document.getElementById('field2').hidden=!isNew;
+    document.getElementById('hint2').hidden=!isNew;
+    pass.setAttribute('autocomplete',isNew?'new-password':'current-password');
+    var tl=document.getElementById('tabLogin'),ts=document.getElementById('tabSetup');
+    if(tl){tl.setAttribute('aria-selected',String(!isNew));ts.setAttribute('aria-selected',String(isNew));}
+    hide();
+    if(!opts.keep){pass.value='';if(pass2)pass2.value='';}
+    if(isNew)user.focus();else pass.focus();
+  }
+  var tabLogin=document.getElementById('tabLogin'),tabSetup=document.getElementById('tabSetup');
+  if(tabLogin)tabLogin.addEventListener('click',function(){if(MODE!=='login')setMode('login');});
+  if(tabSetup)tabSetup.addEventListener('click',function(){if(MODE!=='setup')setMode('setup');});
+
   var lockedUntil=0;
   function lock(seconds){
     if(!seconds)return;
@@ -163,7 +204,7 @@ function render(opts) {
     submit.disabled=true;
     var tick=function(){
       var left=Math.ceil((lockedUntil-Date.now())/1000);
-      if(left<=0){submit.disabled=false;submit.textContent=${JSON.stringify(isSetup ? 'Create account and open NIKA Hub' : 'Sign in')};return;}
+      if(left<=0){submit.disabled=false;submit.textContent=COPY[MODE].submit;return;}
       submit.textContent='Locked — try again in '+left+' s';
       setTimeout(tick,500);
     };
@@ -177,7 +218,7 @@ function render(opts) {
     var username=user.value.trim(), password=pass.value;
     if(!password){show('err','Enter your password.');pass.focus();return;}
     if(MODE==='setup'){
-      if(password.length<${Number(o.min_password) || 8}){show('err','Password must be at least ${Number(o.min_password) || 8} characters.');pass.focus();return;}
+      if(password.length<MIN_PW){show('err','Password must be at least '+MIN_PW+' characters.');pass.focus();return;}
       if(pass2 && password!==pass2.value){show('err','The two passwords do not match.');pass2.focus();return;}
     }
     submit.disabled=true;
@@ -190,15 +231,16 @@ function render(opts) {
     .then(function(res){
       if(res.ok&&res.j&&res.j.ok){submit.textContent='Opening NIKA Hub…';location.replace('/');return;}
       var e=(res.j&&res.j.error)||{};
-      show('err',e.message||'Could not sign in.');
       submit.disabled=false;
-      submit.textContent=${JSON.stringify(isSetup ? 'Create account and open NIKA Hub' : 'Sign in')};
+      if(e.code==='owner_exists'){setMode('login',{keep:true});show('err',e.message||'This Hub already has an owner account.');return;}
+      show('err',e.message||'Could not sign in.');
+      submit.textContent=COPY[MODE].submit;
       pass.value='';if(pass2)pass2.value='';pass.focus();
       if(e.code==='locked')lock(e.retry_after||60);
     }).catch(function(){
       show('err','The Hub core is not answering. Wait a moment and try again.');
       submit.disabled=false;
-      submit.textContent=${JSON.stringify(isSetup ? 'Create account and open NIKA Hub' : 'Sign in')};
+      submit.textContent=COPY[MODE].submit;
     });
   });
 })();

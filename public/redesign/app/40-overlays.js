@@ -428,7 +428,7 @@ function budgetModalHtml() {
       <div class="kv"><label>Remaining</label><b>${b.spent == null ? '—' : fmtUsd(Math.max(b.budget - b.spent, 0))}</b><span>at the current limit</span></div>
       <div class="kv"><label>Used</label><b>${Math.round(used)}%</b><span>this month</span></div>
     </div>
-    <div class="meter"><i data-s="width:${Math.min(used, 100)}%;background:${used > 90 ? 'var(--danger)' : used > 75 ? '#c68925' : 'var(--accent)'}"></i></div>
+    <div class="meter"><i data-s="width:${Math.min(used, 100)}%;background:${used > 90 ? 'var(--danger)' : used > 75 ? 'var(--warn)' : 'var(--accent)'}"></i></div>
     <div class="field"><label for="budgetLimit">Monthly limit (USD)</label><div class="input-icon"><span data-s="position:absolute;left:11px;color:var(--muted)">$</span><input id="budgetLimit" class="input mono" data-s="padding-left:24px" type="number" min="0" step="5" value="${esc(draft.limit)}"></div>${draft.error ? `<div class="error-text" role="alert">${esc(draft.error)}</div>` : ''}</div>
     <div class="setting-row" data-s="border-top:1px solid var(--line);padding-top:12px"><div><div class="setting-row-label">Pause paid routes</div><div class="setting-row-desc">Free and local routes keep working for this group.</div></div>${switchBtn(draft.paused, 'budget-toggle-paused', '', 'Pause paid routes')}</div>
   </div>`

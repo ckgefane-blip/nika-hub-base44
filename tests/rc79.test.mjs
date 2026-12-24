@@ -32,6 +32,14 @@ await t('installer bitmaps are navy with the unrecoloured teal bars', () => {
     assert.ok(teal > 150, f + ' carries #17C3AE (' + teal + ' px)');
   }
 });
+await t('sign-in form offers the first-time create-account path', () => {
+  const s = read('src/authpage.js');
+  assert.ok(s.includes('id="tabLogin"') && s.includes('id="tabSetup"'), 'both entry points are rendered');
+  assert.ok(/role="tab"/.test(s), 'a real tab control, not a bare link');
+  assert.ok(/MODE==='setup'\?'\/api\/auth\/setup':'\/api\/auth\/login'/.test(s), 'same local auth endpoints');
+  assert.ok(s.includes('owner_exists'), 'an existing owner is refused with a clear message');
+  assert.ok(s.includes('has_owner'), 'the server tells the page whether an owner exists');
+});
 await t('console dark theme comes only from the brand palette in hub.css', () => {
   assert.ok(/--bg: #0B0F14/.test(read('public/redesign/hub.css')));
   assert.ok(!/\[data-theme=.dark.\]\s*\{/.test(read('public/redesign/legacy-theme.css')), 'no dark palette override');
