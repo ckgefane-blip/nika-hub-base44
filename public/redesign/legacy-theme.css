@@ -37,42 +37,42 @@ body {
   letter-spacing: -0.025em;
 }
 
-/* Palette: the old dark theme — near-black canvas, warm charcoal surfaces,
-   green accent with light green ink, soft warm status colours. */
+/* Palette: the old dark theme's voice — green accent with light green ink and
+   soft warm status colours — on an ash grey canvas instead of near-black. */
 [data-theme='dark'] {
-  --bg: #0f1113;
-  --surface: #171a1d;
-  --surface-2: #1c2023;
-  --surface-3: #22272a;
-  --ink: #e9edeb;
-  --ink-2: #c3ccc8;
-  --muted: #93a09b;
-  --muted-2: #6f7b76;
-  --line: #2b3135;
-  --line-strong: #3a4146;
+  --bg: #2a2d2f;
+  --surface: #33373a;
+  --surface-2: #3b3f43;
+  --surface-3: #454a4e;
+  --ink: #f3f5f4;
+  --ink-2: #d6dbd9;
+  --muted: #a8b1ad;
+  --muted-2: #848e8a;
+  --line: #474c50;
+  --line-strong: #5b6165;
   --accent: #12946e;
   --accent-hover: #17a87e;
   --accent-press: #0f7d5d;
   --accent-ink: #4fd1a5;
   --accent-graphic: #17c3ae;
-  --accent-soft: #13312a;
-  --accent-line: #1e4a3b;
+  --accent-soft: #1f3f36;
+  --accent-line: #2a5a49;
   --on-accent: #ffffff;
   --link: #4fd1a5;
   --ok: #4fd1a5;
-  --ok-soft: #13312a;
-  --ok-line: #1e4a3b;
+  --ok-soft: #1f3f36;
+  --ok-line: #2a5a49;
   --warn: #d9a13c;
-  --warn-soft: #33280f;
-  --warn-line: #4a3a18;
+  --warn-soft: #3d3216;
+  --warn-line: #57461f;
   --danger: #e0705c;
-  --danger-soft: #3a1f1a;
-  --danger-line: #4d2b24;
+  --danger-soft: #44251f;
+  --danger-line: #5c3229;
   --focus: #12946e;
-  --scrim: rgba(0, 0, 0, 0.62);
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.45);
-  --shadow-2: 0 10px 26px -14px rgba(0, 0, 0, 0.6), 0 1px 2px rgba(0, 0, 0, 0.45);
-  --shadow-3: 0 22px 48px -18px rgba(0, 0, 0, 0.75), 0 2px 8px rgba(0, 0, 0, 0.5);
+  --scrim: rgba(24, 26, 27, 0.66);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-2: 0 10px 26px -14px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-3: 0 22px 48px -18px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
   --status-healthy: #12a074;
   --status-warning: #d79a2b;
   --status-error: #c9503c;
