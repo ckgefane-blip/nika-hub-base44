@@ -63,8 +63,13 @@ jobs:
           $payload = (Get-ChildItem dist/win-unpacked -Recurse -File | Measure-Object -Property Length -Sum).Sum
           Write-Output "PAYLOAD bytes=$payload"
           New-Item -ItemType Directory -Force release | Out-Null
+          # NSIS `File /r "${UNPACKED}/*.*"` only splits a wildcard off a
+          # backslash path, so the payload must be an absolute Windows path.
+          $unpacked = (Join-Path (Get-Location).Path 'dist\win-unpacked')
+          $outfile = (Join-Path (Get-Location).Path "release\NIKA-AI-HUB-Setup-$v.exe")
           Push-Location electron
-          makensis "-DUNPACKED=../dist/win-unpacked" "-DOUTFILE=../release/NIKA-AI-HUB-Setup-$v.exe" installer.nsi
+          makensis "-DUNPACKED=$unpacked" "-DOUTFILE=$outfile" installer.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }
           Pop-Location
           $exe = "release/NIKA-AI-HUB-Setup-$v.exe"
           if (-not (Test-Path $exe)) { throw "installer was not produced: $exe" }
