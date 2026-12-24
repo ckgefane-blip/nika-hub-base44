@@ -1,12 +1,13 @@
 # NIKA AI HUB — Windows installer build (exact steps)
 
 Honest status: the installer builds. The current artifact is
-`NIKA-AI-HUB-Setup-1.0.0-rc.73.exe` (120,099,387 bytes, sha256
+`NIKA-AI-HUB-Setup-1.0.0-rc.74.exe` (120,099,332 bytes, sha256
+3f25b286b2da85f0069e02b3bb3983c4c3dc37325d6b9d82bd8f665cbe099b81,
+commit 2922ed5). The previous one, `NIKA-AI-HUB-Setup-1.0.0-rc.73.exe`
+(120,099,387 bytes, sha256
 922ed5b03b2adb948ced1f984e27e63e4d4455d1178b0d3efb52699926578d1b,
-commit c52766b). The previous one, `NIKA-AI-HUB-Setup-1.0.0-rc.72.exe`
-(120,093,620 bytes, sha256
-80da15bf83eea9cf2fd81ca8c8b46639e3aee59f1a692ef644e06a399f6a0237), was
-produced from commit `709381c` with the Linux route below — no Windows
+commit c52766b), was produced from the rc.73 tree with the Linux route
+below — no Windows
 machine and no Wine were needed for the `--win dir` payload, only
 `makensis` 3.08. Code-signing is still pending (owner Authenticode
 certificate), so Windows SmartScreen will warn on this unsigned build.
@@ -65,7 +66,7 @@ No particular PC or GPU is required; local models need their own
 extra RAM/disk. The portable zip additionally needs Node.js 24+;
 the Electron installer bundles its runtime and does not.
 
-## Linux build route (used for the rc.73 installer)
+## Linux build route (used for the rc.73 and rc.74 installers)
 
 Cross-building the `dir` target needs no Wine: electron-builder only
 unpacks the Windows Electron zip, and `makensis` (Debian package `nsis`)
@@ -78,9 +79,9 @@ at `/project`:
    finish the download with `node node_modules/electron/install.js`.
 3. `npx electron-builder --win dir --x64 --config electron/electron-builder.json`
    → `dist/win-unpacked/` with `NIKA AI HUB.exe`.
-4. `cd electron && makensis -DUNPACKED=../dist/win-unpacked -DOUTFILE=../release/NIKA-AI-HUB-Setup-1.0.0-rc.72.exe installer.nsi`
+4. `cd electron && makensis -DUNPACKED=../dist/win-unpacked -DOUTFILE=../release/NIKA-AI-HUB-Setup-1.0.0-rc.74.exe installer.nsi`
    - The `EstimatedSize` define in `installer.nsi` is the measured
-     `du -sk dist/win-unpacked` of that payload (370,560 KB for rc.73);
+     `du -sk dist/win-unpacked` of that payload (370,564 KB for rc.74);
      update it when the payload changes size.
 
 Payload facts worth keeping: Electron 45.8.2 carries Node 24.24.0, so

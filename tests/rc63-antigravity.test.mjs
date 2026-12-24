@@ -23,11 +23,11 @@ async function test(name, fn) {
 
 const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
 
-await test('version bumped to 1.0.0-rc.73 in package.json & installer.nsi', () => {
+await test('version bumped to 1.0.0-rc.74 in package.json & installer.nsi', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert.equal(pkg.version, '1.0.0-rc.73');
+  assert.equal(pkg.version, '1.0.0-rc.74');
   const nsi = read('electron/installer.nsi');
-  assert.ok(nsi.includes('!define APPVERSION "1.0.0-rc.73"'));
+  assert.ok(nsi.includes('!define APPVERSION "1.0.0-rc.74"'));
   assert.ok(nsi.includes('VIProductVersion "1.0.0.73"'));
 });
 
