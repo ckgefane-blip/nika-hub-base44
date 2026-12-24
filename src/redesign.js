@@ -33,7 +33,11 @@ function parts() {
     logos[f.replace(/\.svg$/, '')] = 'data:image/svg+xml;base64,' + b64('logos/' + f);
   }
   const appFiles = fs.readdirSync(path.join(DIR, 'app')).filter((f) => f.endsWith('.js')).sort();
-  const app = appFiles.map((f) => `\n/* ---- ${f} ---- */\n` + read('app/' + f)).join('\n');
+  /* Modules are plain concatenated scripts (the design's own build does the
+     same), so each one must be terminated before the next begins: a module
+     ending in `boot()` followed by one starting with `(` would otherwise be
+     parsed as a call on boot's return value. */
+  const app = appFiles.map((f) => `\n/* ---- ${f} ---- */\n` + read('app/' + f)).join('\n;\n');
   cache = {
     template: read('template.html'),
     css,
@@ -41,7 +45,7 @@ function parts() {
     i18n: read('i18n-ru.json'),
     logos: JSON.stringify(logos),
     /* the bridge is appended after the app so it can wrap what the app exposes */
-    app: app + '\n' + read('bridge.js'),
+    app: app + '\n;\n' + read('bridge.js'),
     brandLight: b64('brand/nika-hub-light.png'),
     brandDark: b64('brand/nika-hub-dark.png'),
   };
