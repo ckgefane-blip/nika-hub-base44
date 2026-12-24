@@ -1,8 +1,11 @@
 # NIKA AI HUB — Windows installer build (exact steps)
 
-Honest status: the installer builds. `NIKA-AI-HUB-Setup-1.0.0-rc.72.exe`
+Honest status: the installer builds. The current artifact is
+`NIKA-AI-HUB-Setup-1.0.0-rc.73.exe` (120,099,387 bytes, sha256
+922ed5b03b2adb948ced1f984e27e63e4d4455d1178b0d3efb52699926578d1b,
+commit c52766b). The previous one, `NIKA-AI-HUB-Setup-1.0.0-rc.72.exe`
 (120,093,620 bytes, sha256
-80da15bf83eea9cf2fd81ca8c8b46639e3aee59f1a692ef644e06a399f6a0237) was
+80da15bf83eea9cf2fd81ca8c8b46639e3aee59f1a692ef644e06a399f6a0237), was
 produced from commit `709381c` with the Linux route below — no Windows
 machine and no Wine were needed for the `--win dir` payload, only
 `makensis` 3.08. Code-signing is still pending (owner Authenticode
@@ -62,7 +65,7 @@ No particular PC or GPU is required; local models need their own
 extra RAM/disk. The portable zip additionally needs Node.js 24+;
 the Electron installer bundles its runtime and does not.
 
-## Linux build route (used for the rc.72 installer)
+## Linux build route (used for the rc.73 installer)
 
 Cross-building the `dir` target needs no Wine: electron-builder only
 unpacks the Windows Electron zip, and `makensis` (Debian package `nsis`)
@@ -77,7 +80,7 @@ at `/project`:
    → `dist/win-unpacked/` with `NIKA AI HUB.exe`.
 4. `cd electron && makensis -DUNPACKED=../dist/win-unpacked -DOUTFILE=../release/NIKA-AI-HUB-Setup-1.0.0-rc.72.exe installer.nsi`
    - The `EstimatedSize` define in `installer.nsi` is the measured
-     `du -sk dist/win-unpacked` of that payload (370,536 KB for rc.72);
+     `du -sk dist/win-unpacked` of that payload (370,560 KB for rc.73);
      update it when the payload changes size.
 
 Payload facts worth keeping: Electron 45.8.2 carries Node 24.24.0, so
