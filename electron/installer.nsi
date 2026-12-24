@@ -21,7 +21,7 @@ Unicode True
 !include "LogicLib.nsh"
 
 !define APPNAME "NIKA Hub"
-!define APPVERSION "1.0.0-rc.70"
+!define APPVERSION "1.0.0-rc.72"
 !define /date INSTALLDATE "%Y%m%d"
 ; EstimatedSize KB = unpacked payload (measured du -sk win-unpacked); update per release. Standard for all OTSI installers incl. Studio.
 !define ESTIMATEDSIZE_KB 370596
@@ -42,8 +42,8 @@ SetCompressor lzma
 SetCompressorDictSize 4
 BrandingText "${APPNAME} ${APPVERSION} - ${PUBLISHER} - $(BrandSub)"
 ; Setup exe metadata (Properties > Details): owner/publisher OTSI Ltd.
-VIProductVersion "1.0.0.70"
-VIFileVersion "1.0.0.70"
+VIProductVersion "1.0.0.72"
+VIFileVersion "1.0.0.72"
 VIAddVersionKey "CompanyName" "${PUBLISHER}"
 VIAddVersionKey "ProductName" "${APPNAME}"
 VIAddVersionKey "FileDescription" "${APPNAME} Setup - private gateway for Jael"

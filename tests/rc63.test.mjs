@@ -14,7 +14,7 @@ async function t(n, fn) { try { await fn(); pass++; console.log('PASS', n); }
   catch (e) { fail++; console.log('FAIL', n, '-', e.message); } }
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
-await t('version rc63', () => assert.equal(JSON.parse(read('package.json')).version, '1.0.0-rc.70'));
+await t('version rc63', () => assert.equal(JSON.parse(read('package.json')).version, '1.0.0-rc.72'));
 await t('UI: reveal-once modal + copy + reload refresh', () => {
   const s = read('public/base44/gateway-api-live.js');
   assert.ok(s.includes('showTokenOnce') && s.includes('data-tok-copy'));
