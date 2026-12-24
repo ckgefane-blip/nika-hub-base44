@@ -1,9 +1,9 @@
 # NIKA AI HUB — Windows installer build (exact steps)
 
-Honest status: the installer builds. `NIKA-AI-HUB-Setup-1.0.0-rc.70.exe`
-(120,093,516 bytes, sha256
-682e14fd97768a09b2b96d2be92f54513989252d73442dbedbd447a5a85ba71b) was
-produced from commit `05a6a84` with the Linux route below — no Windows
+Honest status: the installer builds. `NIKA-AI-HUB-Setup-1.0.0-rc.72.exe`
+(120,093,620 bytes, sha256
+80da15bf83eea9cf2fd81ca8c8b46639e3aee59f1a692ef644e06a399f6a0237) was
+produced from commit `709381c` with the Linux route below — no Windows
 machine and no Wine were needed for the `--win dir` payload, only
 `makensis` 3.08. Code-signing is still pending (owner Authenticode
 certificate), so Windows SmartScreen will warn on this unsigned build.
@@ -62,7 +62,7 @@ No particular PC or GPU is required; local models need their own
 extra RAM/disk. The portable zip additionally needs Node.js 24+;
 the Electron installer bundles its runtime and does not.
 
-## Linux build route (used for the rc.70 installer)
+## Linux build route (used for the rc.72 installer)
 
 Cross-building the `dir` target needs no Wine: electron-builder only
 unpacks the Windows Electron zip, and `makensis` (Debian package `nsis`)
@@ -75,7 +75,10 @@ at `/project`:
    finish the download with `node node_modules/electron/install.js`.
 3. `npx electron-builder --win dir --x64 --config electron/electron-builder.json`
    → `dist/win-unpacked/` with `NIKA AI HUB.exe`.
-4. `cd electron && makensis -DUNPACKED=../dist/win-unpacked -DOUTFILE=../release/NIKA-AI-HUB-Setup-1.0.0-rc.70.exe installer.nsi`
+4. `cd electron && makensis -DUNPACKED=../dist/win-unpacked -DOUTFILE=../release/NIKA-AI-HUB-Setup-1.0.0-rc.72.exe installer.nsi`
+   - The `EstimatedSize` define in `installer.nsi` is the measured
+     `du -sk dist/win-unpacked` of that payload (370,536 KB for rc.72);
+     update it when the payload changes size.
 
 Payload facts worth keeping: Electron 45.8.2 carries Node 24.24.0, so
 `node:sqlite` (the Hub's database) works inside the packaged app — checked
