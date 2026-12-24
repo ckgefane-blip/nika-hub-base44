@@ -224,9 +224,25 @@ function providerRows() {
   })
 }
 
+/* One explicit control per provider row. Connected/limited offers Disconnect;
+   everything else offers Connect (Retry after a failure), and an in-flight
+   attempt cannot be started twice. */
+function providerToggle(p) {
+  const st = p.status || p.state || 'not_configured'
+  const name = providerName(p.id)
+  if (st === 'connected' || st === 'rate_limited')
+    return `<button type="button" class="btn btn-sm prov-toggle" data-act="provider-toggle" data-id="${p.id}" aria-label="Disconnect ${esc(name)}">Disconnect</button>`
+  if (st === 'connecting')
+    return `<button type="button" class="btn btn-sm prov-toggle" data-act="provider-toggle" data-id="${p.id}" disabled aria-label="Connecting ${esc(name)}">Connecting…</button>`
+  const label = st === 'failed' ? 'Retry' : 'Connect'
+  return `<button type="button" class="btn btn-sm btn-primary prov-toggle" data-act="provider-toggle" data-id="${p.id}" aria-label="${label} ${esc(name)}">${label}</button>`
+}
+
 function viewProviders() {
   const connected = state.providers.filter((p) => p.status === 'connected').length
-  const attention = state.providers.filter((p) => p.status !== 'connected').length
+  const detected = state.detectedProviders || []
+  const allCount = state.providers.length + detected.length
+  const attention = state.providers.filter((p) => p.status !== 'connected').length + detected.length
   const visible = providerRows()
   const rows = visible
     .map((p) => {
@@ -245,9 +261,32 @@ function viewProviders() {
         <div class="prov-lat">${p.latency != null ? p.latency + ' ms' : '—'}<small>${esc(p.checked)}</small></div>
         <div class="prov-models">${models.length ? models.length + ' model' + (models.length === 1 ? '' : 's') : 'None added'}<div class="pm-sub">${esc(p.quotaLabel)}</div></div>
         <div class="row-actions">
+          ${providerToggle(p)}
           <button type="button" class="row-icon-btn tip" data-tip="Re-check with the Hub" aria-label="Re-check ${esc(cat.name)}" data-act="recheck-provider" data-id="${p.id}">${icon('refresh', 15, ui.providerTesting === p.id ? 'spin' : '')}</button>
           <button type="button" class="row-icon-btn" aria-label="More actions for ${esc(cat.name)}" data-act="provider-menu" data-id="${p.id}">${icon('dots', 16)}</button>
         </div>
+      </div>`
+    })
+    .join('')
+  /* Catalogue entries the Hub knows but has never connected. Detection lists
+     them; it never connects them, so each row offers its own Connect. */
+  const dq = ui.providersQuery.trim().toLowerCase()
+  const detectedVisible = (ui.providersFilter === 'connected' ? [] : detected).filter(
+    (d) => !dq || catalogOf(d.id).name.toLowerCase().includes(dq) || catalogOf(d.id).subtitle.toLowerCase().includes(dq),
+  )
+  const detectedRows = detectedVisible
+    .map((d) => {
+      const cat = catalogOf(d.id)
+      return `<div class="prov-row" data-ctx-kind="provider" data-ctx-id="${d.id}">
+        ${pm(d.id)}
+        <div style="min-width:0">
+          <span class="pm-name" style="display:block">${esc(cat.name)}</span>
+          <span class="pm-sub" style="display:block">${esc(cat.subtitle)} · ${esc(statusMeta(d.status).label)}</span>
+        </div>
+        <div class="prov-status">${statusPill(d.status)}</div>
+        <div class="prov-lat">—<small>Never checked</small></div>
+        <div class="prov-models">${d.models ? d.models + ' model' + (d.models === 1 ? '' : 's') : 'Not connected'}<div class="pm-sub">Catalogue</div></div>
+        <div class="row-actions">${providerToggle(d)}</div>
       </div>`
     })
     .join('')
@@ -259,15 +298,15 @@ function viewProviders() {
     <div class="filter-bar">
       <div class="input-icon">${icon('search', 15)}<input class="input" id="providerSearch" placeholder="Search providers…" aria-label="Search providers" value="${esc(ui.providersQuery)}"></div>
       <div class="filter-chips" role="group" aria-label="Filter providers">
-        <button type="button" class="filter-chip${ui.providersFilter === 'all' ? ' on' : ''}" data-act="filter-providers" data-value="all">All <span class="n">${state.providers.length}</span></button>
+        <button type="button" class="filter-chip${ui.providersFilter === 'all' ? ' on' : ''}" data-act="filter-providers" data-value="all">All <span class="n">${allCount}</span></button>
         <button type="button" class="filter-chip${ui.providersFilter === 'connected' ? ' on' : ''}" data-act="filter-providers" data-value="connected">Connected <span class="n">${connected}</span></button>
         <button type="button" class="filter-chip${ui.providersFilter === 'attention' ? ' on' : ''}" data-act="filter-providers" data-value="attention">Needs attention <span class="n">${attention}</span></button>
       </div>
-      <span class="result-count filter-spacer">${visible.length} of ${state.providers.length}</span>
+      <span class="result-count filter-spacer">${visible.length + detectedVisible.length} of ${allCount}</span>
     </div>
     <section class="panel" aria-label="Provider list">
       <div class="prov-head" aria-hidden="true"><span></span><span>Provider</span><span>Status</span><span>Latency</span><span>Models</span><span></span></div>
-      ${rows || (state.providers.length === 0
+      ${rows + detectedRows || (allCount === 0
         ? emptyHtml('plug', 'No provider connected yet', 'Add a provider and the Hub starts routing through it. Nothing is connected automatically.', `<button type="button" class="btn btn-sm btn-primary" data-act="open-connect">${icon('plus', 13)} Add provider</button>`)
         : emptyHtml('plug', 'No providers match', 'Try a different name or clear the filter.', `<button type="button" class="btn btn-sm" data-act="clear-provider-filters">Clear filters</button>`))}
       <div class="panel-foot"><span>Right-click a provider for quick actions. Keys stay in the vault and are never shown here.</span><span class="sim-note">${icon('info', 11)} Live data</span></div>

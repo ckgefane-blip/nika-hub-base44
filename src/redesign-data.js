@@ -156,7 +156,13 @@ function buildHubData(db, port, setting) {
     const preset = catalogById[str(p.id)];
     return {
       id: str(p.id),
-      status: PROVIDER_STATUS[str(p.status)] || 'disconnected',
+      /* The lifecycle state is authoritative; the folded status is only a
+         fallback for payloads from an older Hub. */
+      status: str(p.state) || PROVIDER_STATUS[str(p.status)] || 'disconnected',
+      state: str(p.state) || PROVIDER_STATUS[str(p.status)] || 'disconnected',
+      canConnect: !!p.canConnect,
+      canDisconnect: !!p.canDisconnect,
+      hasCredentials: !!p.hasCredentials,
       latency: num(p.latency),
       quotaUsed: num(p.capacity), // percent of the measured allowance, null when unmeasured
       quotaLabel: preset ? preset.subtitle : (str(p.capacityNote) || 'Unknown'),
@@ -509,6 +515,20 @@ function buildHubData(db, port, setting) {
     stats: totals,
     catalog,
     seedProviders,
+    /* Catalogue entries with no provider record: available/detected only,
+       each with its own explicit Connect control. */
+    detectedProviders: arr(L.detected).map((d) => ({
+      id: str(d.id),
+      name: str(d.name) || str(d.id),
+      short: shortOf(d.name || d.id),
+      subtitle: str(d.subtitle) || 'Provider catalogue',
+      state: str(d.state) || 'available',
+      status: str(d.state) || 'available',
+      reason: str(d.reason),
+      canConnect: true,
+      hasCredentials: false,
+      models: num(d.models),
+    })),
     models: modelsOut,
     catalogModels,
     discovery,

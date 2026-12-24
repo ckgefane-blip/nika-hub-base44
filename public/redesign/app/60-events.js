@@ -188,7 +188,7 @@ function disconnectProvider(id) {
   const name = providerName(id)
   confirmAction({
     title: 'Disconnect ' + name + '?',
-    body: 'Requests that would use this provider will fail over or be refused. Its models stay listed but cannot be reached until you reconnect it from Add provider.',
+    body: 'Requests that would use this provider will fail over or be refused. Its models stay listed but cannot be reached until you connect it again with its Connect control. Its stored credentials are kept, not deleted.',
     confirmLabel: 'Disconnect provider',
     danger: true,
     action: () => {
@@ -200,6 +200,43 @@ function disconnectProvider(id) {
         .catch((e) => toast('Not disconnected', e.message, 'err'))
     },
   })
+}
+
+/* The owner's explicit connect/disconnect. Nothing here connects a provider on
+   its own: a stored credential is verified by the Hub, and a provider with no
+   credential opens the key form so the credential is requested as part of the
+   same deliberate action. */
+function toggleProvider(id) {
+  const rec = state.providers.find((x) => x.id === id) || (state.detectedProviders || []).find((x) => x.id === id)
+  if (!rec) return
+  const st = rec.status || rec.state || 'not_configured'
+  if (st === 'connecting') return
+  if (st === 'connected' || st === 'rate_limited') {
+    disconnectProvider(id)
+    return
+  }
+  if (!rec.hasCredentials) {
+    closeTransient()
+    ui.drawer = null
+    ui.connect = { step: 2, query: '', providerId: id, key: '', showKey: false, busy: false, error: '', selected: [] }
+    ui.modal = { type: 'connect' }
+    paint({ focus: '#connectKey' })
+    return
+  }
+  rec.status = 'connecting'
+  rec.state = 'connecting'
+  ui.providerTesting = id
+  paint()
+  hubPost('/api/providers/' + encodeURIComponent(id) + '/connect', {})
+    .then((r) => {
+      toast(r.ok ? 'Connected' : 'Connection failed', providerName(id) + ' · ' + (r.note || ''), r.ok ? 'ok' : 'err')
+      window.setTimeout(() => location.reload(), 900)
+    })
+    .catch((e) => {
+      ui.providerTesting = null
+      toast('Not connected', e.message, 'err')
+      window.setTimeout(() => location.reload(), 900)
+    })
 }
 
 function recheckProvider(id) {
@@ -575,6 +612,9 @@ document.addEventListener('click', function (e) {
       ui.providersQuery = ''
       ui.providersFilter = 'all'
       paint({ focus: '#providerSearch' })
+      break
+    case 'provider-toggle':
+      toggleProvider(el.dataset.id)
       break
     case 'recheck-provider':
       recheckProvider(el.dataset.id)

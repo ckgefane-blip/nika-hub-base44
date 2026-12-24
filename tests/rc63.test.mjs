@@ -59,8 +59,8 @@ const up = `http://127.0.0.1:${upstream.address().port}/v1`;
   const db = openDb(path.join(data, 'nika.db')); const vkey = C.vaultKey(data);
   const now = new Date().toISOString();
   db.prepare('INSERT INTO providers VALUES(?,?,?,?,1,0,?)').run('particle', 'particle', up, 'openai-compat', now);
-  db.prepare(`INSERT INTO provider_keys(id,provider_id,label,secret_enc,capacity_class,enabled,created_at,model_scope)
-    VALUES('particle-key','particle','main',?,'free',1,?,'[]')`).run(C.enc(vkey, 'test-key-123456'), now);
+  db.prepare(`INSERT INTO provider_keys(id,provider_id,label,secret_enc,capacity_class,enabled,created_at,model_scope,last_test_at,last_test_ok)
+    VALUES('particle-key','particle','main',?,'free',1,?,'[]',?,1)`).run(C.enc(vkey, 'test-key-123456'), now, now);
   db.prepare(`INSERT INTO models(id,provider_id,upstream_id,display_name,capacity_class,context_limit,
     capabilities,approved,enabled,quality,speed,reliability,price_in,price_out,source,modality,created_at)
     VALUES('particle/gpt-oss-120b','particle','gpt-oss-120b','gpt-oss-120b','free',128000,

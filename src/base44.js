@@ -16,6 +16,7 @@
      profile come from backend settings. */
 const fs = require('fs'), path = require('path');
 const CS = require('./clientstatus');
+const LIFE = require('./lifecycle');
 const DIR = path.join(__dirname, '..', 'public', 'base44');
 const ORDER = ['shell-top.html', 'app.css', 'shell-mid.html', 'live-data.js',
   'gateway-api-live.js', 'app-routing.js', 'app-features.js', 'app-ops.js',
@@ -101,6 +102,9 @@ function liveData(db, port, setting) {
 
   const providerRows = q('SELECT * FROM providers ORDER BY name');
   const providers = providerRows.map(p => {
+    /* The lifecycle module owns what a provider's state actually is; the
+       display status above is only that state folded for the screens. */
+    const life = (() => { try { return LIFE.stateOf(db, p.id, p); } catch { return null; } })();
     const keys = keyAgg[p.id] ? keyAgg[p.id].n : 0;
     const cap = capByProvider[p.id];
     const healths = Object.values(modelHealth).filter(h => h && h.provider === p.id);
@@ -129,6 +133,10 @@ function liveData(db, port, setting) {
     return {
       id: p.id, name: p.name || p.id, subtitle: p.base_url || '',
       status, statusReason, verified, enabled: !!p.enabled, baseUrl: p.base_url || '',
+      state: life ? life.state : status, lifecycle: life,
+      canConnect: life ? !!life.can_connect : false,
+      canDisconnect: life ? !!life.can_disconnect : false,
+      hasCredentials: life ? !!life.has_credentials : keys > 0,
       pendingModels: (one('SELECT COUNT(*) c FROM discovery_proposals WHERE provider=? AND status=?', p.id, 'pending')||{}).c || 0,
       latency: latByProvider[p.id] !== undefined ? latByProvider[p.id] : null,
       capacity: cap && cap.total > 0 ? Math.max(0, Math.min(100, Math.round(cap.remaining / cap.total * 100))) : null,
@@ -172,6 +180,21 @@ function liveData(db, port, setting) {
       catalog.push({ id: p.id, name: p.name, subtitle: p.baseUrl || 'Custom endpoint',
         tint: '#eef2f0', accent: '#41504a', latency: p.latency, capacity: p.capacity,
         verified: false, capacityClass: null, getKeyUrl: null, docsUrl: null, baseUrl: p.baseUrl });
+  /* Catalogue entries the Hub knows but has never connected. They are listed
+     so the owner can connect them explicitly — never as providers, keys or
+     connections. Detection creates nothing. */
+  const detected = [];
+  try {
+    const known = new Set(providers.map(p => p.id));
+    for (const c of catalog) {
+      if (known.has(c.id)) continue;
+      const s = LIFE.stateOf(db, c.id, null);
+      if (!s) continue;
+      detected.push({ id: c.id, name: c.name, subtitle: c.subtitle,
+        state: s.state, reason: s.reason, hasCredentials: false, models: s.models });
+    }
+  } catch { /* catalogue unavailable — no detected rows rather than invented ones */ }
+
   const keyPages = {};
   for (const c of catalog) if (c.getKeyUrl)
     keyPages[c.id] = { url: c.getKeyUrl, note: 'Create a key on the official ' + c.name + ' page, then paste it here. It is stored vault-encrypted in the Hub only.' };
@@ -679,7 +702,7 @@ function liveData(db, port, setting) {
   }
 
   return {
-    catalog, providers, models, proposals, usageByRange, series, seriesByDay,
+    catalog, providers, detected, models, proposals, usageByRange, series, seriesByDay,
     activity, clients, ledgerByRange, routing, rules, chains, suites, evals,
     version: VERSION, endpoint: 'http://127.0.0.1:' + port, rootEndpoint: 'http://127.0.0.1:' + port, port: port,
     seriesHourlyCost,

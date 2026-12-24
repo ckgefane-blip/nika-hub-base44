@@ -151,6 +151,18 @@ function statusMeta(status) {
       return { label: 'Rate limited', short: 'Rate limited', tone: 'warn' }
     case 'connection_pending':
       return { label: 'Connection pending', short: 'Pending', tone: 'muted' }
+    case 'available':
+      return { label: 'Available in catalogue', short: 'Available', tone: 'muted' }
+    case 'detected':
+      return { label: 'Detected — not connected', short: 'Detected', tone: 'muted' }
+    case 'not_configured':
+      return { label: 'Not configured', short: 'Not configured', tone: 'muted' }
+    case 'configured':
+      return { label: 'Configured — not verified', short: 'Unverified', tone: 'warn' }
+    case 'connecting':
+      return { label: 'Connecting', short: 'Connecting', tone: 'warn' }
+    case 'failed':
+      return { label: 'Connection failed', short: 'Failed', tone: 'warn' }
     case 'disconnected':
       return { label: 'Disconnected', short: 'Disconnected', tone: 'muted' }
     default:
@@ -320,6 +332,7 @@ function initState() {
     groups: { gateway: true, observe: false, improve: false, govern: false },
     range: 'today',
     providers: clone(D.seedProviders),
+    detectedProviders: clone(D.detectedProviders || []),
     models: clone(D.models),
     discovery: clone(D.discovery),
     rules: clone(D.rules),

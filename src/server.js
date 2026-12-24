@@ -1,7 +1,7 @@
 'use strict';
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {openDb,id,now,seedDefaults,TABLES}=require('./db');const {seedCatalog,getKeyUrl,searchTerms}=require('./catalog');
-const C=require('./core');const GW=require('./gateway');const D=require('./discovery');const W=require('./wave4');const W5=require('./wave5');const AC=require('./autoclients');const PORTLIB=require('./port');const H=require('./hero');const B44=require('./base44');const REDESIGN=require('./redesign');const P567=require('./phase567');const HUB2=require('./hub2');
+const C=require('./core');const GW=require('./gateway');const D=require('./discovery');const W=require('./wave4');const W5=require('./wave5');const AC=require('./autoclients');const PORTLIB=require('./port');const H=require('./hero');const B44=require('./base44');const REDESIGN=require('./redesign');const P567=require('./phase567');const HUB2=require('./hub2');const LIFE=require('./lifecycle');
 const APP_VERSION=(()=>{try{return require('../package.json').version}catch{return 'Unknown'}})();
 const CS=require('./clientstatus');const PIN=require('./pinned');
 /* rc.60 gateway process identity: distinguishes a stale last-request
@@ -259,11 +259,14 @@ function keysForModel(model){
 function keyForModel(model){return keysForModel(model)[0]||null;}
 function hasUsableKey(model){
  const any=db.prepare('SELECT COUNT(*)c FROM provider_keys WHERE provider_id=?').get(model.provider_id).c;
- if(!any)return true; // local / keyless provider
+ /* No stored key is only acceptable for a genuinely keyless provider (local
+    runtime or an auth-less preset). Catalogue presence is never a credential. */
+ if(!any)return LIFE.keyless(db,model.provider_id);
  return keysForModel(model).length>0;}
 function providerEnabled(model){
- const prov=db.prepare('SELECT enabled FROM providers WHERE id=?').get(model.provider_id);
- return !prov||prov.enabled===1;}
+ /* Routing eligibility is the lifecycle's Connected state, never catalogue
+    presence: only an enabled provider with verified credentials routes. */
+ return LIFE.routingEligible(db,model.provider_id);}
 
 /* rc64 genuine incremental upstream streaming: parse SSE as it arrives,
    forward text deltas immediately (commit point = first delta), and
@@ -3337,14 +3340,53 @@ route('GET','/api/analytics/export',(req,res)=>{
  res.end(P567.analyticsCsv(a));});
 
 // ---- UI wiring endpoints ----
+route('GET','/api/providers/lifecycle',(req,res)=>{
+ let rows=[];
+ try{rows=LIFE.list(db);}catch(e){return err(res,500,'lifecycle_failed',e.message);}
+ send(res,200,{states:LIFE.STATES,labels:LIFE.LABELS,providers:rows,
+  note:'Derived from stored records. A catalogue entry is never a connection; Connected requires a verified credential.'});});
+route('POST','/api/providers/:id/connect',async(req,res,p)=>{
+ const pid=p.id;
+ const prov=db.prepare('SELECT * FROM providers WHERE id=?').get(pid);
+ const preset=db.prepare('SELECT * FROM catalog_presets WHERE id=?').get(pid);
+ if(!prov&&!preset)return err(res,404,'not_found','Unknown provider '+pid);
+ const stored=db.prepare('SELECT * FROM provider_keys WHERE provider_id=?').all(pid);
+ const keyless=LIFE.keyless(db,pid,prov);
+ if(!stored.length&&!keyless)return send(res,409,{ok:false,provider:pid,state:'not_configured',
+  error:{code:'credentials_required',message:'No credentials stored for this provider. Connect it and paste its key — the Hub never configures or connects a provider by itself.',retryable:false}});
+ if(!LIFE.beginAttempt(pid))return send(res,409,{ok:false,provider:pid,state:'connecting',
+  error:{code:'already_connecting',message:'A connection attempt for this provider is already running.',retryable:true}});
+ try{
+  let target=prov;
+  if(!target){
+   const baseUrl=presetBaseUrl(preset,null);
+   if(!baseUrl)return send(res,400,{ok:false,provider:pid,state:'not_configured',
+    error:{code:'base_url_required',message:'This provider gives each account its own endpoint — paste the base URL from your provider dashboard.',retryable:false}});
+   db.prepare('INSERT INTO providers VALUES(?,?,?,?,?,?,?)')
+    .run(pid,preset.name||pid,baseUrl,'openai-compat',0,0,now());
+   target=db.prepare('SELECT * FROM providers WHERE id=?').get(pid);
+  }
+  let test={ok:false,error:'No credential to verify.'};
+  if(stored.length){
+   for(const k of stored){test=await testOneKey(target,k);if(test.ok)break;}
+  }else{
+   test=await testOneKey(target,null);
+  }
+  if(!test.ok)db.prepare('UPDATE providers SET enabled=0 WHERE id=?').run(pid);
+  audit('owner','provider.connect',pid,test.ok?'verified':('failed: '+String(test.error||'').slice(0,120)));
+  const life=LIFE.stateOf(db,pid);
+  send(res,test.ok?200:502,{ok:!!test.ok,provider:pid,state:life.state,lifecycle:life,test,
+   note:test.ok?'Connected — the Hub verified the credentials with a real request.'
+    :'Connection failed: '+String(test.error||'verification did not pass')+' — the provider stays disconnected.'});
+ }finally{LIFE.endAttempt(pid);}});
 route('POST','/api/providers/:id/disconnect',async(req,res,p)=>{
- const prov=db.prepare('SELECT * FROM providers WHERE id=?').get(p.id);
- if(!prov)return err(res,404,'not_found','Provider '+p.id);
- const keys=db.prepare('DELETE FROM provider_keys WHERE provider_id=?').run(p.id).changes;
- db.prepare('UPDATE providers SET enabled=0 WHERE id=?').run(p.id);
- audit('owner','provider.disconnect',p.id,keys+' key(s) removed');
- send(res,200,{ok:true,provider:p.id,connected:false,enabled:false,keys_removed:keys,
-  note:'Provider disabled and its keys removed. Approved models remain listed but cannot route until reconnected.'});});
+ const out=(()=>{try{return LIFE.disconnect(db,p.id);}catch(e){return {error:e};}})();
+ if(!out)return err(res,404,'not_found','Provider '+p.id);
+ if(out.error)return err(res,500,'disconnect_failed',out.error.message);
+ audit('owner','provider.disconnect',p.id,out.keys_disabled+' key(s) disabled');
+ send(res,200,{ok:true,provider:p.id,connected:false,enabled:false,
+  keys_disabled:out.keys_disabled,state:out.state&&out.state.state,lifecycle:out.state,
+  note:'Provider disconnected — it cannot route until you connect it again. Its stored credentials were kept, never deleted.'});});
 route('POST','/api/activity/clear',async(req,res)=>{
  const count=t=>db.prepare('SELECT COUNT(*)c FROM '+t).get().c;
  const cleared={requests:count('requests'),request_attempts:count('request_attempts'),
