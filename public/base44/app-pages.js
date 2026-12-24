@@ -600,12 +600,16 @@
     init:function(c){ CTX = c; },
     PAGES:{ overview:guard(pageOverview), models:guard(pageModels), providers:guard(pageProviders),
             usage:guard(pageUsage), activity:guard(pageActivity), settings:guard(pageSettings) },
-    modelRows:modelRows,
-    filteredModels:filteredModels,
-    activityRows:activityRows,
-    filteredActivity:filteredActivity,
-    usageRows:usageRows,
-    totals:totals,
+    /* Other modules read these rows and totals, and such a page can be the very
+       first paint of a session (a direct /#/traffic load) — before this module's
+       afterRender() has run sync(). Resolve the context first, and hand back the
+       empty shape each caller expects when there is no state yet. */
+    modelRows:function(){ return sync() ? modelRows() : ''; },
+    filteredModels:function(){ return sync() ? filteredModels() : []; },
+    activityRows:function(){ return sync() ? activityRows() : ''; },
+    filteredActivity:function(){ return sync() ? filteredActivity() : []; },
+    usageRows:function(){ return sync() ? usageRows() : []; },
+    totals:function(){ return sync() ? totals() : { requests:0, tokens:0, cost:0, avg:0 }; },
     act:act
   };
 })();
