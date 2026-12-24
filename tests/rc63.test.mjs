@@ -4,6 +4,7 @@
 import http from 'node:http'; import fs from 'node:fs'; import os from 'node:os';
 import path from 'node:path'; import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module'; import assert from 'node:assert';
+import { signedInHome } from './local-session.mjs';
 const require = createRequire(import.meta.url);
 const ROOT = path.join(path.dirname(new URL(import.meta.url).pathname), '..');
 const { openDb } = require(path.join(ROOT, 'src/db.js'));
@@ -14,7 +15,7 @@ async function t(n, fn) { try { await fn(); pass++; console.log('PASS', n); }
   catch (e) { fail++; console.log('FAIL', n, '-', e.message); } }
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
-await t('version rc63', () => assert.equal(JSON.parse(read('package.json')).version, '1.0.0-rc.77'));
+await t('version rc63', () => assert.equal(JSON.parse(read('package.json')).version, '1.0.0-rc.78'));
 await t('UI: reveal-once modal + copy + reload refresh', () => {
   const s = read('public/base44/gateway-api-live.js');
   assert.ok(s.includes('showTokenOnce') && s.includes('data-tok-copy'));
@@ -81,9 +82,9 @@ for (let i = 0; i < 60; i++) {
   try { const r = await fetch(`http://127.0.0.1:${hubPort}/healthz`); if (r.ok) break; } catch {}
   await new Promise(r => setTimeout(r, 250));
 }
-const pageRes = await fetch(`http://127.0.0.1:${hubPort}/`);
-const page = await pageRes.text();
-const ccookie = (pageRes.headers.get('set-cookie') || '').split(';')[0];
+const home = await signedInHome(`http://127.0.0.1:${hubPort}`);
+const page = home.html;
+const ccookie = home.consoleCookie || home.session || '';
 const api = async (p, body, method = 'POST') => {
   const r = await fetch(`http://127.0.0.1:${hubPort}` + p, { method,
     headers: { 'Content-Type': 'application/json', Cookie: ccookie },

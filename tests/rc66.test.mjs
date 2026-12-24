@@ -6,7 +6,7 @@ const ROOT=path.resolve(path.dirname(new URL(import.meta.url).pathname),'..');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 let pass=0,fail=0;
 const t=(n,fn)=>{try{fn();pass++;console.log('PASS',n)}catch(e){fail++;console.log('FAIL',n,e.message)}};
-t('version rc66',()=>assert.equal(JSON.parse(read('package.json')).version,'1.0.0-rc.77'));
+t('version rc66',()=>assert.equal(JSON.parse(read('package.json')).version,'1.0.0-rc.78'));
 t('launcher spawns Setup directly visible, no hidden chain',()=>{
   const srv=read('src/server.js');
   assert.ok(srv.includes("spawn(file,['/UPDATE']")&&srv.includes('windowsHide:false'));

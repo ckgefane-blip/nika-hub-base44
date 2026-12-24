@@ -20,6 +20,7 @@ import { spawn } from 'child_process';
 import { createRequire } from 'module';
 import { DatabaseSync } from 'node:sqlite';
 import assert from 'assert';
+import { signedInHome } from './local-session.mjs';
 
 const require = createRequire(import.meta.url);
 const C = require('../src/core.js');
@@ -108,9 +109,8 @@ const raw = globalThis.fetch.bind(globalThis);
 let cookie = null;
 const auth = async () => {
   if (cookie) return cookie;
-  const r = await raw(base + '/');
-  await r.text();
-  cookie = (r.headers.get('set-cookie') || '').split(';')[0] || null;
+  const home = await signedInHome(base, raw);
+  cookie = home.consoleCookie || home.session || null;
   return cookie;
 };
 const get = async (p) => {

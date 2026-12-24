@@ -71,6 +71,30 @@ of damage.
    Settings > Apps and confirm shortcuts/registry entries are gone.
    Owner data is intentionally left behind by uninstall.
 
+## Branding bitmaps
+
+MUI2 reads fixed-size 24-bit BMPs, so the installer identity is not an SVG or a
+PNG. `node scripts/installer-branding.mjs` derives all four from the shipped
+wordmark (`public/redesign/brand/nika-hub-dark.png`), recolouring its signal bars
+to lime so the installer, the uninstaller and the console show one mark:
+
+| File | Size | Pages |
+|---|---|---|
+| `electron/welcome.bmp` | 164×314 | installer welcome + completion |
+| `electron/unwelcome.bmp` | 164×314 | uninstaller welcome + completion |
+| `electron/header.bmp` | 150×57 | installer directory + installing strip |
+| `electron/unheader.bmp` | 150×57 | uninstaller confirm + progress strip |
+
+Run it with `--check` to confirm the committed bitmaps still match the wordmark.
+`electron/installer.nsi` wires them through `MUI_WELCOMEFINISHPAGE_BITMAP`,
+`MUI_UNWELCOMEFINISHPAGE_BITMAP`, `MUI_HEADERIMAGE_BITMAP` and
+`MUI_HEADERIMAGE_UNBITMAP`; the compiling step above needs no extra flags.
+
+The installing page uses `MUI_INSTFILESPAGE_PROGRESSBAR "smooth colored"` so the
+lime fill is honoured where Windows allows it. With themes on, Windows 10/11
+still paints the bar in the system accent colour — that is Windows behaviour and
+cannot be overridden from the script.
+
 ## Signing (owner certificate required)
 
 1. With the certificate file available, sign the installer:
