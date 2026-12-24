@@ -324,17 +324,6 @@ p {
   place-items: center;
   flex: 0 0 auto;
 }
-.brand-tag {
-  font-size: var(--fs-caption);
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  color: var(--muted);
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  padding: 2px 7px;
-  line-height: 1.2;
-  margin-top: 1px;
-}
 .collapse-btn {
   width: 30px;
   height: 30px;
@@ -665,7 +654,6 @@ p {
   --sb: 64px;
 }
 .app-shell.collapsed .brand-lockup,
-.app-shell.collapsed .brand-tag,
 .app-shell.collapsed .ws-btn,
 .app-shell.collapsed .nav-group-btn,
 .app-shell.collapsed .side-foot .nav-link span,
@@ -4717,7 +4705,6 @@ tr:focus-within .row-actions,
     flex-basis: 268px;
   }
   .app-shell.collapsed .brand-lockup,
-  .app-shell.collapsed .brand-tag,
   .app-shell.collapsed .ws-btn,
   .app-shell.collapsed .nav-group-btn,
   .app-shell.collapsed .side-foot .nav-link span,

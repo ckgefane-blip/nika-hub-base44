@@ -111,7 +111,7 @@ function viewOverview() {
           <svg class="gw-lines" id="gwLines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
           <div class="map-col map-clients"><div class="map-col-label">Clients</div>${mapClients}</div>
           <div class="map-center"><div class="map-hub" data-map-hub>
-            <div class="map-hub-top"><span class="brand-mark">${brandMark(14)}</span><span class="map-hub-name">NIKA Hub</span></div>
+            <div class="map-hub-top"><span class="brand-mark">${brandMark(20)}</span><span class="map-hub-name">NIKA Hub</span></div>
             <div class="map-hub-sub">${connected.length ? `Auto routing across ${connected.length} healthy provider${connected.length === 1 ? '' : 's'}` : 'No healthy provider yet'}</div>
             <div class="map-hub-metric">${dot('ok', true)}<span><b>${fmtNumber(totalRequests)}</b> routed</span></div>
           </div></div>

@@ -100,7 +100,7 @@ function sidebarHtml() {
   }).join('')
   return `<aside class="sidebar${state.mobileNav ? ' open' : ''}" aria-label="Workspace navigation">
     <div class="side-head">
-      <a class="brand" href="#/overview" aria-label="NIKA Hub — go to overview" data-act="go" data-page="overview">${brandLockup()}<span class="brand-tag">${window.__HUB_VERSION__ || ''}</span></a>
+      <a class="brand" href="#/overview" aria-label="NIKA Hub — go to overview" data-act="go" data-page="overview">${brandLockup()}</a>
       <button type="button" class="collapse-btn" aria-label="${state.collapsed ? 'Expand sidebar' : 'Collapse sidebar'}" title="${state.collapsed ? 'Expand sidebar' : 'Collapse sidebar'}" data-act="toggle-collapse">${icon('panelLeft', 16)}</button>
     </div>
     <div class="pop-anchor">
