@@ -2,15 +2,18 @@
 
 Honest status: the installer builds, is genuinely self-contained, and is
 published. The current release artifact is
-`NIKA-AI-HUB-Setup-1.0.0-rc.77.exe` — **120,128,128 bytes**, sha256
-`eda15845561dfea3ad4db61471149699c3f5c164d99d6a2fd7cf49e8a77647a5` — served at
-https://github.com/ckgefane-blip/nika-hub-base44/releases/download/v1.0.0-rc.77/NIKA-AI-HUB-Setup-1.0.0-rc.77.exe
+`NIKA-AI-HUB-Setup-1.0.0-rc.78.exe` — **120,097,967 bytes**, sha256
+`0a396635049e3c1f9c1f970585c55b0321140e5d9e2ef2e2b70ccfacc03f024d` — served at
+https://github.com/ckgefane-blip/nika-hub-base44/releases/download/v1.0.0-rc.78/NIKA-AI-HUB-Setup-1.0.0-rc.78.exe
 and described by the update manifest at
 https://github.com/ckgefane-blip/nika-hub-base44/releases/latest/download/update-manifest.json
 (both values are what the published manifest carries, re-measured from the
-downloaded file). It is built from the `rc77-installer-branding` tree (commit
-6cb7ef0, parent 78fb6cf) with the keyless-provider lifecycle fix included in
-the packaged `src/`.
+downloaded file). It is built from the `rc77-installer-branding-2` tree (commit
+a50350a) by the `release-windows-installer` workflow, and carries the branded
+installer and uninstaller, the local owner sign-in and the first-run
+onboarding. The rc.77 artifact it replaces (120,128,128 bytes, sha256
+`eda15845…7647a5`, built from commit 6cb7ef0) stays downloadable from
+`v1.0.0-rc.77`.
 
 The artifact the earlier build environment produced (120,106,146 bytes, sha256
 `be74c422…dc67f8`) was **not** recoverable: it was git-ignored, no release or
@@ -56,17 +59,18 @@ of damage.
      `electron\icon.ico` (256x256) with any icon tool and re-run.
 4. Build the installer from the script:
    `makensis electron\installer.nsi`
-   - Success looks like `release\NIKA-AI-HUB-Setup-1.0.0-rc.77.exe`.
+   - Success looks like `release\NIKA-AI-HUB-Setup-1.0.0-rc.78.exe`.
    - Alternative one-step route (electron-builder's own NSIS target,
      using the same config): `npx electron-builder --win nsis --x64
      --config electron/electron-builder.json` — use ONE route, not both,
      so there is exactly one installer artifact to vet.
 5. Record the artifact: in PowerShell,
-   `Get-FileHash release\NIKA-AI-HUB-Setup-1.0.0-rc.77.exe -Algorithm SHA256`
+   `Get-FileHash release\NIKA-AI-HUB-Setup-1.0.0-rc.78.exe -Algorithm SHA256`
    and note the size. These numbers go in the vet-once pack.
 6. Test install on a clean Windows user account: run the installer,
    accept the directory, finish with "Start NIKA AI HUB now", confirm
-   the console opens and the first-run wizard appears, connect a real
+   the console opens on the owner-account form and the six-step tour
+   follows the first sign-in, connect a real
    provider key, Add model, test chat, then uninstall from
    Settings > Apps and confirm shortcuts/registry entries are gone.
    Owner data is intentionally left behind by uninstall.
@@ -98,8 +102,8 @@ cannot be overridden from the script.
 ## Signing (owner certificate required)
 
 1. With the certificate file available, sign the installer:
-   `signtool sign /f <certificate.pfx> /p <password> /tr http://timestamp.digicert.com /td sha256 /fd sha256 release\NIKA-AI-HUB-Setup-1.0.0-rc.77.exe`
-2. Verify: `signtool verify /pa /v release\NIKA-AI-HUB-Setup-1.0.0-rc.77.exe`
+   `signtool sign /f <certificate.pfx> /p <password> /tr http://timestamp.digicert.com /td sha256 /fd sha256 release\NIKA-AI-HUB-Setup-1.0.0-rc.78.exe`
+2. Verify: `signtool verify /pa /v release\NIKA-AI-HUB-Setup-1.0.0-rc.78.exe`
 3. Re-record the SHA-256 hash AFTER signing (signing changes the file).
 4. Never commit the .pfx or its password to the repository.
 
@@ -177,9 +181,9 @@ with no re-configuration.
    not typed:
    ```
    node scripts/release-manifest.mjs \
-     --exe release/NIKA-AI-HUB-Setup-1.0.0-rc.77.exe \
-     --url https://<host>/NIKA-AI-HUB-Setup-1.0.0-rc.77.exe \
-     --notes-file docs/RELEASE-1.0.0-rc.77.md \
+     --exe release/NIKA-AI-HUB-Setup-1.0.0-rc.78.exe \
+     --url https://<host>/NIKA-AI-HUB-Setup-1.0.0-rc.78.exe \
+     --notes-file docs/RELEASE-1.0.0-rc.78.md \
      --out release/update-manifest.json
    ```
    It writes `version`, `platform`, `download_url`, `sha256`, `size`, `notes`
@@ -220,6 +224,23 @@ An earlier run also proved the refusal paths against a local feed: a manifest
 with a wrong SHA-256 gives `502 checksum_mismatch` and nothing is downloaded or
 installed.
 
+Verified for rc.78 against the **published https feed**, after the
+`release-windows-installer` run for commit `a50350a` published `v1.0.0-rc.78`:
+
+| check | result |
+|---|---|
+| release `v1.0.0-rc.78` | published (not draft, not prerelease), assets `NIKA-AI-HUB-Setup-1.0.0-rc.78.exe` and `update-manifest.json` |
+| published manifest via `releases/latest` | `version 1.0.0-rc.78`, `platform win32-x64`, `size 120097967`, `sha256 0a396635…3f024d`, `download_url` → the release asset |
+| published installer (https) | downloaded 120,097,967 bytes, sha256 `0a396635049e3c1f9c1f970585c55b0321140e5d9e2ef2e2b70ccfacc03f024d` — equal to the manifest |
+| rc.76 install vs the published feed | `status: update_available`, `latest 1.0.0-rc.78` |
+| rc.77 install vs the published feed | `status: update_available`, `latest 1.0.0-rc.78` |
+| rc.78 install vs the published feed | `status: up_to_date`, no notification |
+
+The three delivery rows were produced by calling the app's own
+`checkUpdate()` (`src/wave4.js`) from the packaged source against the live
+`releases/latest` URL, so they exercise the same code path the bell and
+Settings & System use.
+
 ## Remaining internet requirements (after installation)
 
 Installation and local operation need no network. The Hub still reaches the
@@ -247,7 +268,7 @@ at `/project`:
    finish the download with `node node_modules/electron/install.js`.
 3. `npx electron-builder --win dir --x64 --config electron/electron-builder.json`
    → `dist/win-unpacked/` with `NIKA AI HUB.exe`.
-4. `cd electron && makensis -DUNPACKED=../dist/win-unpacked -DOUTFILE=../release/NIKA-AI-HUB-Setup-1.0.0-rc.77.exe installer.nsi`
+4. `cd electron && makensis -DUNPACKED=../dist/win-unpacked -DOUTFILE=../release/NIKA-AI-HUB-Setup-1.0.0-rc.78.exe installer.nsi`
    - The `EstimatedSize` define in `installer.nsi` is the measured
      `du -sk dist/win-unpacked` of that payload (370,584 KB for rc.77);
      update it when the payload changes size.
