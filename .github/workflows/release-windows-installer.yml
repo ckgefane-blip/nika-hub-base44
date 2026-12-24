@@ -10,6 +10,11 @@ name: release-windows-installer
 # artifact, so sha256 and size are measured, never typed. `releases/latest`
 # keeps the feed URL stable across releases: publishing a newer release moves
 # the feed without the owner configuring anything.
+#
+# The build is the cross-build documented in docs/WINDOWS-INSTALLER.md
+# ("Cross-building the dir target needs no Wine"): electron-builder unpacks the
+# Windows Electron zip and makensis compiles electron/installer.nsi. That is
+# the same procedure every earlier rc artifact was produced with.
 on:
   push:
     branches:
@@ -28,7 +33,7 @@ concurrency:
 
 jobs:
   windows-installer:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
@@ -39,46 +44,39 @@ jobs:
           node-version: '24'
 
       - name: Install NSIS
-        shell: pwsh
         run: |
-          choco install nsis -y --no-progress
-          $nsis = "C:\Program Files (x86)\NSIS"
-          & "$nsis\makensis.exe" -VERSION
-          if ($LASTEXITCODE -ne 0) { throw "makensis is not usable" }
-          # choco does not refresh PATH inside the same step; later steps need it.
-          $nsis | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends nsis
+          makensis -VERSION
 
       - name: Install build toolchain
-        shell: pwsh
         run: npm install --no-save --no-package-lock electron@45.8.2 electron-builder
 
       - name: Build the Electron payload
-        shell: pwsh
         run: npx electron-builder --win dir --x64 --publish never --config electron/electron-builder.json
 
       - name: Compile the branded installer
-        shell: pwsh
         run: |
-          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $payload = (Get-ChildItem dist/win-unpacked -Recurse -File | Measure-Object -Property Length -Sum).Sum
-          Write-Output "PAYLOAD bytes=$payload"
-          New-Item -ItemType Directory -Force release | Out-Null
-          # NSIS `File /r "${UNPACKED}/*.*"` only splits a wildcard off a
-          # backslash path, so the payload must be an absolute Windows path.
-          $unpacked = (Join-Path (Get-Location).Path 'dist\win-unpacked')
-          $outfile = (Join-Path (Get-Location).Path "release\NIKA-AI-HUB-Setup-$v.exe")
-          Push-Location electron
-          makensis "-DUNPACKED=$unpacked" "-DOUTFILE=$outfile" installer.nsi
-          if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }
-          Pop-Location
-          $exe = "release/NIKA-AI-HUB-Setup-$v.exe"
-          if (-not (Test-Path $exe)) { throw "installer was not produced: $exe" }
-          $h = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
-          $s = (Get-Item $exe).Length
-          Write-Output "MEASURED version=$v size=$s sha256=$h"
+          set -euo pipefail
+          v=$(node -p "require('./package.json').version")
+          payload=$(find dist/win-unpacked -type f -printf '%s\n' | awk '{s+=$1} END {print s}')
+          echo "PAYLOAD bytes=$payload"
+          mkdir -p release
+          cd electron
+          # The Yoruba language line is Windows-authored: MUI_LANGUAGEEX joins
+          # ${__FILEDIR__}/lang with a backslash, which only resolves on Linux
+          # if that literal file name exists. On Windows this is not needed.
+          ln -sf lang/Yoruba.nlf 'lang\Yoruba.nlf'
+          makensis "-DUNPACKED=$PWD/../dist/win-unpacked" \
+                   "-DOUTFILE=$PWD/../release/NIKA-AI-HUB-Setup-$v.exe" \
+                   installer.nsi
+          rm -f 'lang\Yoruba.nlf'
+          cd ..
+          exe="release/NIKA-AI-HUB-Setup-$v.exe"
+          test -f "$exe" || { echo "installer was not produced: $exe"; exit 1; }
+          echo "MEASURED version=$v size=$(stat -c %s "$exe") sha256=$(sha256sum "$exe" | cut -d' ' -f1)"
 
       - name: Generate the update manifest from the real installer
-        shell: bash
         run: |
           set -euo pipefail
           v=$(node -p "require('./package.json').version")
@@ -90,7 +88,6 @@ jobs:
           cat release/update-manifest.json
 
       - name: Publish the release
-        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -107,7 +104,6 @@ jobs:
           gh release view "$tag" --json tagName,isDraft,isPrerelease,assets
 
       - name: Prove the published feed answers
-        shell: bash
         run: |
           set -euo pipefail
           feed="https://github.com/${{ github.repository }}/releases/latest/download/update-manifest.json"

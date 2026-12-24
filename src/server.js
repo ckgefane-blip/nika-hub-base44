@@ -2540,7 +2540,12 @@ route('POST','/api/reliability/tests/:kind/run',async(req,res,p)=>{
  send(res,200,{kind:p.kind,suite:suite.name,...out});});
 // ---- Wave 4: update check (honest stub) ----
 try{db.prepare("DELETE FROM settings WHERE k IN ('port','gateway_port','endpoint','gateway_endpoint','root_endpoint')").run();}catch(e){}
-const DEFAULT_UPDATE_MANIFEST='https://drive.google.com/uc?id=1NVQyiTy8D-XGLsppe77WVFzXftcbVfj9&export=download';
+/* rc.77: the built-in feed is this repository's newest release manifest.
+   `releases/latest/download/...` is a stable https URL: publishing a newer
+   release moves the feed, so the owner never re-configures a URL after an
+   install. It is served from the owner's own repository, not from a
+   development environment. A feed set in Settings & System still wins. */
+const DEFAULT_UPDATE_MANIFEST='https://github.com/ckgefane-blip/nika-hub-base44/releases/latest/download/update-manifest.json';
 const updateManifestUrl=()=>setting('update_manifest_url')||DEFAULT_UPDATE_MANIFEST;
 route('GET','/api/update/check',async(req,res)=>{const chk=await W.checkUpdate(APP_VERSION,updateManifestUrl());
  const dismissed=setting('update_dismissed_version')||null;
