@@ -6,7 +6,7 @@ const ROOT=path.resolve(path.dirname(new URL(import.meta.url).pathname),'..');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 let pass=0,fail=0;
 const t=(n,fn)=>{try{fn();pass++;console.log('PASS',n)}catch(e){fail++;console.log('FAIL',n,e.message)}};
-t('version rc68',()=>assert.equal(JSON.parse(read('package.json')).version,'1.0.0-rc.73'));
+t('version rc68',()=>assert.equal(JSON.parse(read('package.json')).version,'1.0.0-rc.74'));
 t('installer Banner pop-up in update mode, destroyed before relaunch',()=>{
   const nsi=read('electron/installer.nsi');
   assert.ok(nsi.includes('Banner::show /NOUNLOAD "NIKA Hub update'));
