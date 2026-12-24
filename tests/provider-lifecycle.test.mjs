@@ -19,6 +19,7 @@ CREATE TABLE provider_keys(id TEXT PRIMARY KEY,provider_id TEXT,label TEXT,secre
 CREATE TABLE models(id TEXT PRIMARY KEY,provider_id TEXT,approved INTEGER DEFAULT 1,enabled INTEGER DEFAULT 1);
 CREATE TABLE catalog_presets(id TEXT PRIMARY KEY,name TEXT,base_url TEXT,auth TEXT,verified INTEGER);
 CREATE TABLE discovery_proposals(id TEXT PRIMARY KEY,provider TEXT,status TEXT);
+CREATE TABLE provider_verifications(provider_id TEXT PRIMARY KEY,verified_at TEXT);
 `);
 const now = new Date().toISOString();
 db.prepare('INSERT INTO catalog_presets VALUES(?,?,?,?,?)').run('openai', 'OpenAI', 'https://api.openai.com/v1', 'bearer', 1);
@@ -127,13 +128,23 @@ t('reconnect after disconnect verifies again and restores routing', () => {
   assert.equal(LIFE.routingEligible(db, 'openai'), true);
 });
 
-t('a keyless local provider connects without inventing a credential', () => {
+t('a keyless local provider connects only through an explicit Connect', () => {
   db.prepare('INSERT INTO providers VALUES(?,?,?,?,?,?,?)').run('ollama', 'Ollama (local)', 'http://127.0.0.1:11434/v1', 'local', 1, 0, now);
-  const s = LIFE.stateOf(db, 'ollama');
-  assert.equal(s.state, 'connected');
-  assert.equal(s.keyless, true);
-  assert.equal(s.has_credentials, false);
+  const before = LIFE.stateOf(db, 'ollama');
+  assert.equal(before.keyless, true, 'a local runtime needs no credential');
+  assert.equal(before.has_credentials, false);
+  assert.equal(before.state, 'configured', 'enabled keyless is not a connection');
+  assert.equal(LIFE.routingEligible(db, 'ollama'), false, 'keyless without proof must not route');
+  /* The owner's explicit Connect is the only thing that connects it. */
+  LIFE.markProviderVerified(db, 'ollama');
+  const after = LIFE.stateOf(db, 'ollama');
+  assert.equal(after.state, 'connected');
+  assert.equal(after.has_credentials, false, 'no credential may be invented');
   assert.equal(LIFE.routingEligible(db, 'ollama'), true);
+  /* Disconnect withdraws routing and the proof immediately. */
+  LIFE.disconnect(db, 'ollama');
+  assert.equal(LIFE.routingEligible(db, 'ollama'), false);
+  assert.equal(LIFE.stateOf(db, 'ollama').verified, false);
 });
 
 t('a non-local provider with no key cannot route on catalogue presence', () => {

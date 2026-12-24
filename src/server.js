@@ -2322,6 +2322,9 @@ route('POST','/api/connect/:presetId',async(req,res,p)=>{const b=await body(req)
    insertKey(preset.id,{...b,capacity_class:b.capacity_class||preset.capacity_class||'unknown'},kid);
    db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=1,last_error=NULL,enabled=1,verified_at=? WHERE id=?').run(now(),now(),kid);
    keyRow=db.prepare('SELECT * FROM provider_keys WHERE id=?').get(kid);}
+  /* No key to mark (auth-free preset): the explicit Connect's proof belongs to
+     the provider, otherwise a keyless provider is never routable. */
+  else LIFE.markProviderVerified(db,preset.id);
   audit('owner','provider.connect',preset.id,out.models_found+' models');
   send(res,201,{ok:true,provider:preset.id,name:preset.name,connected:true,verified:true,
    cloudflare_check:preset.id==='cloudflare'?{account_id_present:/accounts\/[^/]+\//.test(baseUrl),
@@ -3442,11 +3445,15 @@ route('POST','/api/providers/:id/connect',async(req,res,p)=>{
      key the Hub just verified is enabled, marked verified, and the provider
      becomes routable. A failed verification leaves it disconnected. */
   if(test.ok){
-   if(test.key_id)db.prepare('UPDATE provider_keys SET enabled=1 WHERE id=?').run(test.key_id);
-   LIFE.markVerified(db,test.key_id);
+   if(test.key_id){db.prepare('UPDATE provider_keys SET enabled=1 WHERE id=?').run(test.key_id);LIFE.markVerified(db,test.key_id);}
+   /* A keyless provider (local runtime / auth-free preset) has no key to mark,
+      so its explicit-Connect proof goes on the provider row. Without it the
+      provider would stay non-routable no matter how often it was probed. */
+   else LIFE.markProviderVerified(db,pid);
    db.prepare('UPDATE providers SET enabled=1 WHERE id=?').run(pid);
   }else{
    db.prepare('UPDATE providers SET enabled=0 WHERE id=?').run(pid);
+   try{db.prepare('DELETE FROM provider_verifications WHERE provider_id=?').run(pid);}catch(e){}
    db.prepare('UPDATE provider_keys SET enabled=0,verified_at=NULL WHERE provider_id=?').run(pid);
   }
   /* The attempt is over before the state is read, so the response reports the

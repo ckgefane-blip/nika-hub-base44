@@ -73,6 +73,15 @@ function keys(db, id) {
   try { return db.prepare('SELECT * FROM provider_keys WHERE provider_id=?').all(id); } catch { return []; }
 }
 
+/* Explicit-Connect proof for a provider that needs no credential. A keyless
+   provider has no key row to carry verified_at, so its proof lives here and is
+   written only by an explicit owner Connect. */
+function providerProof(db, id) {
+  try {
+    return db.prepare('SELECT verified_at FROM provider_verifications WHERE provider_id=?').get(id)?.verified_at || null;
+  } catch { return null; }
+}
+
 /* Derived state for one provider id. `connecting` is passed in so the caller
    can report the real in-flight attempt instead of a stale stored row. */
 function stateOf(db, id, prov) {
@@ -85,7 +94,15 @@ function stateOf(db, id, prov) {
   /* verified_at is written ONLY by an explicit owner Connect. A test or a
      listing may set last_test_ok, but without verified_at it is evidence,
      not a connection. */
-  const verified = !!prov && (keylessProv || ks.some((k) => k.enabled === 1 && k.last_test_ok === 1 && !!k.verified_at));
+  /* Keyless is NOT verification: a local runtime or an auth-free preset needs
+     the owner's explicit Connect recorded in providers.verified_at, exactly
+     like a key needs provider_keys.verified_at. Both markers are written only
+     by an explicit Connect, so neither a stored key, a successful test, a
+     health probe nor a model listing can produce Connected. */
+  const proof = providerProof(db, id);
+  const verified = !!prov && (keylessProv
+    ? !!proof
+    : ks.some((k) => k.enabled === 1 && k.last_test_ok === 1 && !!k.verified_at));
   const failedKey = ks.filter((k) => k.last_test_at && k.last_test_ok === 0)
     .sort((a, b) => String(b.last_test_at).localeCompare(String(a.last_test_at)))[0] || null;
 
@@ -96,6 +113,7 @@ function stateOf(db, id, prov) {
     keys: ks.length,
     enabled: !!(prov && prov.enabled),
     verified: !!verified,
+    verified_at: proof,
     models: (() => {
       try { return db.prepare('SELECT COUNT(*)c FROM models WHERE provider_id=? AND approved=1 AND enabled=1').get(id).c; } catch { return 0; }
     })(),
@@ -158,7 +176,9 @@ function list(db) {
 function routingEligible(db, providerId) {
   const prov = db.prepare('SELECT enabled FROM providers WHERE id=?').get(providerId);
   if (!prov || prov.enabled !== 1) return false;
-  if (keyless(db, providerId, prov)) return true;
+  /* A keyless provider is not automatically routable: it routes only after the
+     owner's explicit Connect recorded its proof. */
+  if (keyless(db, providerId, prov)) return !!providerProof(db, providerId);
   return db.prepare(`SELECT COUNT(*)c FROM provider_keys
    WHERE provider_id=? AND enabled=1 AND last_test_ok=1 AND verified_at IS NOT NULL`)
    .get(providerId).c > 0;
@@ -175,12 +195,28 @@ function markVerified(db, keyId) {
   } catch { return false; }
 }
 
+/* The keyless equivalent: an explicit Connect that verified a provider which
+   needs no credential (local runtime or auth-free preset) records its proof on
+   the provider row. Without this marker a keyless provider is never Connected
+   and never routable. */
+function markProviderVerified(db, providerId) {
+  if (!providerId) return false;
+  try {
+    db.prepare('INSERT INTO provider_verifications(provider_id,verified_at) VALUES(?,?) ON CONFLICT(provider_id) DO UPDATE SET verified_at=excluded.verified_at')
+      .run(providerId, new Date().toISOString());
+    return true;
+  } catch { return false; }
+}
+
 /* Real disconnect: stop routing through the provider, keep its credentials so
    the owner can reconnect without re-entering them. */
 function disconnect(db, id) {
   const prov = db.prepare('SELECT * FROM providers WHERE id=?').get(id);
   if (!prov) return null;
+  /* Disconnect withdraws the provider-level proof too, so a keyless provider
+     stops routing immediately and reads Disconnected until connected again. */
   db.prepare('UPDATE providers SET enabled=0 WHERE id=?').run(id);
+  try { db.prepare('DELETE FROM provider_verifications WHERE provider_id=?').run(id); } catch {}
   /* The key is disabled and its verification and last test result withdrawn:
      the owner's Disconnect is the latest fact, so the provider reads
      Disconnected (not "configured") until it is explicitly connected again.
@@ -191,4 +227,4 @@ function disconnect(db, id) {
   return { id, keys_disabled: keysOff, state: stateOf(db, id) };
 }
 
-module.exports = { STATES, LABELS, list, stateOf, disconnect, routingEligible, keyless, isConnecting, beginAttempt, endAttempt, preset, markVerified };
+module.exports = { STATES, LABELS, list, stateOf, disconnect, routingEligible, keyless, isConnecting, beginAttempt, endAttempt, preset, markVerified, markProviderVerified };

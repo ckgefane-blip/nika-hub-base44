@@ -320,6 +320,89 @@ await ta('automatic reconnection is off by default', async () => {
   assert.equal(ov.j.connected_providers, 0);
 });
 
+/* ------------------------- 8. keyless providers obey the same law (rc.77) */
+/* A provider that needs no credential — a local runtime or an auth-free
+   preset — used to read as Connected the moment its row was enabled, because
+   "keyless" was treated as verification. Keyless is only a reason not to need
+   a key; the owner's explicit Connect still has to record its proof. */
+const mkKeyless = () => ({
+  id: 'localk', name: 'Local K', kind: 'local',
+  base_url: `http://127.0.0.1:${mockPort}/localk/v1`,
+});
+await ta('keyless: a catalogue auth-free preset is never connected by itself', async () => {
+  const presets = (await get('/api/connect/presets')).j.presets || [];
+  const free = presets.filter((p) => p.needs_key === false);
+  assert.equal(free.length > 0, true, 'the catalogue has auth-free presets');
+  assert.deepEqual(free.filter((p) => p.connected).map((p) => p.id), [],
+    'an auth-free preset must not be connected before an explicit Connect');
+  const lc = await get('/api/providers/lifecycle');
+  const bad = (lc.j.providers || []).filter((p) => p.keyless && (p.state === 'connected' || p.verified));
+  assert.deepEqual(bad.map((p) => p.id), [], 'no keyless provider may start connected');
+});
+
+await ta('keyless: adding one does not connect it and it receives no request', async () => {
+  await post('/api/providers', mkKeyless());
+  await post('/api/models', { id: 'localk/mock-1', provider_id: 'localk', upstream_id: 'mock-1', capacity_class: 'free' });
+  assert.equal(await stateOf('localk'), 'not_configured');
+  assert.equal(await connectedCount(), 0, 'a keyless row is not a connection');
+  const before = hits.by.localk?.chat || 0;
+  const r = await chat('keyless but unconnected');
+  assert.notEqual(r.status, 200, 'an unconnected keyless provider must not answer');
+  assert.equal((hits.by.localk?.chat || 0), before, 'it must receive no request');
+});
+
+await ta('keyless: health check and discovery do not connect it', async () => {
+  await post('/api/models/health/check');
+  await post('/api/discover', { provider_id: 'localk' });
+  await get('/api/overview');
+  assert.equal(await stateOf('localk'), 'not_configured');
+  assert.equal(await connectedCount(), 0);
+});
+
+await ta('keyless: explicit Connect verifies the provider row, not a phantom key', async () => {
+  const r = await post('/api/providers/localk/connect');
+  assert.equal(r.j.ok, true, 'connect must verify: ' + JSON.stringify(r.j.test || r.j.error));
+  assert.equal(r.j.state, 'connected');
+  assert.equal(r.j.test.key_id, null, 'a keyless provider has no key id to mark');
+  assert.equal(await stateOf('localk'), 'connected');
+  assert.equal(await connectedCount(), 1);
+  const keys = (await get('/api/providers/localk/keys')).j.keys || [];
+  assert.deepEqual(keys, [], 'no key row may be invented for a keyless provider');
+  const before = hits.by.localk?.chat || 0;
+  const c = await chat('keyless route');
+  assert.equal(c.status, 200, 'the connected keyless provider must answer: ' + JSON.stringify(c.j.error || c.j));
+  assert.equal((hits.by.localk?.chat || 0), before + 1);
+});
+
+await ta('keyless: disconnect immediately removes routing eligibility', async () => {
+  const r = await post('/api/providers/localk/disconnect');
+  assert.equal(r.j.ok, true);
+  /* A keyless provider has no key row to keep, so after Disconnect it reads as
+     needing a Connect again rather than "disconnected with stored keys". What
+     must hold is that it is no longer connected and no longer routable. */
+  assert.notEqual(r.j.state, 'connected');
+  assert.equal(await connectedCount(), 0);
+  const before = hits.by.localk?.chat || 0;
+  const c = await chat('after keyless disconnect');
+  assert.notEqual(c.status, 200, 'a disconnected keyless provider must not answer');
+  assert.equal((hits.by.localk?.chat || 0), before, 'it must receive no request');
+});
+
+await ta('keyless: an enabled row with no explicit-connect proof is not connected', async () => {
+  /* The exact shape an older build left behind: provider enabled, no key,
+     no proof. It must read "configured", never Connected, and never route. */
+  const db = new DatabaseSync(path.join(data, 'nika.db'));
+  db.prepare('UPDATE providers SET enabled=1 WHERE id=?').run('localk');
+  db.prepare('DELETE FROM provider_verifications WHERE provider_id=?').run('localk');
+  db.close();
+  assert.equal(await stateOf('localk'), 'configured', 'enabled keyless without proof is not connected');
+  assert.equal(await connectedCount(), 0);
+  const before = hits.by.localk?.chat || 0;
+  const c = await chat('enabled but unproven keyless');
+  assert.notEqual(c.status, 200, 'an unproven keyless provider must not answer');
+  assert.equal((hits.by.localk?.chat || 0), before, 'it must receive no request');
+});
+
 /* --------------------------------------------------------------- teardown */
 for (const p of procs) await stopServer(p);
 mock.close();

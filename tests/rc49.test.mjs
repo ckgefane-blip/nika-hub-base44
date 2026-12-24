@@ -121,6 +121,9 @@ const up = `http://127.0.0.1:${upPort}/v1`;
   prov('paidprov', 'PaidProv'); key('paidprov');
   model('paidprov/paid1', 'paidprov', 'paid1', 'paid', 1, 1);
   prov('localprov', 'LocalProv');
+  /* A local runtime the owner explicitly connected: a keyless provider needs
+     the same explicit-Connect proof as a keyed one, or it never routes. */
+  hdb.prepare('INSERT INTO provider_verifications VALUES(?,?)').run('localprov', now);
   model('localprov/local1', 'localprov', 'local1', 'local', 0, 0);
   prov('unapproved', 'Unapproved'); key('unapproved');
   model('unapproved/un1', 'unapproved', 'un1', 'free', 0, 0);

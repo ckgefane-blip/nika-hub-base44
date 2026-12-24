@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS audit_log(id TEXT PRIMARY KEY,actor TEXT,action TEXT,
 CREATE TABLE IF NOT EXISTS health_events(id TEXT PRIMARY KEY,provider TEXT,model_id TEXT,kind TEXT,detail TEXT,at TEXT);
 CREATE TABLE IF NOT EXISTS quality_suites(id TEXT PRIMARY KEY,name TEXT,prompts TEXT,created_at TEXT);
 CREATE TABLE IF NOT EXISTS quality_runs(id TEXT PRIMARY KEY,suite_id TEXT,model_id TEXT,score REAL,detail TEXT,at TEXT);
+CREATE TABLE IF NOT EXISTS provider_verifications(provider_id TEXT PRIMARY KEY,verified_at TEXT);
 CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v TEXT);
 CREATE TABLE IF NOT EXISTS response_cache(k TEXT PRIMARY KEY,v TEXT,at TEXT);
 CREATE TABLE IF NOT EXISTS sticky_sessions(id TEXT PRIMARY KEY,client_id TEXT,model_id TEXT,expires_at TEXT);
