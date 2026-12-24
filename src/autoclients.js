@@ -466,6 +466,26 @@ function statusList(db,opts={}){const st=loadState(db);const defs=clientDefs(opt
    config_path:def.target,opted_out:false,
    status:'detected',next_action:opts.hasProviderKey?'add_model':'get_api_key',
    detail:detectedDetail(def,opts)+(def.format==='manual'?' '+def.manual:'')};}),...customs];}
+/* Coding-agent lifecycle, steps 1 and 2: detection and registration.
+   Read-only towards the agents themselves — it records that an agent is
+   installed on this PC and registers the row the console lists it under. It
+   never writes a token, a config file or an endpoint: configuration and a
+   verified connection are separate, later states that only an explicit owner
+   action can reach. */
+function detectAndRegister(db,opts={}){
+ const defs=clientDefs(opts.home,opts.platform,opts.env);
+ const detected=[],registered=[],newly_registered=[];
+ for(const def of defs){
+  let det={};try{det=detect(def,opts)}catch{continue}
+  if(!det.installed)continue;
+  detected.push(def.id);
+  const had=!!db.prepare('SELECT id FROM clients WHERE id=?').get(def.id);
+  ensureClient(db,def,det.found||def.target||null);
+  registered.push(def.id);
+  if(!had)newly_registered.push(def.id);
+ }
+ return {detected,registered,newly_registered};
+}
 function disconnect(db,id,opts={}){const def=clientDefs(opts.home,opts.platform,opts.env).find(d=>d.id===id);
  if(!def)return null;let rolled=null;
  if(def.target)rolled=rollbackFile(def.target);
@@ -498,5 +518,5 @@ function restoreAll(db,opts={}){const out=[];
   if(!actual)continue;
   const r=disconnect(db,def.id,opts);if(r)out.push(r);}
  return {restored:out.filter(r=>r.rolled_back).length,disconnected:out.length,clients:out};}
-module.exports={clientDefs,detect,transform,extractToken,runAutoConfigure,configureOne,providerFields,RECOMMENDED_PROVIDERS,
+module.exports={clientDefs,detect,detectAndRegister,transform,extractToken,runAutoConfigure,configureOne,providerFields,RECOMMENDED_PROVIDERS,
  statusList,disconnect,reconnect,rollbackFile,restoreAll,autoEnabled,jaelResult,globExists,clientDefs,manualSteps,MODEL,MODEL_FORMATS};

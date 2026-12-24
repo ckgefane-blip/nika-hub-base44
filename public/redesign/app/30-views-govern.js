@@ -36,24 +36,24 @@ function viewStudio() {
       const editing = ui.aliasEditing === a.alias
       return `<div class="alias-row">
         <span class="alias-name">${esc(a.alias)}</span>
-        <span class="alias-arrow" style="color:var(--muted-2)">${icon('arrowRight', 14)}</span>
-        <span class="alias-target" style="min-width:0">${editing
-          ? `<select class="select" id="aliasEditTarget" style="height:30px" aria-label="Target for ${esc(a.alias)}">${modelOptions.map((n) => `<option value="${esc(n)}"${n === ui.aliasEditTarget ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`
+        <span class="alias-arrow" data-s="color:var(--muted-2)">${icon('arrowRight', 14)}</span>
+        <span class="alias-target" data-s="min-width:0">${editing
+          ? `<select class="select" id="aliasEditTarget" data-s="height:30px" aria-label="Target for ${esc(a.alias)}">${modelOptions.map((n) => `<option value="${esc(n)}"${n === ui.aliasEditTarget ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`
           : `<span class="chip accent">${esc(a.target)}</span>`}</span>
         <span class="alias-why">${esc(a.why)}</span>
-        <span class="row" style="gap:2px;justify-content:flex-end">${editing
+        <span class="row" data-s="gap:2px;justify-content:flex-end">${editing
           ? `<button type="button" class="row-icon-btn" aria-label="Save alias" data-act="alias-save" data-alias="${esc(a.alias)}">${icon('check', 15)}</button><button type="button" class="row-icon-btn" aria-label="Cancel editing" data-act="alias-cancel">${icon('x', 15)}</button>`
           : `<button type="button" class="row-icon-btn tip" data-tip="Edit target" aria-label="Edit ${esc(a.alias)}" data-act="alias-edit" data-alias="${esc(a.alias)}">${icon('pencil', 14)}</button>`}</span>
       </div>`
     })
     .join('')
   const addingRow = ui.aliasAdding
-    ? `<div class="alias-row" style="background:var(--surface-2)">
-        <span class="alias-target" style="grid-column:1"><input class="input" id="aliasNewName" placeholder="Alias name" aria-label="New alias name" value="${esc(ui.aliasNewName)}" style="height:30px"></span>
-        <span class="alias-arrow" style="color:var(--muted-2)">${icon('arrowRight', 14)}</span>
-        <span class="alias-target" style="min-width:0"><select class="select" id="aliasNewTarget" style="height:30px" aria-label="New alias target"><option value="">Choose a model…</option>${modelOptions.map((n) => `<option value="${esc(n)}"${n === ui.aliasNewTarget ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></span>
+    ? `<div class="alias-row" data-s="background:var(--surface-2)">
+        <span class="alias-target" data-s="grid-column:1"><input class="input" id="aliasNewName" placeholder="Alias name" aria-label="New alias name" value="${esc(ui.aliasNewName)}" data-s="height:30px"></span>
+        <span class="alias-arrow" data-s="color:var(--muted-2)">${icon('arrowRight', 14)}</span>
+        <span class="alias-target" data-s="min-width:0"><select class="select" id="aliasNewTarget" data-s="height:30px" aria-label="New alias target"><option value="">Choose a model…</option>${modelOptions.map((n) => `<option value="${esc(n)}"${n === ui.aliasNewTarget ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></span>
         <span class="alias-why">Custom aliases route to the chosen model; the alias table always shows both names.</span>
-        <span class="row" style="gap:2px;justify-content:flex-end"><button type="button" class="row-icon-btn" aria-label="Save new alias" data-act="alias-add-save">${icon('check', 15)}</button><button type="button" class="row-icon-btn" aria-label="Cancel new alias" data-act="alias-add-cancel">${icon('x', 15)}</button></span>
+        <span class="row" data-s="gap:2px;justify-content:flex-end"><button type="button" class="row-icon-btn" aria-label="Save new alias" data-act="alias-add-save">${icon('check', 15)}</button><button type="button" class="row-icon-btn" aria-label="Cancel new alias" data-act="alias-add-cancel">${icon('x', 15)}</button></span>
       </div>`
     : ''
   return `<div class="page">
@@ -82,15 +82,15 @@ function viewStudio() {
               <div class="field"><label for="calcReq">Requests</label><input id="calcReq" class="input" type="number" min="0" value="${esc(ui.calcReq)}"></div>
             </div>
             <div class="calc-result"><b id="calcTotal">${c.mod ? fmtUsd(c.total, c.total < 1 ? 3 : 2) : '—'}</b><span class="help">estimated total<br><span id="calcPer">${c.mod ? fmtUsd(c.per, 5) + ' per request' : 'no price recorded'}</span></span></div>
-            <div class="help" id="calcBasis" style="margin-top:8px">${esc(calcBasisText(c.mod))}</div>
+            <div class="help" id="calcBasis" data-s="margin-top:8px">${esc(calcBasisText(c.mod))}</div>
           </div>
         </section>
       </div>
     </div>
-    <section class="panel" style="margin-top:16px" aria-label="About aliases">
-      <div class="panel-body row-between wrap" style="gap:16px">
-        <div style="min-width:0;flex:1 1 340px"><div class="drawer-section-title"><span>Requested vs answered</span>${icon('layers', 15)}</div>
-          <div class="drawer-section-sub" style="margin-top:6px">${state.aliases.length ? `A client can ask for <span class="chip">${esc(state.aliases[0].alias)}</span>.` : 'A client asks for a model name or an alias.'} The activity log records what was requested and the model that actually ran as separate columns, so a request is never mistaken for the model that answered it.</div></div>
+    <section class="panel" data-s="margin-top:16px" aria-label="About aliases">
+      <div class="panel-body row-between wrap" data-s="gap:16px">
+        <div data-s="min-width:0;flex:1 1 340px"><div class="drawer-section-title"><span>Requested vs answered</span>${icon('layers', 15)}</div>
+          <div class="drawer-section-sub" data-s="margin-top:6px">${state.aliases.length ? `A client can ask for <span class="chip">${esc(state.aliases[0].alias)}</span>.` : 'A client asks for a model name or an alias.'} The activity log records what was requested and the model that actually ran as separate columns, so a request is never mistaken for the model that answered it.</div></div>
         <button type="button" class="btn btn-sm" data-act="go" data-page="activity">See it in the activity log ${icon('arrowRight', 13)}</button>
       </div>
     </section>
@@ -109,9 +109,9 @@ function viewQuality() {
   const rows = runs
     .map(
       (r) => `<tr class="clickable" data-act="open-model" data-name="${esc(r.model)}"><td class="cell-mono">${esc(r.at)}</td><td>${esc(r.suite)}</td>
-      <td><span class="mono" style="font-size:var(--fs-caption)">${esc(r.model)}</span></td>
-      <td><span class="score">${r.score == null ? '—' : r.score}<span class="score-bar"><i style="width:${r.score == null ? 0 : r.score}%"></i></span></span></td>
-      <td class="cell-mono" style="text-align:right">${r.cases == null ? '—' : r.cases}</td><td class="cell-mono" style="text-align:right">${r.cost == null ? '—' : fmtUsd(r.cost)}</td>
+      <td><span class="mono" data-s="font-size:var(--fs-caption)">${esc(r.model)}</span></td>
+      <td><span class="score">${r.score == null ? '—' : r.score}<span class="score-bar"><i data-s="width:${r.score == null ? 0 : r.score}%"></i></span></span></td>
+      <td class="cell-mono" data-s="text-align:right">${r.cases == null ? '—' : r.cases}</td><td class="cell-mono" data-s="text-align:right">${r.cost == null ? '—' : fmtUsd(r.cost)}</td>
       <td>${r.state === 'running' ? `<span class="pill muted">${icon('refresh', 11, 'spin')} Running</span>` : pill(r.state === 'done' ? 'ok' : 'muted', esc(r.state === 'done' ? 'Done' : r.state || 'Unknown'))}</td></tr>`,
     )
     .join('')
@@ -127,7 +127,7 @@ function viewQuality() {
     </div>
     <section class="panel" aria-label="Evaluation runs">
       ${panelHead('Evaluation runs', 'Newest first · select a row to inspect the model')}
-      <div class="table-wrap"><table class="table" style="min-width:720px"><thead><tr><th>When</th><th>Suite</th><th>Model</th><th style="width:170px">Score</th><th style="text-align:right">Cases</th><th style="text-align:right">Cost</th><th>State</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="table-wrap"><table class="table" data-s="min-width:720px"><thead><tr><th>When</th><th>Suite</th><th>Model</th><th data-s="width:170px">Score</th><th data-s="text-align:right">Cases</th><th data-s="text-align:right">Cost</th><th>State</th></tr></thead><tbody>${rows}</tbody></table></div>
       ${runs.length === 0 ? emptyHtml('flask', 'No evaluation runs yet', 'Run a suite to compare a cheaper model against the one you use today.', `<button type="button" class="btn btn-sm btn-primary" data-act="open-eval">Run evaluation</button>`) : ''}
       <div class="panel-foot"><span>Scores are percentages of passed cases, as recorded by this Hub.</span><span class="sim-note">${icon('info', 11)} Live data</span></div>
     </section>
@@ -140,19 +140,19 @@ function rtCeilingHtml(spend, rangeLabel) {
   const r = state.routing
   const ceiling = Number(r.ceiling) || 0
   const ceilingPct = ceiling > 0 ? Math.min(100, Math.round((spend / ceiling) * 100)) : 0
-  return `<section class="panel" style="margin-bottom:16px" aria-label="Monthly paid ceiling">
+  return `<section class="panel" data-s="margin-bottom:16px" aria-label="Monthly paid ceiling">
     ${panelHead('Monthly paid ceiling', 'Paid routes stay locked while this is $0', `<span class="chip">${ceiling > 0 ? fmtUsd(ceiling) + ' / month' : 'No ceiling set'}</span>`)}
     <div class="panel-pad">
-      <div class="rt-editor-grid" style="margin-bottom:14px">
+      <div class="rt-editor-grid" data-s="margin-bottom:14px">
         <div class="field"><label for="accessCeiling">Ceiling (USD per month)</label>
           <input id="accessCeiling" class="input num mono" inputmode="decimal" placeholder="0" value="${ceiling || ''}">
           <span class="help">0 locks every paid route. Local and free tiers keep working.</span></div>
         <div class="field"><label>Spend in this range</label>
-          <div style="height:40px;display:flex;align-items:center;font-size:var(--fs-subhead);font-weight:800">${fmtUsd(spend)}</div>
+          <div data-s="height:40px;display:flex;align-items:center;font-size:var(--fs-subhead);font-weight:800">${fmtUsd(spend)}</div>
           <span class="help">${esc(rangeLabel)} · live usage table</span></div>
       </div>
-      <div class="row-between" style="margin-bottom:6px"><span class="usage-total-label">Ceiling used</span><span class="cell-mono">${ceiling > 0 ? ceilingPct + '%' : 'Locked'}</span></div>
-      <div class="meter${ceilingPct > 80 ? ' warn' : ''}"><i style="width:${ceiling > 0 ? Math.max(2, ceilingPct) : 0}%"></i></div>
+      <div class="row-between" data-s="margin-bottom:6px"><span class="usage-total-label">Ceiling used</span><span class="cell-mono">${ceiling > 0 ? ceilingPct + '%' : 'Locked'}</span></div>
+      <div class="meter${ceilingPct > 80 ? ' warn' : ''}"><i data-s="width:${ceiling > 0 ? Math.max(2, ceilingPct) : 0}%"></i></div>
     </div>
     <div class="panel-foot"><span>Budgets are enforced by the gateway. Paid spend over the ceiling is refused, never silent.</span></div>
   </section>`
@@ -168,8 +168,8 @@ function rtAgentCapsHtml() {
       return `<tr>
         <td><div class="cell-main">${esc(a.name)}</div><div class="cell-sub">${esc(a.kind)} · ${a.on ? 'enabled' : 'disabled'}</div></td>
         <td><span class="chip">${esc(labels[a.paid] || 'Free only')}</span></td>
-        <td style="text-align:right"><input class="input num mono" style="width:96px;text-align:right;height:32px" inputmode="decimal" placeholder="0" aria-label="Monthly cap for ${esc(a.name)}" data-cap-id="${esc(a.id)}" value="${cap || ''}"></td>
-        <td class="cell-mono" style="text-align:right">${cap > 0 ? fmtUsd(cap) : '—'}</td>
+        <td data-s="text-align:right"><input class="input num mono" data-s="width:96px;text-align:right;height:32px" inputmode="decimal" placeholder="0" aria-label="Monthly cap for ${esc(a.name)}" data-cap-id="${esc(a.id)}" value="${cap || ''}"></td>
+        <td class="cell-mono" data-s="text-align:right">${cap > 0 ? fmtUsd(cap) : '—'}</td>
       </tr>`
     })
     .join('')
@@ -177,18 +177,18 @@ function rtAgentCapsHtml() {
   const clientRows = clients
     .slice(0, 4)
     .map(
-      (c) => `<div class="setting-row"><div style="min-width:0"><div class="setting-row-label">${esc(c.name)}</div><div class="help">${esc(c.kind)}</div></div>${pill(c.connected ? 'ok' : 'muted', c.connected ? 'Connected' : 'Detected — not configured')}</div>`,
+      (c) => `<div class="setting-row"><div data-s="min-width:0"><div class="setting-row-label">${esc(c.name)}</div><div class="help">${esc(c.kind)}</div></div>${pill(c.connected ? 'ok' : 'muted', c.connected ? 'Connected' : 'Detected — not configured')}</div>`,
     )
     .join('')
   return `<div class="two-col two-col-stretch">
     <section class="panel" aria-label="Per-agent budget">
       ${panelHead('Per-agent budget', 'A monthly cap for each client, in USD')}
-      <div class="table-wrap"><table class="table" style="min-width:480px"><thead><tr><th>Agent</th><th>Paid access</th><th style="text-align:right">Cap</th><th style="text-align:right">Monthly</th></tr></thead><tbody>${rows || `<tr><td colspan="4"><div class="help">The Hub describes no agent yet, so there is no per-agent cap to show.</div></td></tr>`}</tbody></table></div>
+      <div class="table-wrap"><table class="table" data-s="min-width:480px"><thead><tr><th>Agent</th><th>Paid access</th><th data-s="text-align:right">Cap</th><th data-s="text-align:right">Monthly</th></tr></thead><tbody>${rows || `<tr><td colspan="4"><div class="help">The Hub describes no agent yet, so there is no per-agent cap to show.</div></td></tr>`}</tbody></table></div>
       <div class="panel-foot"><span>Type a cap and it is saved in the Hub. Leave it empty for no cap.</span></div>
     </section>
     <section class="panel" aria-label="Clients">
       ${panelHead('Clients', 'Who can call the gateway today', `<button type="button" class="btn btn-sm" data-act="go" data-page="clients">${icon('plus', 13)} Add client</button>`)}
-      <div class="panel-pad" style="padding-top:6px;padding-bottom:8px">${clientRows}</div>
+      <div class="panel-pad" data-s="padding-top:6px;padding-bottom:8px">${clientRows}</div>
       <div class="panel-foot"><span>${clients.length} clients in this workspace</span><button type="button" class="link-btn" data-act="go" data-page="clients">All clients ${icon('arrowRight', 12)}</button></div>
     </section>
   </div>`
@@ -221,28 +221,28 @@ function viewAccess() {
       const tone = used > 90 ? 'err' : used > 75 ? 'warn' : 'ok'
       return `<tr class="clickable" data-act="open-budget" data-id="${b.id}">
         <td><div class="cell-main">${esc(b.name)}</div><div class="cell-sub">${esc(b.detail)}</div></td>
-        <td class="cell-mono" style="text-align:right">${fmtNumber(b.requests)}</td>
-        <td class="cell-mono" style="text-align:right;color:var(--ink);font-weight:600">${b.spent == null ? '—' : fmtUsd(b.spent)}</td>
-        <td class="cell-mono" style="text-align:right">${fmtUsd(b.budget)}</td>
-        <td><div class="row" style="gap:8px"><div style="flex:1"><div class="meter${tone === 'ok' ? '' : ' ' + tone}"><i style="width:${used}%"></i></div></div><span class="cell-mono" style="min-width:34px;text-align:right">${b.spent == null ? '—' : Math.round(used) + '%'}</span></div></td>
-        <td><span class="row" style="gap:7px">${switchBtn(b.paused === false, 'toggle-budget-paid', `data-id="${b.id}"`, (b.paused ? 'Enable' : 'Pause') + ' paid routes for ' + b.name)}<span class="cell-sub" style="margin-top:0">${b.paused ? 'Paused' : b.paused === false ? 'Active' : 'Not set'}</span></span></td></tr>`
+        <td class="cell-mono" data-s="text-align:right">${fmtNumber(b.requests)}</td>
+        <td class="cell-mono" data-s="text-align:right;color:var(--ink);font-weight:600">${b.spent == null ? '—' : fmtUsd(b.spent)}</td>
+        <td class="cell-mono" data-s="text-align:right">${fmtUsd(b.budget)}</td>
+        <td><div class="row" data-s="gap:8px"><div data-s="flex:1"><div class="meter${tone === 'ok' ? '' : ' ' + tone}"><i data-s="width:${used}%"></i></div></div><span class="cell-mono" data-s="min-width:34px;text-align:right">${b.spent == null ? '—' : Math.round(used) + '%'}</span></div></td>
+        <td><span class="row" data-s="gap:7px">${switchBtn(b.paused === false, 'toggle-budget-paid', `data-id="${b.id}"`, (b.paused ? 'Enable' : 'Pause') + ' paid routes for ' + b.name)}<span class="cell-sub" data-s="margin-top:0">${b.paused ? 'Paused' : b.paused === false ? 'Active' : 'Not set'}</span></span></td></tr>`
     })
     .join('')
   const summary = `<section class="panel" aria-label="Monthly budget summary">
       <div class="panel-body">
-        <div class="row-between wrap" style="align-items:flex-end;margin-bottom:12px">
-          <div><div class="usage-total-label">Spent today</div><div class="usage-total">${totalSpent == null ? '—' : fmtUsd(totalSpent)} <span style="font-size:var(--fs-body);color:var(--muted);font-weight:400">${totalBudget ? 'of ' + fmtUsd(totalBudget) + ' in agent caps' : '· no agent cap set'}</span></div></div>
-          <div class="row" style="gap:22px"><div><div class="usage-total-label">Remaining</div><div class="cell-main mono" style="font-size:var(--fs-body)">${totalBudget ? fmtUsd(totalBudget - totalSpent) : '—'}</div></div>
-          <div><div class="usage-total-label">Requests</div><div class="cell-main mono" style="font-size:var(--fs-body)">${fmtNumber(totalReq)}</div></div>
+        <div class="row-between wrap" data-s="align-items:flex-end;margin-bottom:12px">
+          <div><div class="usage-total-label">Spent today</div><div class="usage-total">${totalSpent == null ? '—' : fmtUsd(totalSpent)} <span data-s="font-size:var(--fs-body);color:var(--muted);font-weight:400">${totalBudget ? 'of ' + fmtUsd(totalBudget) + ' in agent caps' : '· no agent cap set'}</span></div></div>
+          <div class="row" data-s="gap:22px"><div><div class="usage-total-label">Remaining</div><div class="cell-main mono" data-s="font-size:var(--fs-body)">${totalBudget ? fmtUsd(totalBudget - totalSpent) : '—'}</div></div>
+          <div><div class="usage-total-label">Requests</div><div class="cell-main mono" data-s="font-size:var(--fs-body)">${fmtNumber(totalReq)}</div></div>
           ${pct == null ? pill('muted', 'No limit set') : pill(pct > 90 ? 'warn' : 'ok', Math.round(pct) + '% used')}</div>
         </div>
-        <div class="meter${pct != null && pct > 85 ? ' warn' : ''}"><i style="width:${pct == null ? 0 : pct}%"></i></div>
-        <div class="help" style="margin-top:8px">A paused budget stops paid routes for its clients, while free routes keep working.</div>
+        <div class="meter${pct != null && pct > 85 ? ' warn' : ''}"><i data-s="width:${pct == null ? 0 : pct}%"></i></div>
+        <div class="help" data-s="margin-top:8px">A paused budget stops paid routes for its clients, while free routes keep working.</div>
       </div>
     </section>`
   const budgetsPanel = `<section class="panel" aria-label="Budgets">
       ${panelHead('Budgets', 'Select a budget to change its limit or pause it')}
-      <div class="table-wrap"><table class="table" style="min-width:760px"><thead><tr><th>Budget</th><th style="text-align:right">Requests</th><th style="text-align:right">Spent</th><th style="text-align:right">Limit</th><th style="width:160px">Usage</th><th style="width:96px">Paid routes</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="table-wrap"><table class="table" data-s="min-width:760px"><thead><tr><th>Budget</th><th data-s="text-align:right">Requests</th><th data-s="text-align:right">Spent</th><th data-s="text-align:right">Limit</th><th data-s="width:160px">Usage</th><th data-s="width:96px">Paid routes</th></tr></thead><tbody>${rows}</tbody></table></div>
       <div class="panel-foot"><span>Budgets are the monthly limits this Hub enforces for its clients.</span><span class="sim-note">${icon('info', 11)} Live data</span></div>
     </section>`
   let body = ''
@@ -302,6 +302,31 @@ function clientTokenActions(c) {
   return `<button type="button" class="btn btn-sm" data-act="client-token" data-mode="create" data-id="${c.id}">Create token</button>`
 }
 
+/* Detection, registration, configuration and a verified connection are four
+   different facts, so each is shown on its own instead of being folded into a
+   single "connected" word. */
+const LIFECYCLE_STEPS = [
+  ['detected', 'Detected on this PC'],
+  ['registered', 'Registered in Hub'],
+  ['configured', 'Configured to this Hub'],
+  ['verified', 'Verified by a request'],
+]
+
+function lifecycleChips(c) {
+  const life = c.lifecycle || {}
+  return LIFECYCLE_STEPS.map(
+    ([key, label]) =>
+      `<span class="life-step${life[key] ? ' on' : ''}" title="${esc(label)}">${esc(label.split(' ')[0])}</span>`
+  ).join('')
+}
+
+function lifecycleLabel(c) {
+  const life = c.lifecycle || {}
+  return LIFECYCLE_STEPS.filter(([key]) => life[key])
+    .map(([, label]) => label)
+    .join(', ') || 'Nothing yet'
+}
+
 function clientRowHtml(c) {
   const acts = []
   if (!c.connected) acts.push(`<button type="button" class="btn btn-sm btn-primary" data-act="open-client" data-id="${c.id}">Configure</button>`)
@@ -320,6 +345,7 @@ function clientRowHtml(c) {
       </div>
       <div class="client-sub">${esc(c.kind)} · ${GATEWAY_URL}</div>
       <div class="client-sub">${c.token ? `Token ${esc(maskToken(c.token))}` : 'No token yet'} · ${esc(c.last)}</div>
+      <div class="client-life" aria-label="Lifecycle: ${lifecycleLabel(c)}">${lifecycleChips(c)}</div>
       <div class="client-sub">Last real request: ${esc(c.lastRequest || 'none yet')}</div>
       ${c.note ? `<div class="client-note">${esc(c.note)}</div>` : ''}
     </div>
@@ -386,30 +412,30 @@ function viewSecurity() {
     .join('')
   const audit = state.audit
     .map(
-      (a) => `<tr><td class="cell-mono">${esc(a.t)}</td><td>${pill(a.actor === 'Gateway' ? 'muted' : 'ok', esc(a.actor), false)}</td><td class="cell-main">${esc(a.action)}</td><td class="mono" style="font-size:var(--fs-caption)">${esc(a.target)}</td></tr>`,
+      (a) => `<tr><td class="cell-mono">${esc(a.t)}</td><td>${pill(a.actor === 'Gateway' ? 'muted' : 'ok', esc(a.actor), false)}</td><td class="cell-main">${esc(a.action)}</td><td class="mono" data-s="font-size:var(--fs-caption)">${esc(a.target)}</td></tr>`,
     )
     .join('')
   return `<div class="page">
     <div class="page-head"><div><div class="page-eyebrow">Govern</div><h1 class="page-title">Security &amp; audit</h1>
       <p class="page-sub">Key posture, privacy labels and owner changes. Keys stay in the vault and are never shown here.</p></div>
       <div class="head-actions"><button type="button" class="btn" data-act="go" data-page="settings">${icon('sliders', 15)} Settings</button></div></div>
-    <div class="panel kpi-strip" style="margin-bottom:16px">
+    <div class="panel kpi-strip" data-s="margin-bottom:16px">
       <div class="kpi"><span class="kpi-label">Provider key references</span><div class="kpi-value">${connectedProviders}</div><div class="kpi-meta">all masked · none copied out</div></div>
       <div class="kpi"><span class="kpi-label">Models with a reference</span><div class="kpi-value">${keyedModels}</div><div class="kpi-meta">resolved through a connected provider</div></div>
       <div class="kpi"><span class="kpi-label">Models without one</span><div class="kpi-value">${unkeyedModels}</div><div class="kpi-meta">${unkeyedModels ? 'their provider is not connected' : 'every model resolves through a connected provider'}</div></div>
       <div class="kpi"><span class="kpi-label">Prompt logging</span><div class="kpi-value">${state.settings.logPrompts ? 'On' : 'Off'}</div><div class="kpi-meta">configured in Settings → Privacy</div></div>
     </div>
-    <div class="two-col" style="margin-bottom:16px">
+    <div class="two-col" data-s="margin-bottom:16px">
       <section class="panel" aria-label="Privacy labels">
         ${panelHead('Privacy labels', 'Which routes may carry confidential material')}
-        <div class="table-wrap"><table class="table" style="min-width:480px"><thead><tr><th>Alias</th><th>Resolved target</th><th>Label</th><th>Provider approval</th></tr></thead><tbody>${privacy}</tbody></table></div>
+        <div class="table-wrap"><table class="table" data-s="min-width:480px"><thead><tr><th>Alias</th><th>Resolved target</th><th>Label</th><th>Provider approval</th></tr></thead><tbody>${privacy}</tbody></table></div>
         <div class="panel-foot"><span>Routing must refuse a confidential model on a provider that is not approved for it, and surface that refusal.</span></div>
       </section>
       <section class="panel" aria-label="Key handling">
         ${panelHead('Key handling', 'How credentials are treated')}
         <div class="panel-body stack">
           <div class="callout accent">${icon('shieldCheck', 16)}<span><b>Keys stay in the vault.</b> Provider keys are shown only as a masked reference and are never copied into the activity log, exports or notifications.</span></div>
-          <div class="setting-row" style="padding-top:2px"><div><div class="setting-row-label">Require a client token</div><div class="setting-row-desc">Clients must present a token before the gateway accepts requests.</div></div>${pill(state.settings.requireKey ? 'ok' : 'warn', state.settings.requireKey ? 'Required' : 'Not required')}</div>
+          <div class="setting-row" data-s="padding-top:2px"><div><div class="setting-row-label">Require a client token</div><div class="setting-row-desc">Clients must present a token before the gateway accepts requests.</div></div>${pill(state.settings.requireKey ? 'ok' : 'warn', state.settings.requireKey ? 'Required' : 'Not required')}</div>
           <div class="setting-row"><div><div class="setting-row-label">Confidential traffic</div><div class="setting-row-desc">${state.settings.confidentialRouting === 'approved_cloud' ? 'Confidential material may use the providers you approved. Credentials still stay local-only.' : 'Confidential material stays local-only and fails closed when no local model can answer.'}</div></div>${pill(state.settings.confidentialRouting === 'approved_cloud' ? 'warn' : 'ok', state.settings.confidentialRouting === 'approved_cloud' ? 'Approved providers' : 'Local only')}</div>
           <div class="setting-row"><div><div class="setting-row-label">Telemetry</div><div class="setting-row-desc">The Hub sends no usage anywhere. Telemetry stays off and cannot be enabled.</div></div>${pill('muted', 'Always off')}</div>
         </div>
@@ -417,7 +443,7 @@ function viewSecurity() {
     </div>
     <section class="panel" aria-label="Audit log">
       ${panelHead('Audit log', 'Owner and gateway changes, newest first', `<span class="result-count">${state.audit.length} recorded</span>`)}
-      <div class="table-wrap"><table class="table" style="min-width:620px"><thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th></tr></thead><tbody>${audit}</tbody></table></div>
+      <div class="table-wrap"><table class="table" data-s="min-width:620px"><thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th></tr></thead><tbody>${audit}</tbody></table></div>
       <div class="panel-foot"><span>Resets, restarts and security-relevant changes are recorded here by the Hub.</span><span class="sim-note">${icon('info', 11)} Live data</span></div>
     </section>
   </div>`
@@ -486,7 +512,7 @@ function viewSettings() {
       </div>
       <div class="setting-section"><div class="setting-head"><div class="setting-title">Defaults</div><div class="setting-desc">Used when a client does not name a model.</div></div>
         ${settingRow('Default provider', 'Preferred provider for unmatched traffic.', `<select class="select" aria-label="Default provider" data-setting="defaultProvider">${providerOpts}</select>`)}
-        ${settingRow('Default model', 'Aliases are resolved before the request is routed.', `<select class="select" style="width:280px" aria-label="Default model" data-setting="defaultModel">${defaultModelOpts}</select>`)}
+        ${settingRow('Default model', 'Aliases are resolved before the request is routed.', `<select class="select" data-s="width:280px" aria-label="Default model" data-setting="defaultModel">${defaultModelOpts}</select>`)}
       </div>`
   } else if (ui.settingsSection === 'routing') {
     body = `<div class="setting-section"><div class="setting-head"><div class="setting-title">Request handling</div><div class="setting-desc">Timeouts, retries and streaming for every route.</div></div>
@@ -494,7 +520,7 @@ function viewSettings() {
       ${settingRow('Retries per request', 'Extra attempts on the same provider before failover.', `<input class="input num mono" type="number" min="0" max="5" aria-label="Retries per request" data-setting="retries" value="${draft.retries}">`)}
       ${settingRow('Automatic retry', 'Retry a failed attempt on the same provider once.', switchBtn(draft.autoRetry, 'setting-toggle', 'data-key="autoRetry"', 'Automatic retry'))}
       ${settingRow('Stream responses', 'Stream tokens to the client as they arrive, when the client asks for it.', switchBtn(draft.streaming, 'setting-toggle', 'data-key="streaming"', 'Stream responses'))}
-      <div class="callout" style="margin-top:10px">${icon('info', 15)}<span>Failover behaviour lives on the <button type="button" class="link-accent" data-act="go" data-page="routing">Routing</button> page.</span></div>
+      <div class="callout" data-s="margin-top:10px">${icon('info', 15)}<span>Failover behaviour lives on the <button type="button" class="link-accent" data-act="go" data-page="routing">Routing</button> page.</span></div>
     </div>`
   } else if (ui.settingsSection === 'privacy') {
     body = `<div class="setting-section"><div class="setting-head"><div class="setting-title">Privacy</div><div class="setting-desc">What the gateway keeps, and what it never does.</div></div>
@@ -510,14 +536,14 @@ function viewSettings() {
       ${settingRow('Language', 'Interface language. Russian is fully translated; other languages fall back to English.', `<select class=\"select\" aria-label=\"Language\" data-setting=\"language\">${['English', 'Русский', 'Español', 'Français', 'Deutsch', 'Português (Brasil)', '中文（简体）', 'Yorùbá'].map((l) => `<option value=\"${l}\"${draft.language === l ? ' selected' : ''}>${l}</option>`).join('')}</select>`)}
     </div>
     <div class="setting-section"><div class="setting-head"><div class="setting-title">Preview</div><div class="setting-desc">A quick look at how semantic colours resolve in the current theme.</div></div>
-      <div class="row wrap" style="gap:8px">${pill('ok', 'Connected')}${pill('warn', 'Rate limited')}${pill('err', 'Failed')}${pill('muted', 'Not connected')}<button type="button" class="btn btn-sm btn-primary">Primary action</button><button type="button" class="btn btn-sm">Secondary</button></div>
+      <div class="row wrap" data-s="gap:8px">${pill('ok', 'Connected')}${pill('warn', 'Rate limited')}${pill('err', 'Failed')}${pill('muted', 'Not connected')}<button type="button" class="btn btn-sm btn-primary">Primary action</button><button type="button" class="btn btn-sm">Secondary</button></div>
     </div>`
   } else {
     body = `<div class="setting-section"><div class="setting-head"><div class="setting-title">Data source</div><div class="setting-desc">Every record on screen is read from this Hub's own database. Only interface preferences are kept in this browser.</div></div>
       ${settingRow('Export interface preferences', 'Download the preferences this browser remembers. The file contains no Hub records.', `<button type="button" class="btn btn-sm" data-act="export-state">${icon('download', 13)} Export JSON</button>`)}
       ${settingRow('Stored in this browser', 'Theme, navigation groups and the profile picture. Records stay in the Hub.', pill('muted', 'Local storage'))}
     </div>
-    <div class="setting-section"><div class="setting-head"><div class="setting-title" style="color:var(--danger)">Reset and removal</div><div class="setting-desc">Resetting clears this browser's interface preferences. Records in the Hub are untouched.</div></div>
+    <div class="setting-section"><div class="setting-head"><div class="setting-title" data-s="color:var(--danger)">Reset and removal</div><div class="setting-desc">Resetting clears this browser's interface preferences. Records in the Hub are untouched.</div></div>
       ${settingRow('Reset preferences', 'Theme, navigation groups and the profile picture return to their defaults. Records in the Hub are untouched.', `<button type="button" class="btn btn-sm btn-danger" data-act="reset-demo">${icon('undo', 13)} Reset preferences</button>`)}
     </div>`
   }
@@ -525,7 +551,7 @@ function viewSettings() {
   return `<div class="page">
     <div class="page-head"><div><div class="page-eyebrow">Workspace</div><h1 class="page-title">Settings</h1>
       <p class="page-sub">Gateway behaviour, defaults and the preferences this browser remembers.</p></div>
-      <div class="head-actions"><div class="savebar"><span class="help" id="settingsDirtyText" style="margin-right:4px">${dirty ? 'Unsaved changes' : 'All changes saved'}</span>
+      <div class="head-actions"><div class="savebar"><span class="help" id="settingsDirtyText" data-s="margin-right:4px">${dirty ? 'Unsaved changes' : 'All changes saved'}</span>
         <button type="button" class="btn btn-sm" id="settingsDiscard" data-act="settings-discard"${dirty ? '' : ' disabled'}>Discard</button>
         <button type="button" class="btn btn-sm btn-primary" id="settingsSave" data-act="settings-save"${dirty ? '' : ' disabled'}>${icon('save', 13)} Save changes</button></div></div></div>
     <div class="settings-layout">

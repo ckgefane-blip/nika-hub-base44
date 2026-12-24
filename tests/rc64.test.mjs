@@ -10,7 +10,7 @@ const HUB2 = require(path.join(ROOT, 'src/hub2.js'));
 const PIN = require(path.join(ROOT, 'src/pinned.js'));
 let pass=0,fail=0;
 async function t(n,fn){try{await fn();pass++;console.log('PASS',n);}catch(e){fail++;console.log('FAIL',n,'-',e.message);}}
-await t('version rc64',()=>assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT,'package.json'),'utf8')).version,'1.0.0-rc.74'));
+await t('version rc64',()=>assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT,'package.json'),'utf8')).version,'1.0.0-rc.76'));
 await t('SSRF private/metadata/numeric blocked, loopback only when allowed',async()=>{
   await assert.rejects(()=>PIN.resolveValidated('http://169.254.169.254/'),/metadata/);
   await assert.rejects(()=>PIN.resolveValidated('http://10.0.0.5/'),/private/);

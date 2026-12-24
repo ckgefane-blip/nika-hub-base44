@@ -370,6 +370,13 @@ function liveData(db, port, setting) {
         endpoint: 'http://127.0.0.1:' + port,
         token: tokenAgg[c.id] ? 'nik_••••' + (tokenAgg[c.id].suffix || '') : '',
         tokenCount: tokenAgg[c.id] ? tokenAgg[c.id].n : 0,
+        /* Four separate lifecycle facts, never collapsed into one claim: the
+           agent is installed on this PC (detected), it has a row in this Hub
+           (registered), its own config points here with a Hub token
+           (configured), and a real request through the Hub proved it
+           (verified). */
+        lifecycle: { detected: true, registered: true,
+          configured: !!(hasToken || lr || auto.status === 'connected'), verified },
         trafficVerified: verified, requestCount: traffic ? traffic.n : 0,
         last: c.last_seen || (traffic && traffic.last) || 'Not connected',
         lastSeen: c.last_seen || null,

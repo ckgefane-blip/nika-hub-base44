@@ -1,7 +1,11 @@
 'use strict';
 // Wave 5: security, quality scoring, agent profiles/budgets.
 const HEADERS={'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer',
- 'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+ /* F-15: no 'unsafe-inline' for scripts or styles. A page that needs an inline
+    <style> or <script> gets a per-response nonce (src/server.js), and the
+    console's own view declarations are applied through the CSSOM
+    (public/redesign/app/56-style-apply.js). */
+ 'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
  'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Resource-Policy':'same-origin',
  'Permissions-Policy':'camera=(), microphone=(), geolocation=(), payment=()','Cache-Control':'no-store'};
 function redact(s){return String(s??'')

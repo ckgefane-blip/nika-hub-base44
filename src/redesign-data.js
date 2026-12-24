@@ -383,6 +383,13 @@ function buildHubData(db, port, setting) {
     last: str(c.last) || 'Not connected',
     requests: num(c.requestCount) || 0,
     note: str(c.note),
+    /* detection / registration / configuration / verified connection */
+    lifecycle: {
+      detected: !!(c.lifecycle && c.lifecycle.detected),
+      registered: !!(c.lifecycle && c.lifecycle.registered),
+      configured: !!(c.lifecycle && c.lifecycle.configured),
+      verified: !!(c.lifecycle && c.lifecycle.verified),
+    },
   }));
 
   /* ----- notifications: real alerts, read state included ----- */

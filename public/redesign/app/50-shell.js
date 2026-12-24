@@ -38,7 +38,7 @@ function viewForPage() {
 function wsPopoverHtml() {
   return `<div class="popover left" role="menu" aria-label="Workspace menu">
     <div class="pop-head">Workspace</div>
-    <div class="pop-item" style="cursor:default"><span class="ws-av">P</span><span style="min-width:0;flex:1"><span class="ws-name">Personal workspace</span><span class="ws-sub">Local gateway</span></span>${pill('ok', 'Current')}</div>
+    <div class="pop-item" data-s="cursor:default"><span class="ws-av">P</span><span data-s="min-width:0;flex:1"><span class="ws-name">Personal workspace</span><span class="ws-sub">Local gateway</span></span>${pill('ok', 'Current')}</div>
     <div class="pop-note">One local workspace on this machine. Team workspaces are not part of this Hub.</div>
     <div class="pop-sep"></div>
     <button type="button" class="pop-item" data-act="open-guide">${icon('book', 15)} User guide</button>
@@ -53,7 +53,7 @@ function notificationsHtml() {
         .map((n) => {
           const warn = n.kind === 'warn'
           return `<button type="button" class="note-item${n.read ? ' read' : ''}" data-act="note-open" data-id="${n.id}"><span class="note-ico ${warn ? 'warn' : 'info'}">${icon(warn ? 'alert' : 'info', 13)}</span>
-            <span style="min-width:0;flex:1"><span class="note-title">${!n.read ? '<span class="unread" aria-hidden="true"></span>' : ''}${esc(n.title)}</span><span class="note-desc">${esc(n.desc)}</span></span></button>`
+            <span data-s="min-width:0;flex:1"><span class="note-title">${!n.read ? '<span class="unread" aria-hidden="true"></span>' : ''}${esc(n.title)}</span><span class="note-desc">${esc(n.desc)}</span></span></button>`
         })
         .join('')
     : '<div class="pop-note">You are all caught up. New alerts would appear here.</div>'
@@ -70,7 +70,7 @@ function avatarPopoverHtml() {
   const face = p.avatar ? `<img src="${esc(p.avatar)}" alt="">` : esc(initialsOf(p.name))
   return `<div class="popover narrow" role="menu" aria-label="Account menu">
     <div class="pop-head">Owner</div>
-    <div class="pop-item" style="cursor:default"><span class="ws-av">${face}</span><span style="min-width:0"><span class="ws-name">${esc(p.name)}</span><span class="ws-sub">${esc(p.role)}</span></span></div>
+    <div class="pop-item" data-s="cursor:default"><span class="ws-av">${face}</span><span data-s="min-width:0"><span class="ws-name">${esc(p.name)}</span><span class="ws-sub">${esc(p.role)}</span></span></div>
     <div class="pop-sep"></div>
     <button type="button" class="pop-item" data-act="open-profile">${icon('users', 15)} Profile</button>
     <button type="button" class="pop-item" data-act="go" data-page="settings">${icon('gear', 15)} Settings</button>
@@ -104,7 +104,7 @@ function sidebarHtml() {
       <button type="button" class="collapse-btn" aria-label="${state.collapsed ? 'Expand sidebar' : 'Collapse sidebar'}" title="${state.collapsed ? 'Expand sidebar' : 'Collapse sidebar'}" data-act="toggle-collapse">${icon('panelLeft', 16)}</button>
     </div>
     <div class="pop-anchor">
-      <button type="button" class="ws-btn" aria-haspopup="menu" aria-expanded="${ui.popover === 'ws'}" data-act="toggle-pop" data-pop="ws"><span class="ws-av">P</span><span style="min-width:0;flex:1"><span class="ws-name">Personal workspace</span><span class="ws-sub">Local gateway</span></span><span class="ws-chev">${icon('chevronDown', 14)}</span></button>
+      <button type="button" class="ws-btn" aria-haspopup="menu" aria-expanded="${ui.popover === 'ws'}" data-act="toggle-pop" data-pop="ws"><span class="ws-av">P</span><span data-s="min-width:0;flex:1"><span class="ws-name">Personal workspace</span><span class="ws-sub">Local gateway</span></span><span class="ws-chev">${icon('chevronDown', 14)}</span></button>
       ${ui.popover === 'ws' ? wsPopoverHtml() : ''}
     </div>
     <nav class="side-nav" aria-label="Primary">
@@ -206,4 +206,7 @@ function afterPaint(o) {
   if (state.page === 'settings') syncSettingsBar()
   /* One page control for every record collection on the page just painted. */
   if (window.NikaPager) NikaPager.mount(document.getElementById('app'))
+  /* Declarations the views carry as data-s are applied here, inside the paint,
+     so no view is ever shown unstyled (style-src allows no inline styles). */
+  if (window.NikaStyle) NikaStyle.applyTree(document.getElementById('app'))
 }
