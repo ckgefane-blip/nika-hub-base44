@@ -1869,7 +1869,8 @@ p {
   gap: 8px;
   width: 100%;
   max-width: 232px;
-  padding: 9px 11px;
+  min-height: 58px;
+  padding: 12px;
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--surface);
@@ -1882,7 +1883,8 @@ p {
   transform: translateY(-1px);
 }
 .map-providers .map-node {
-  padding: 8px 11px;
+  min-height: 58px;
+  padding: 12px;
 }
 .map-node.is-dim {
   opacity: 0.55;
