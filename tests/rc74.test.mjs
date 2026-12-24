@@ -27,7 +27,7 @@ t('EstimatedSize matches the measured rc76 payload', () =>
 t('installer docs record the rc77 artifact and its source commit', () => {
   const d = read('docs/WINDOWS-INSTALLER.md');
   assert.ok(d.includes('NIKA-AI-HUB-Setup-1.0.0-rc.77.exe'), 'artifact name');
-  assert.ok(d.includes('be74c422c3ad884bd01bb8ea6c94beb055add7b9ac049938f57427a248dc67f8'), 'sha256');
+  assert.ok(d.includes('eda15845561dfea3ad4db61471149699c3f5c164d99d6a2fd7cf49e8a77647a5'), 'published sha256');
   assert.ok(d.includes('78fb6cf'), 'source commit');
 });
 

@@ -1,12 +1,23 @@
 # NIKA AI HUB — Windows installer build (exact steps)
 
-Honest status: the installer builds and is genuinely self-contained. The
-current artifact is `NIKA-AI-HUB-Setup-1.0.0-rc.77.exe`
-(120,106,146 bytes, sha256
-be74c422c3ad884bd01bb8ea6c94beb055add7b9ac049938f57427a248dc67f8),
-built from the `rc77-installer-branding` tree (commit 78fb6cf plus the
-rc.77 lifecycle and version changes) with the keyless-provider
-lifecycle fix included in the packaged `src/`. It embeds the complete
+Honest status: the installer builds, is genuinely self-contained, and is
+published. The current release artifact is
+`NIKA-AI-HUB-Setup-1.0.0-rc.77.exe` — **120,128,128 bytes**, sha256
+`eda15845561dfea3ad4db61471149699c3f5c164d99d6a2fd7cf49e8a77647a5` — served at
+https://github.com/ckgefane-blip/nika-hub-base44/releases/download/v1.0.0-rc.77/NIKA-AI-HUB-Setup-1.0.0-rc.77.exe
+and described by the update manifest at
+https://github.com/ckgefane-blip/nika-hub-base44/releases/latest/download/update-manifest.json
+(both values are what the published manifest carries, re-measured from the
+downloaded file). It is built from the `rc77-installer-branding` tree (commit
+6cb7ef0, parent 78fb6cf) with the keyless-provider lifecycle fix included in
+the packaged `src/`.
+
+The artifact the earlier build environment produced (120,106,146 bytes, sha256
+`be74c422…dc67f8`) was **not** recoverable: it was git-ignored, no release or
+CI artifact ever held it, and that environment no longer exists. The published
+file is a fresh build of the same commit, so its bytes differ slightly; the
+manifest and this document carry the measured values of the file actually
+served. It embeds the complete
 Electron 45.8.2 runtime and the packaged `app.asar`; it installs with
 no network access and needs no separately installed Node.js, Electron
 or npm dependencies. The previous one,
@@ -77,8 +88,11 @@ the Electron installer bundles its runtime and does not.
 
 ## Standalone check (what was actually verified for rc.77)
 
-Everything below was measured on the rc.77 artifact in this repository's
-build environment, not assumed:
+Everything below was measured on the rc.77 artifact built in the earlier build
+environment (120,106,146 bytes), not assumed. The published rebuild is the same
+commit, payload and script — its payload measures 379,352,061 bytes against the
+recorded `du -sk` 370,584 KiB — so the archive listing below describes the same
+payload; only the NSIS container bytes differ (120,128,128 bytes published).
 
 1. **The payload is inside the exe.** `7z l` on the installer reports an
    NSIS-3 archive holding 86 entries / 119,927,281 bytes: 78 application files
@@ -118,11 +132,23 @@ build environment, not assumed:
 The Hub already has one update mechanism; a release is published by giving it
 its manifest. Nothing else is needed and no second system was added.
 
+**Automated (standard route): `.github/workflows/release-windows-installer.yml`.**
+A push that touches that workflow file (or a manual *Run workflow*) builds the
+installer with the Linux route below, publishes a GitHub Release tagged
+`v<version>` with the `.exe`, generates `update-manifest.json` from that file
+with `scripts/release-manifest.mjs`, uploads it to the same release, then
+downloads both back through `releases/latest/download/…` to prove they answer.
+`GITHUB_TOKEN` with `contents: write` is the only credential; no host outside
+the owner's own repository is involved. Because the feed is
+`releases/latest/download/update-manifest.json`, a later release moves the feed
+with no re-configuration.
+
+**Manual route (if the workflow is unavailable).** Do the same steps by hand:
+
 1. **Build the installer** with the steps above. The artifact is git-ignored
    (`release/`), so it is never committed.
-2. **Upload the `.exe`** to the release distribution location (any static
-   https host the owner controls — the same place earlier installers were
-   published). Note its public URL.
+2. **Upload the `.exe`** to a static https host the owner controls. Note its
+   public URL.
 3. **Generate the manifest** from the real artifact, so the hash is measured,
    not typed:
    ```
@@ -134,11 +160,16 @@ its manifest. Nothing else is needed and no second system was added.
    ```
    It writes `version`, `platform`, `download_url`, `sha256`, `size`, `notes`
    and `published_at` — exactly the fields `src/wave4.js checkUpdate()` reads.
-4. **Publish the manifest** at the feed URL an installed Hub checks. Either
-   replace the file behind the built-in default feed id
-   (`DEFAULT_UPDATE_MANIFEST` in `src/server.js`) or set the feed in
-   Settings & System → *Update feed manifest URL*. The feed must be a stable
-   https URL: never a Base44 development-session URL.
+4. **Publish the manifest** at the feed URL an installed Hub checks. The
+   built-in default is `DEFAULT_UPDATE_MANIFEST` in `src/server.js` — since
+   rc.77 that is this repository's
+   `releases/latest/download/update-manifest.json` — and a feed set in
+   Settings & System → *Update feed manifest URL* overrides it. The feed must
+   be a stable https URL: never a development-session URL. An **already
+   installed rc.76** still carries the older built-in feed it shipped with, so
+   on that one installation paste the manifest URL once into Settings & System
+   → *Update feed manifest URL*; every installation from rc.77 on needs no
+   configuration at all.
 5. **Verify with an older install.** An installed rc.76 instance pointed at the
    new manifest reports `update_available` and the bell shows
    `Update available: 1.0.0-rc.77`; selecting it downloads the installer,
@@ -146,16 +177,24 @@ its manifest. Nothing else is needed and no second system was added.
    the owner's explicit click. Owner data in `%APPDATA%\NIKA AI HUB\data` is
    never touched.
 
-Verified for rc.77 in this repository's environment, with an installed rc.76
-tree pointed at a local feed serving the real artifact:
+Verified for rc.77 against the **published https feed** (not a local mock), by
+running the app's own server from the rc.76 tree (commit 78fb6cf) and from the
+rc.77 tree and driving `GET /api/update/check`, the bell notification table and
+`POST /api/update/apply`:
 
 | check | result |
 |---|---|
-| rc.76 install vs rc.77 manifest | `status: update_available`, `show_in_bell: true`, `latest: 1.0.0-rc.77` |
-| bell notification record | `Update available: 1.0.0-rc.77` (kind `update_available`, unread) |
-| manifest at the installed version | `status: up_to_date`, `show_in_bell: false` — no false notification |
-| manifest with a wrong SHA-256 | `502 checksum_mismatch` — nothing downloaded or installed |
-| manifest with the real SHA-256 | downloaded 120,106,146 bytes, hash `be74c422…dc67f8` matched, `launched: false` (explicit owner action only) |
+| published manifest (https) | `version 1.0.0-rc.77`, `platform win32-x64`, `size 120128128`, `sha256 eda15845…7647a5`, `download_url` → the release asset |
+| published installer (https) | `200 application/octet-stream`, downloaded 120,128,128 bytes, sha256 `eda15845561dfea3ad4db61471149699c3f5c164d99d6a2fd7cf49e8a77647a5` — equal to the manifest |
+| rc.76 install vs the published feed | `status: update_available`, `current 1.0.0-rc.76`, `latest 1.0.0-rc.77`, `show_in_bell: true` |
+| bell notification record | `Update available: 1.0.0-rc.77` (kind `update_available`, unread, page `settings`) |
+| rc.76 apply against the published feed | downloaded 120,128,128 bytes, SHA-256 and size matched, `launched: false` (explicit owner action only) |
+| rc.77 vs the published feed (built-in default) | `status: up_to_date`, `show_in_bell: false`, no notification created |
+| rc.76 with the older built-in feed it shipped with | `status: up_to_date` (`latest 1.0.0-rc.72`, the stale Drive manifest) — this is why the bell stayed silent before publication |
+
+An earlier run also proved the refusal paths against a local feed: a manifest
+with a wrong SHA-256 gives `502 checksum_mismatch` and nothing is downloaded or
+installed.
 
 ## Remaining internet requirements (after installation)
 
