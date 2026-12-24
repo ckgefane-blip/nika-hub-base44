@@ -57,6 +57,14 @@ await t('F-15: the policy has no unsafe-inline and no unsafe-eval', () => {
     CSP.includes("form-action 'self'") && CSP.includes("default-src 'self'"), CSP);
 });
 
+await t('F-15: the policy allows the inlined console fonts', () => {
+  /* src/redesign.js inlines the Inter woff2 files as data: URIs in the served
+     stylesheet; without font-src data: the browser blocks every one of them
+     and the console renders in a fallback face. */
+  assert.ok(/font-src 'self' data:(;|$)/.test(CSP), CSP);
+  assert.ok(read('src/redesign.js').includes('data:font/woff2;base64,'), 'fonts are inlined');
+});
+
 await t('F-15: both served pages nonce their script and style elements', () => {
   const srv = read('src/server.js');
   assert.ok(srv.includes(`.replace("style-src 'self'","style-src 'self' 'nonce-"+nonce+"'")`), 'style nonce in the policy');

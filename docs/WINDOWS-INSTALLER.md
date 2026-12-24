@@ -1,11 +1,14 @@
 # NIKA AI HUB — Windows installer build (exact steps)
 
-Honest status: the installer builds. The current artifact is
-`NIKA-AI-HUB-Setup-1.0.0-rc.76.exe` (120,103,593 bytes, sha256
-f3268bddcd1691dbf8f58d5fae56a4834c56284144ba8b39576b22f64cacd598),
-built from the rc76-development tree at commit `659453a` plus the
-in-branch fix to `public/redesign/app/56-style-apply.js` that this
-artifact was rebuilt for. The previous one,
+Honest status: the installer builds and is genuinely self-contained. The
+current artifact is `NIKA-AI-HUB-Setup-1.0.0-rc.76.exe`
+(120,104,585 bytes, sha256
+f5c99de5bd203bde3101cc0d712d4b798ebc813dfb68472e4e757d5ad1e64e11),
+built from the rc76-development tree with the `56-style-apply.js`
+declaration fix and the `font-src 'self' data:` policy correction. It
+embeds the complete Electron 45.8.2 runtime and the packaged
+`app.asar`; it installs with no network access and needs no separately
+installed Node.js, Electron or npm dependencies. The previous one,
 `NIKA-AI-HUB-Setup-1.0.0-rc.74.exe` (120,099,332 bytes, sha256
 3f25b286b2da85f0069e02b3bb3983c4c3dc37325d6b9d82bd8f665cbe099b81,
 commit 2922ed5), was produced from the rc.74 tree with the Linux route
@@ -71,7 +74,54 @@ No particular PC or GPU is required; local models need their own
 extra RAM/disk. The portable zip additionally needs Node.js 24+;
 the Electron installer bundles its runtime and does not.
 
-## Linux build route (used for the rc.73 and rc.74 installers)
+## Standalone check (what was actually verified for rc.76)
+
+Everything below was measured on the rc.76 artifact, not assumed:
+
+1. **The payload is inside the exe.** `7z l` on the installer reports an
+   NSIS-3 Unicode archive (LZMA:22) holding 86 entries / 119,924,714 bytes:
+   `NIKA AI HUB.exe` (250,922,496 bytes unpacked), `ffmpeg.dll`,
+   `d3dcompiler_47.dll`, `dxcompiler.dll`, `vk_swiftshader.dll`,
+   `vulkan-1.dll`, `resources.pak`, `icudtl.dat`, `snapshot_blob.bin`,
+   `v8_context_snapshot.bin`, 55 `locales/*.pak`, `LICENSES.chromium.html`,
+   `resources/app.asar` (4,203,424 bytes) and `Uninstall.exe`. No download
+   plugin (`NSISdl`, `inetc`, `InLoad`) is compiled into it — the script uses
+   `File /r "${UNPACKED}/*.*"`, so nothing is fetched at install time.
+2. **It installs offline.** In a clean Wine prefix with the container network
+   disabled, `NIKA-AI-HUB-Setup-1.0.0-rc.76.exe /S` produced 81 files /
+   370,724 KB in `%LOCALAPPDATA%\Programs\NIKA AI HUB`, with **zero** payload
+   files missing against the archive listing, the install marker file, the
+   Start Menu shortcut and the uninstall registration. Re-running the same
+   installer over that install repaired it in place with the same complete
+   tree.
+3. **The packaged app runs on the bundled runtime.** Starting
+   `resources/app.asar` with the bundled Electron 45.8.2 (offline) brought the
+   local gateway up: `/healthz` 200, the console page 200 (789,956 bytes),
+   CSP `script-src 'self' 'nonce-…'; style-src 'self' 'nonce-…'; img-src
+   'self' data:; font-src 'self' data:`, and **0** page errors. The app has no
+   npm dependencies (only Node built-ins, including `node:sqlite`), so the
+   packaged tree is the whole runtime.
+4. **Not verified here:** launching the installed app on Windows itself. Wine
+   8 cannot execute Electron 45 (the process dies with an unhandled exception
+   before its first window), so the installed-app launch and the Windows
+   install/upgrade/repair/uninstall screens still need a real Windows machine.
+   The artifact is also **unsigned**.
+
+## Remaining internet requirements (after installation)
+
+Installation and local operation need no network. The Hub still reaches the
+internet only when you ask it to:
+
+- **Provider traffic.** Requests you send through the Hub go to the provider
+  you configured (Anthropic, OpenAI, Groq, …) — that is the point of the
+  gateway and needs a working connection and a provider key.
+- **Update check.** The app asks for a release manifest at launch; offline it
+  logs `Update check: check_failed` and continues normally.
+- **Client discovery.** Detected coding agents (Claude Desktop, Grok Build,
+  Jael) are found locally; anything they themselves call needs their own
+  network access.
+
+
 
 Cross-building the `dir` target needs no Wine: electron-builder only
 unpacks the Windows Electron zip, and `makensis` (Debian package `nsis`)
@@ -84,10 +134,16 @@ at `/project`:
    finish the download with `node node_modules/electron/install.js`.
 3. `npx electron-builder --win dir --x64 --config electron/electron-builder.json`
    → `dist/win-unpacked/` with `NIKA AI HUB.exe`.
-4. `cd electron && makensis -DUNPACKED=../dist/win-unpacked -DOUTFILE=../release/NIKA-AI-HUB-Setup-1.0.0-rc.74.exe installer.nsi`
+4. `cd electron && makensis -DUNPACKED=../dist/win-unpacked -DOUTFILE=../release/NIKA-AI-HUB-Setup-1.0.0-rc.76.exe installer.nsi`
    - The `EstimatedSize` define in `installer.nsi` is the measured
-     `du -sk dist/win-unpacked` of that payload (370,564 KB for rc.74);
+     `du -sk dist/win-unpacked` of that payload (370,580 KB for rc.76);
      update it when the payload changes size.
+   - The custom Yoruba language line is Windows-authored:
+     `MUI_LANGUAGEEX "${__FILEDIR__}/lang" "Yoruba"` is joined by the NSIS
+     macro with a backslash, which Linux cannot resolve. For a Linux build,
+     create the literal-name symlink it asks for first, and delete it after:
+     `ln -sf lang/Yoruba.nlf 'electron/lang\Yoruba.nlf'`. On Windows this
+     step is not needed.
 
 Payload facts worth keeping: Electron 45.8.2 carries Node 24.24.0, so
 `node:sqlite` (the Hub's database) works inside the packaged app — checked
