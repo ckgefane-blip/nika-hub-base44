@@ -2,18 +2,22 @@
 
 Honest status: the installer builds, is genuinely self-contained, and is
 published. The current release artifact is
-`NIKA-AI-HUB-Setup-1.0.0-rc.78.exe` — **120,097,967 bytes**, sha256
-`0a396635049e3c1f9c1f970585c55b0321140e5d9e2ef2e2b70ccfacc03f024d` — served at
-https://github.com/ckgefane-blip/nika-hub-base44/releases/download/v1.0.0-rc.78/NIKA-AI-HUB-Setup-1.0.0-rc.78.exe
+`NIKA-AI-HUB-Setup-1.0.0-rc.79.exe` — **120,098,436 bytes**, sha256
+`8f04de2d498c8081dc21642879b77a9f977ce5a1aaa0def147f679ba378c87e6` — served at
+https://github.com/ckgefane-blip/nika-hub-base44/releases/download/v1.0.0-rc.79/NIKA-AI-HUB-Setup-1.0.0-rc.79.exe
 and described by the update manifest at
 https://github.com/ckgefane-blip/nika-hub-base44/releases/latest/download/update-manifest.json
 (both values are what the published manifest carries, re-measured from the
-downloaded file). It is built from the `rc77-installer-branding-2` tree (commit
-a50350a) by the `release-windows-installer` workflow, and carries the branded
-installer and uninstaller, the local owner sign-in and the first-run
-onboarding. The rc.77 artifact it replaces (120,128,128 bytes, sha256
-`eda15845…7647a5`, built from commit 6cb7ef0) stays downloadable from
-`v1.0.0-rc.77`.
+downloaded file, and match the digest GitHub computed for the uploaded asset).
+It is built from the `rc77-installer-branding-2` tree (commit 4dcceb9) by the
+`release-windows-installer` workflow, and carries the branded installer and
+uninstaller, the local owner sign-in with its create-account entry point, and
+the first-run onboarding. Extracting the published file with `7z` yields 86
+files / 379,988,898 bytes: `NIKA AI HUB.exe`, `Uninstall.exe`,
+`resources/app.asar` (version `1.0.0-rc.79`) and the whole Electron runtime.
+The rc.78 artifact it replaces (120,097,967 bytes, sha256
+`0a396635…3f024d`, built from commit a50350a) stays downloadable from
+`v1.0.0-rc.78`.
 
 The artifact the earlier build environment produced (120,106,146 bytes, sha256
 `be74c422…dc67f8`) was **not** recoverable: it was git-ignored, no release or
@@ -242,6 +246,27 @@ The three delivery rows were produced by calling the app's own
 `checkUpdate()` (`src/wave4.js`) from the packaged source against the live
 `releases/latest` URL, so they exercise the same code path the bell and
 Settings & System use.
+
+## Delivery evidence for rc.79 (measured on this tree)
+
+Re-verified for rc.79 against the **published https feed**, after the
+`release-windows-installer` run for commit `4dcceb9` published `v1.0.0-rc.79`:
+
+| check | result |
+|---|---|
+| release `v1.0.0-rc.79` | published (not draft, not prerelease), assets `NIKA-AI-HUB-Setup-1.0.0-rc.79.exe` and `update-manifest.json` |
+| published manifest, read by the app from `releases/latest` | `version 1.0.0-rc.79`, `platform win32-x64`, `size 120098436`, `sha256 8f04de2d…87e6`, `download_url` → the release asset |
+| uploaded asset digest reported by GitHub | `sha256:8f04de2d498c8081dc21642879b77a9f977ce5a1aaa0def147f679ba378c87e6`, size 120098436 — identical to the manifest |
+| installer downloaded by the app's own updater (no credentials) | 120,098,436 bytes, SHA-256 verified by `POST /api/update/apply`, which answered `downloaded: true` |
+| extracted payload | 86 files, 379,988,898 bytes: `NIKA AI HUB.exe`, `Uninstall.exe`, `resources/app.asar` (version `1.0.0-rc.79`, `id="tabSetup"`), the Electron runtime; installer bitmaps navy with teal bars |
+| rc.78 install vs the published feed | `status: update_available`, `latest 1.0.0-rc.79`, `show_in_bell: true`, and an `update_available` row in `/api/notifications` |
+| Update now | progress 27 % → 75 % → 100 %, then `downloaded: true`; the automatic launch answers `launched: false` ("Automatic install launch is Windows-only") |
+
+Not verified, because this build environment is Linux: running the Setup on
+Windows, the in-place upgrade of an existing installation, and the updater's
+automatic installer launch. The installer script's upgrade rules are covered by
+`tests/rc72-upgrade.test.mjs` (5 passed), and owner data lives in
+`%APPDATA%\NIKA AI HUB\data`, outside the program files.
 
 ## Remaining internet requirements (after installation)
 

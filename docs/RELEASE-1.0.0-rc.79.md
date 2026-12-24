@@ -96,7 +96,7 @@ Gaps found and fixed in both themes:
   ink, capacity/status on semantic tokens, logo artwork used as delivered, and
   all four installer/uninstaller bitmaps navy with teal bars.
 - Full suite in the app container: **all 34 `tests/*.test.mjs` exited 0**
-  (rc72-upgrade 5/5, rc77 13/13, rc79 4/4, rc79-brand 9/9, classifier 53/53,
+  (rc72-upgrade 5/5, rc77 13/13, rc79 5/5, rc79-brand 10/10, classifier 53/53,
   provider-lifecycle 15/15, rc49 31/31, router2 17/17 …) and `tests/run.mjs`
   reported **52 passed, 0 failed**.
 - Running app, signed in as the sandbox owner: dark `html`/`body`
@@ -104,6 +104,32 @@ Gaps found and fixed in both themes:
   `rgb(245,248,250)` (Cloud) with `rgb(11,31,51)` ink; Inter in both; the
   sign-in primary button computes `rgb(11,31,51)` navy ink on teal; the
   onboarding "Getting started" step 1 renders in both themes.
+- Sign-in entry points, driven in the running app at 884 px: the card shows a
+  Sign in / Create account switch; clicking Create account changed the heading
+  to "Create your owner account", the label to "Owner name", the button to
+  "Create account and open NIKA Hub", the password autocomplete to
+  `new-password`, and revealed the repeat-password field and its rules; Sign in
+  reverted every one of them. No console errors, no horizontal overflow.
+- Installer payload, extracted with `7z` from the published file:
+  86 files, 379,988,898 bytes unpacked, containing `NIKA AI HUB.exe`,
+  `Uninstall.exe`, `resources/app.asar`, `resources.pak`, `icudtl.dat`,
+  `ffmpeg.dll` and the rest of the Electron runtime — the app runs with no
+  Node.js, npm or Electron installed on the machine. `resources/app.asar`
+  carries `1.0.0-rc.79`, `"main": "electron/main.js"`, `id="tabSetup"`,
+  "Create account and open NIKA Hub" and "This Hub already has an owner
+  account.", so the published build really contains this release's sign-in
+  change. The installer's `modern-wizard.bmp` (164×314) and
+  `modern-header.bmp` (150×57) both start at `11,31,51` and carry the
+  `23,195,174` logo bars.
+- In-app update, from an rc.78 installation of the same code against the real
+  public feed: `/api/update/check` answered `update_available`, current
+  `1.0.0-rc.78`, latest `1.0.0-rc.79`, size `120098436`, sha256 `8f04de2d…87e6`,
+  `show_in_bell: true`, and `/api/notifications` held the matching
+  `update_available` bell entry. `POST /api/update/apply` then downloaded the
+  installer, reported progress (27 % → 75 % → 100 %), verified its size and
+  SHA-256, and answered `downloaded: true`. The automatic launch answered
+  `launched: false` with "Automatic install launch is Windows-only" — that step
+  needs Windows.
 
 ## Tag provenance defect (reported, not silently fixed)
 
@@ -119,9 +145,26 @@ undone here rather than rewritten silently.
 | | |
 |---|---|
 | File | `NIKA-AI-HUB-Setup-1.0.0-rc.79.exe` |
-| Size and SHA-256 | published in this release's `update-manifest.json`, measured from the published file itself (never typed) |
+| Download | https://github.com/ckgefane-blip/nika-hub-base44/releases/download/v1.0.0-rc.79/NIKA-AI-HUB-Setup-1.0.0-rc.79.exe |
+| Size | **120,098,436 bytes** |
+| SHA-256 | `8f04de2d498c8081dc21642879b77a9f977ce5a1aaa0def147f679ba378c87e6` |
+| Built from | branch `rc77-installer-branding-2`, commit `4dcceb9` |
+| Update manifest | https://github.com/ckgefane-blip/nika-hub-base44/releases/latest/download/update-manifest.json |
 | PE FileVersion / ProductVersion | `1.0.0.79` |
 | Signing | **unsigned** — no Authenticode certificate exists, so SmartScreen will warn |
+
+The size and SHA-256 above are the values the published manifest carries,
+re-measured from the downloaded file (and identical to the digest GitHub
+computed for the uploaded asset). `scripts/release-manifest.mjs` derives both
+from the compiled artifact, so they are never typed by hand.
+
+Not verified here, because this build environment is Linux: running the Setup on
+Windows, the in-place upgrade of an existing installation, and the updater's
+automatic installer launch. The installer script's upgrade rules (adopt the
+recorded install location, never launch the old uninstaller, never delete or
+write the owner-data folder) are covered by `tests/rc72-upgrade.test.mjs`
+(5 passed), and owner data lives in `%APPDATA%\NIKA AI HUB\data`, outside the
+program files.
 
 The progress bar uses a classic (non-themed) bar so the teal fill is honoured
 where Windows allows it; Windows 10/11 with themes on can still draw the system
