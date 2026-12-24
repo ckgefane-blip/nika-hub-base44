@@ -204,4 +204,6 @@ function afterPaint(o) {
   if (state.page === 'usage') bindUsageChart()
   syncTrafficTimer()
   if (state.page === 'settings') syncSettingsBar()
+  /* One page control for every record collection on the page just painted. */
+  if (window.NikaPager) NikaPager.mount(document.getElementById('app'))
 }
