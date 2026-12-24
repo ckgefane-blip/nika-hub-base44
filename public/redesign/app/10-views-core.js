@@ -48,20 +48,20 @@ function viewOverview() {
   if (limited.length)
     attention.push(`<button type="button" class="attention-item" data-act="open-provider" data-id="${limited[0].id}">
       <span class="attention-ico warn">${icon('alert', 14)}</span>
-      <span style="min-width:0"><span class="attention-title">${esc(limited.map((p) => providerName(p.id)).join(' and '))} ${limited.length > 1 ? 'are' : 'is'} rate limiting</span>
+      <span data-s="min-width:0"><span class="attention-title">${esc(limited.map((p) => providerName(p.id)).join(' and '))} ${limited.length > 1 ? 'are' : 'is'} rate limiting</span>
       <span class="attention-desc">The provider is refusing some requests. Auto fails over to a healthy route.</span></span>
       <span class="attention-arrow">${icon('chevronRight', 15)}</span></button>`)
   pending.forEach((p) => {
     attention.push(`<button type="button" class="attention-item" data-act="open-provider" data-id="${p.id}">
       <span class="attention-ico info">${icon('clock', 14)}</span>
-      <span style="min-width:0"><span class="attention-title">${esc(providerName(p.id))} is waiting for verification</span>
+      <span data-s="min-width:0"><span class="attention-title">${esc(providerName(p.id))} is waiting for verification</span>
       <span class="attention-desc">The key is saved. It stays pending until the first request succeeds.</span></span>
       <span class="attention-arrow">${icon('chevronRight', 15)}</span></button>`)
   })
   if (unapproved.length)
     attention.push(`<button type="button" class="attention-item" data-act="open-discovery">
       <span class="attention-ico info">${icon('sparkles', 14)}</span>
-      <span style="min-width:0"><span class="attention-title">${unapproved.length} discovered models await approval</span>
+      <span data-s="min-width:0"><span class="attention-title">${unapproved.length} discovered models await approval</span>
       <span class="attention-desc">Nothing is added until you review them.</span></span>
       <span class="attention-arrow">${icon('chevronRight', 15)}</span></button>`)
 
@@ -104,7 +104,7 @@ function viewOverview() {
       <button type="button" class="kpi" data-act="go" data-page="usage"><span class="kpi-label">Spend today</span><div class="kpi-value">${fmtUsd(totalCost)}</div><div class="kpi-meta">${stat.budget ? (stat.budget > 0 ? Math.round((totalCost / stat.budget) * 100) + '% of the ' + fmtUsd(stat.budget) + ' monthly budget' : 'paid routes locked at a $0 ceiling') : 'no monthly budget set'}</div><span class="kpi-arrow">${icon('arrowUpRight', 14)}</span></button>
       <button type="button" class="kpi" data-act="go" data-page="traffic"><span class="kpi-label">Median latency</span><div class="kpi-value">${stat.p50 == null ? '—' : fmtNumber(stat.p50) + '<small>ms</small>'}</div><div class="kpi-meta">${stat.p50 == null ? 'nothing measured yet' : 'measured by the Hub today'}</div><span class="kpi-arrow">${icon('arrowUpRight', 14)}</span></button>
     </div>
-    <div class="two-col overview-cols" style="margin-bottom:16px">
+    <div class="two-col overview-cols" data-s="margin-bottom:16px">
       <section class="panel" aria-label="Gateway map">
         ${panelHead('Gateway map', 'Clients, the gateway and the providers it routes to', `<div class="legend"><span>${dot('ok')} Connected</span><span>${dot('warn')} Limited</span></div>`, 'click a provider')}
         <div class="gw-map" id="gwMap">
@@ -128,9 +128,9 @@ function viewOverview() {
         <section class="panel" aria-label="Top models today">
           ${panelHead('Top models today', 'By requests routed', `<button type="button" class="link-btn" data-act="go" data-page="usage">Usage ${icon('arrowUpRight', 12)}</button>`)}
           <div>${topModels
-            .map((m) => `<button type="button" data-act="open-model" data-name="${esc(m.name)}" style="display:block;width:100%;text-align:left;padding:9px 16px;border-top:1px solid var(--line)">
+            .map((m) => `<button type="button" data-act="open-model" data-name="${esc(m.name)}" data-s="display:block;width:100%;text-align:left;padding:9px 16px;border-top:1px solid var(--line)">
               <div class="row-between"><span class="cell-main mono">${esc(m.name)}</span><span class="cell-mono">${fmtNumber(m.requests)}</span></div>
-              <div style="margin-top:6px"><div class="meter"><i style="width:${(m.requests / maxReq) * 100}%"></i></div></div></button>`)
+              <div data-s="margin-top:6px"><div class="meter"><i data-s="width:${(m.requests / maxReq) * 100}%"></i></div></div></button>`)
             .join('')}</div>
         </section>
       </div>
@@ -146,7 +146,7 @@ function viewOverview() {
           .slice(0, 6)
           .map((p) => {
             const m = statusMeta(p.status)
-            return `<button type="button" class="health-row" data-act="open-provider" data-id="${p.id}">${pm(p.id, 'sm')}<span class="health-name">${esc(providerName(p.id))}</span><span class="pill ${m.tone}" style="margin-left:auto;padding:2px 8px">${esc(m.short)}</span><span class="health-meta" style="margin-left:4px;min-width:48px;text-align:right">${p.latency != null ? p.latency + ' ms' : '—'}</span></button>`
+            return `<button type="button" class="health-row" data-act="open-provider" data-id="${p.id}">${pm(p.id, 'sm')}<span class="health-name">${esc(providerName(p.id))}</span><span class="pill ${m.tone}" data-s="margin-left:auto;padding:2px 8px">${esc(m.short)}</span><span class="health-meta" data-s="margin-left:4px;min-width:48px;text-align:right">${p.latency != null ? p.latency + ' ms' : '—'}</span></button>`
           })
           .join('')}</div>
         <div class="panel-foot"><span class="notice-line">${icon('info', 13)} Status and latency measured by this Hub.</span>
@@ -250,10 +250,10 @@ function viewProviders() {
       const models = state.models.filter((m) => m.provider === p.id)
       return `<div class="prov-row" data-act="open-provider" data-id="${p.id}" data-ctx-kind="provider" data-ctx-id="${p.id}">
         ${pm(p.id)}
-        <div style="min-width:0">
+        <div data-s="min-width:0">
           <button type="button" class="row-open-btn" data-act="open-provider" data-id="${p.id}">
-            <span class="pm-name" style="display:block">${esc(cat.name)}</span>
-            <span class="pm-sub" style="display:block">${esc(cat.subtitle)} · ${p.quotaUsed == null ? 'quota not measured' : p.quotaUsed + '% of quota'}</span>
+            <span class="pm-name" data-s="display:block">${esc(cat.name)}</span>
+            <span class="pm-sub" data-s="display:block">${esc(cat.subtitle)} · ${p.quotaUsed == null ? 'quota not measured' : p.quotaUsed + '% of quota'}</span>
           </button>
           <span class="prov-status-mobile">${statusPill(p.status, true)}</span>
         </div>
@@ -279,9 +279,9 @@ function viewProviders() {
       const cat = catalogOf(d.id)
       return `<div class="prov-row" data-ctx-kind="provider" data-ctx-id="${d.id}">
         ${pm(d.id)}
-        <div style="min-width:0">
-          <span class="pm-name" style="display:block">${esc(cat.name)}</span>
-          <span class="pm-sub" style="display:block">${esc(cat.subtitle)} · ${esc(statusMeta(d.status).label)}</span>
+        <div data-s="min-width:0">
+          <span class="pm-name" data-s="display:block">${esc(cat.name)}</span>
+          <span class="pm-sub" data-s="display:block">${esc(cat.subtitle)} · ${esc(statusMeta(d.status).label)}</span>
         </div>
         <div class="prov-status">${statusPill(d.status)}</div>
         <div class="prov-lat">—<small>Never checked</small></div>
@@ -364,24 +364,24 @@ function modelsListsHtml() {
     .map((m) => {
       const mark = state.modelLists[m.name]
       return `<div class="ml-row${mark === true ? ' inc' : ''}${mark === false ? ' exc' : ''}">
-        <span style="min-width:0"><span class="ml-name">${esc(m.name)}</span><span class="ml-meta">${esc(providerName(m.provider))} · ${contextText(m.context)} · ${priceText(m.priceIn)} / 1M in</span></span>
-        <span class="row" style="gap:4px">
+        <span data-s="min-width:0"><span class="ml-name">${esc(m.name)}</span><span class="ml-meta">${esc(providerName(m.provider))} · ${contextText(m.context)} · ${priceText(m.priceIn)} / 1M in</span></span>
+        <span class="row" data-s="gap:4px">
           <button type="button" class="btn btn-xs${mark === true ? ' btn-primary' : ''}" aria-pressed="${mark === true}" data-act="list-inc" data-name="${esc(m.name)}">Include</button>
           <button type="button" class="btn btn-xs${mark === false ? ' btn-danger' : ''}" aria-pressed="${mark === false}" data-act="list-exc" data-name="${esc(m.name)}">Exclude</button>
         </span></div>`
     })
     .join('')
-  return `<section class="panel" style="margin-bottom:16px" aria-label="Model lists">
-    ${panelHead('Model lists', 'Build the set of models routing may use. Nothing changes until you apply it.', `<span class="row" style="gap:8px"><span class="chip">${includedCount} selected</span><button type="button" class="btn btn-sm" data-act="models-lists">Close</button></span>`)}
+  return `<section class="panel" data-s="margin-bottom:16px" aria-label="Model lists">
+    ${panelHead('Model lists', 'Build the set of models routing may use. Nothing changes until you apply it.', `<span class="row" data-s="gap:8px"><span class="chip">${includedCount} selected</span><button type="button" class="btn btn-sm" data-act="models-lists">Close</button></span>`)}
     <div class="panel-pad">
-      <div class="row wrap" style="gap:10px;margin-bottom:12px">
+      <div class="row wrap" data-s="gap:10px;margin-bottom:12px">
         ${segHtml(ui.listsMode, [{ value: 'recommended', label: 'Recommended' }, { value: 'all', label: 'All' }], 'lists-mode', 'Model list view')}
         <span class="help">Recommended: at or under $1 / 1M input tokens with a measured p50 under 700 ms.</span>
       </div>
       <div class="ml-grid">${rows || emptyHtml('layers', 'No models in this view', 'Switch to All to see every model you have.')}</div>
     </div>
     <div class="panel-foot"><span>Include marks a model as allowed for routing; exclude keeps it out. Untouched models stay as they are.</span>
-      <span class="row" style="gap:8px"><button type="button" class="btn btn-sm" data-act="lists-clear">Clear</button><button type="button" class="btn btn-sm btn-primary" data-act="lists-apply">Apply list</button></span></div>
+      <span class="row" data-s="gap:8px"><button type="button" class="btn btn-sm" data-act="lists-clear">Clear</button><button type="button" class="btn btn-sm btn-primary" data-act="lists-apply">Apply list</button></span></div>
   </section>`
 }
 
@@ -398,14 +398,14 @@ function viewModels() {
       const priv = m.privacy && PRIVACY_META[m.privacy] ? PRIVACY_META[m.privacy] : null
       return `<tr class="clickable" data-act="open-model" data-name="${esc(m.name)}" data-ctx-kind="model" data-ctx-id="${esc(m.name)}">
         <td><div class="cell-main mono">${esc(m.name)}</div>
-          ${m.aliases.length ? `<div style="display:flex;gap:4px;margin-top:4px;flex-wrap:wrap">${m.aliases.map((a) => `<span class="chip accent">${esc(a)}</span>`).join('')}</div>` : ''}</td>
-        <td><span class="row" style="gap:7px">${pm(m.provider, 'sm')}<span style="white-space:nowrap">${esc(providerName(m.provider))}</span>${meta && meta.tone !== 'ok' ? dot(meta.tone) : ''}</span></td>
+          ${m.aliases.length ? `<div data-s="display:flex;gap:4px;margin-top:4px;flex-wrap:wrap">${m.aliases.map((a) => `<span class="chip accent">${esc(a)}</span>`).join('')}</div>` : ''}</td>
+        <td><span class="row" data-s="gap:7px">${pm(m.provider, 'sm')}<span data-s="white-space:nowrap">${esc(providerName(m.provider))}</span>${meta && meta.tone !== 'ok' ? dot(meta.tone) : ''}</span></td>
         <td>${priv ? pill(priv.tone, priv.label, false) : pill('muted', 'Not set', false)}</td>
         <td class="cell-mono">${contextText(m.context)}</td>
-        <td class="cell-mono">${m.priceIn == null && m.priceOut == null ? '—' : m.priceIn === 0 && m.priceOut === 0 ? `<span style="color:var(--accent-ink)">Free</span>` : priceText(m.priceIn) + ' <span class="muted">·</span> ' + priceText(m.priceOut)}</td>
+        <td class="cell-mono">${m.priceIn == null && m.priceOut == null ? '—' : m.priceIn === 0 && m.priceOut === 0 ? `<span data-s="color:var(--accent-ink)">Free</span>` : priceText(m.priceIn) + ' <span class="muted">·</span> ' + priceText(m.priceOut)}</td>
         <td class="cell-mono">${m.latency != null ? m.latency + ' ms' : '—'}</td>
         <td class="cell-mono">${m.requests ? fmtNumber(m.requests) : '—'}</td>
-        <td><div class="row-actions always" style="justify-content:flex-end">
+        <td><div class="row-actions always" data-s="justify-content:flex-end">
           <button type="button" class="row-icon-btn tip" data-tip="Use in a route" aria-label="Use ${esc(m.name)} in a route" data-act="use-model-route" data-name="${esc(m.name)}">${icon('branch', 15)}</button>
           <button type="button" class="row-icon-btn" aria-label="More actions for ${esc(m.name)}" data-act="model-menu" data-name="${esc(m.name)}">${icon('dots', 16)}</button>
         </div></td></tr>`
@@ -421,13 +421,13 @@ function viewModels() {
       <button type="button" class="btn btn-primary" data-act="open-connect">${icon('plus', 15)} Add provider</button></div></div>
     <div class="filter-bar">
       <div class="input-icon">${icon('search', 15)}<input class="input" id="modelSearch" placeholder="Search models or providers…" aria-label="Search models" value="${esc(ui.modelsQuery)}"></div>
-      <select class="select" style="width:190px" id="modelProvider" aria-label="Filter by provider"><option value="all">All providers</option>${providersWithModels.map((id) => `<option value="${id}"${ui.modelsProvider === id ? ' selected' : ''}>${esc(providerName(id))}</option>`).join('')}</select>
+      <select class="select" data-s="width:190px" id="modelProvider" aria-label="Filter by provider"><option value="all">All providers</option>${providersWithModels.map((id) => `<option value="${id}"${ui.modelsProvider === id ? ' selected' : ''}>${esc(providerName(id))}</option>`).join('')}</select>
       <span class="result-count filter-spacer">${rows.length} of ${state.models.length} models</span>
     </div>
     ${modelsListsHtml()}
     <section class="panel" aria-label="Model list">
-      <div class="table-wrap"><table class="table" style="min-width:960px"><thead><tr>
-        ${thSort('Model', 'name')}${thSort('Provider', 'provider')}<th>Privacy</th>${thSort('Context', 'context')}${thSort('Price / 1M in · out', 'priceIn')}${thSort('p50', 'latency')}${thSort('Requests today', 'requests')}<th style="width:78px"></th>
+      <div class="table-wrap"><table class="table" data-s="min-width:960px"><thead><tr>
+        ${thSort('Model', 'name')}${thSort('Provider', 'provider')}<th>Privacy</th>${thSort('Context', 'context')}${thSort('Price / 1M in · out', 'priceIn')}${thSort('p50', 'latency')}${thSort('Requests today', 'requests')}<th data-s="width:78px"></th>
       </tr></thead><tbody>${body}</tbody></table></div>
       ${rows.length === 0
         ? state.models.length === 0
@@ -456,11 +456,11 @@ function testerHtml() {
   const res = ui.testerResult
   if (!res) return ''
   const steps = res.steps
-    .map((s, i) => `${i > 0 ? `<span class="trace-arrow">${icon('arrowRight', 14)}</span>` : ''}<span class="trace-step${s.tone === 'hit' ? ' hit' : s.tone === 'err' ? ' err' : ''}"><span class="ts-ico">${icon(s.icon, 13)}</span><span style="min-width:0"><span class="ts-label">${esc(s.label)}</span><span class="ts-val">${esc(s.value)}</span></span></span>`)
+    .map((s, i) => `${i > 0 ? `<span class="trace-arrow">${icon('arrowRight', 14)}</span>` : ''}<span class="trace-step${s.tone === 'hit' ? ' hit' : s.tone === 'err' ? ' err' : ''}"><span class="ts-ico">${icon(s.icon, 13)}</span><span data-s="min-width:0"><span class="ts-label">${esc(s.label)}</span><span class="ts-val">${esc(s.value)}</span></span></span>`)
     .join('')
   return `<div class="tester-out"><div class="trace" aria-live="polite">${steps}</div>
     <div class="tester-result-line">${pill(res.ok ? 'ok' : 'err', res.ok ? 'Would be answered' : 'Would be refused')}<span>${esc(res.summary)}</span></div>
-    <div class="notice-line" style="margin-top:8px">${icon('info', 13)}<span>Resolved from this Hub's own aliases, models and rules. No request was sent to a provider.</span></div></div>`
+    <div class="notice-line" data-s="margin-top:8px">${icon('info', 13)}<span>Resolved from this Hub's own aliases, models and rules. No request was sent to a provider.</span></div></div>`
 }
 
 function rulesHtml() {
@@ -477,7 +477,7 @@ function rulesHtml() {
               <button type="button" class="btn btn-xs" data-act="duplicate-rule" data-id="${rule.id}">${icon('copy', 12)} Duplicate</button>
               <button type="button" class="btn btn-xs" data-act="move-rule" data-id="${rule.id}" data-dir="-1"${index === 0 ? ' disabled' : ''}>${icon('arrowUp', 12)} Move up</button>
               <button type="button" class="btn btn-xs" data-act="move-rule" data-id="${rule.id}" data-dir="1"${index === state.rules.length - 1 ? ' disabled' : ''}>${icon('arrowDown', 12)} Move down</button>
-              <button type="button" class="btn btn-xs btn-danger" style="margin-left:auto" data-act="delete-rule" data-id="${rule.id}">${icon('trash', 12)} Delete</button>
+              <button type="button" class="btn btn-xs btn-danger" data-s="margin-left:auto" data-act="delete-rule" data-id="${rule.id}">${icon('trash', 12)} Delete</button>
             </div></div>`
         : ''
       return `<div class="rule-row${rule.on ? '' : ' off'}" data-rule-id="${rule.id}">
@@ -521,15 +521,15 @@ function fallbackChainHtml() {
   const rows = chain.length
     ? chain
         .map(
-          (m, i) => `<div class="kv"><span class="row" style="gap:8px"><span class="chip" style="width:22px;justify-content:center;padding:0">${i + 1}</span><span class="mono" style="font-size:var(--fs-body)">${esc(m.name)}</span></span>${pill('muted', i === 0 ? 'primary' : 'fallback ' + (i + 1), false)}</div>`,
+          (m, i) => `<div class="kv"><span class="row" data-s="gap:8px"><span class="chip" data-s="width:22px;justify-content:center;padding:0">${i + 1}</span><span class="mono" data-s="font-size:var(--fs-body)">${esc(m.name)}</span></span>${pill('muted', i === 0 ? 'primary' : 'fallback ' + (i + 1), false)}</div>`,
         )
         .join('')
     : '<div class="help">No approved models yet — add a model before a fallback chain can exist.</div>'
   return `<section class="panel" aria-label="Fallback chain">
     ${panelHead('Fallback chain', 'Ordered targets for this workspace', locked ? pill('warn', 'Paid locked') : pill('ok', 'Live'))}
-    <div class="panel-pad" style="padding-top:6px;padding-bottom:6px">
+    <div class="panel-pad" data-s="padding-top:6px;padding-bottom:6px">
       ${rows}
-      <div class="setting-row" style="margin-top:6px">
+      <div class="setting-row" data-s="margin-top:6px">
         <div><div class="setting-row-label">When every route is used up</div><div class="setting-row-desc">Exhausted requests never wait forever.</div></div>
         ${segHtml(r.exhausted, [{ value: 'queue', label: 'Queue' }, { value: 'stop', label: 'Stop' }], 'rt-exhausted', 'When every route is used up')}
       </div>
@@ -549,18 +549,18 @@ function rtAdvancedHtml() {
   const profileOpts = [{ value: 'local-first', label: 'Local-first' }, { value: 'remote-first', label: 'Remote-first' }, { value: 'custom', label: 'Custom' }]
   return `<section class="panel" aria-label="Advanced routing">
     ${panelHead('Advanced routing', 'Off until you turn it on. Every feature is opt-in and only applied when you press Apply.', pill(r.master ? 'ok' : 'muted', r.master ? 'On' : 'Off'))}
-    <div class="panel-pad" style="padding-top:4px;padding-bottom:8px">
+    <div class="panel-pad" data-s="padding-top:4px;padding-bottom:8px">
       <div class="setting-row"><div><div class="setting-row-label">Enable advanced routing</div><div class="setting-row-desc">The master switch. Off keeps every setting on this page but uses none of it.</div></div>${switchBtn(Boolean(r.master), 'rt-master', '', 'Enable advanced routing')}</div>
       <div class="rt-group-label">Features</div>
       ${featRows}
-      <div class="rt-group-label" style="margin-top:14px">Spend and placement</div>
+      <div class="rt-group-label" data-s="margin-top:14px">Spend and placement</div>
       <div class="setting-row"><div><div class="setting-row-label">Monthly paid ceiling</div><div class="setting-row-desc">Paid routes stay locked while this is $0.</div></div>
         <div class="setting-row-control"><select class="select" id="rtCeiling" aria-label="Monthly paid ceiling">${ceilingOpts}</select></div></div>
       <div class="setting-row"><div><div class="setting-row-label">Local model placement</div><div class="setting-row-desc">Where local models sit in the priority order.</div></div>
         <div class="setting-row-control">${segHtml(r.profile, profileOpts, 'rt-profile', 'Local model placement')}</div></div>
     </div>
     <div class="panel-foot"><span class="chip">${pending ? pending + ' change' + (pending > 1 ? 's' : '') + ' not applied' : 'All changes applied'}</span>
-      <span class="row" style="gap:8px"><button type="button" class="btn btn-sm" data-act="rt-reset">Reset to defaults</button>
+      <span class="row" data-s="gap:8px"><button type="button" class="btn btn-sm" data-act="rt-reset">Reset to defaults</button>
       <button type="button" class="btn btn-sm" data-act="rt-discard"${pending ? '' : ' disabled'}>Discard</button>
       <button type="button" class="btn btn-sm btn-primary" data-act="rt-apply"${pending ? '' : ' disabled'}>Apply${pending ? ' ' + pending : ''}</button></span></div>
   </section>`
@@ -591,7 +591,7 @@ function rtTaskRulesHtml() {
         </div>
         <div class="setting-row"><div><div class="setting-row-label">Local only</div><div class="setting-row-desc">Private work never leaves this machine. Remote and paid routes are skipped.</div></div>${switchBtn(Boolean(d.local), 'rt-rule-local', '', 'Local only')}</div>
         <div class="setting-row"><div><div class="setting-row-label">Enabled</div><div class="setting-row-desc">Turn off to keep the rule without using it.</div></div>${switchBtn(Boolean(d.on), 'rt-rule-on', '', 'Enabled')}</div>
-        <div class="row" style="justify-content:flex-end;gap:8px;margin-top:10px"><button type="button" class="btn btn-sm" data-act="rt-rule-cancel">Cancel</button><button type="button" class="btn btn-sm btn-primary" data-act="rt-rule-save">${d.id ? 'Save rule' : 'Create rule'}</button></div>
+        <div class="row" data-s="justify-content:flex-end;gap:8px;margin-top:10px"><button type="button" class="btn btn-sm" data-act="rt-rule-cancel">Cancel</button><button type="button" class="btn btn-sm btn-primary" data-act="rt-rule-save">${d.id ? 'Save rule' : 'Create rule'}</button></div>
       </div>`
     : ''
   const rows = r.taskRules
@@ -607,7 +607,7 @@ function rtTaskRulesHtml() {
     )
     .join('')
   return `<section class="panel" aria-label="Task rules">
-    ${panelHead('Task rules', 'Each kind of work goes to the model you pick. Private work never leaves your machine.', `<span class="row" style="gap:10px">${pill(r.features.tasks ? 'ok' : 'muted', r.features.tasks ? 'On' : 'Off')}<button type="button" class="btn btn-sm" data-act="rt-rule-new">${icon('plus', 14)} New task rule</button></span>`)}
+    ${panelHead('Task rules', 'Each kind of work goes to the model you pick. Private work never leaves your machine.', `<span class="row" data-s="gap:10px">${pill(r.features.tasks ? 'ok' : 'muted', r.features.tasks ? 'On' : 'Off')}<button type="button" class="btn btn-sm" data-act="rt-rule-new">${icon('plus', 14)} New task rule</button></span>`)}
     ${editor}
     <div>${rows || emptyHtml('filter', 'No task rules', 'Add a rule to send code, long documents or private work to a specific model.', `<button type="button" class="btn btn-sm btn-primary" data-act="rt-rule-new">${icon('plus', 14)} New task rule</button>`)}</div>
   </section>`
@@ -651,8 +651,8 @@ function viewRouting() {
   )
   /* Presets are the aliases and models this Hub really serves — nothing else. */
   const testerPresets = Array.from(new Set(state.aliases.map((a) => a.alias).concat(state.models.map((m) => m.name)).filter(Boolean))).slice(0, 5)
-  const tester = `<section class="panel tester" style="margin-bottom:16px" aria-label="Route tester">
-      <div class="row-between" style="margin-bottom:10px"><div><div class="panel-title">Route tester</div><div class="panel-sub">See where an alias or model name would be sent before a client asks.</div></div><span class="sim-note">${icon('info', 11)} Live data</span></div>
+  const tester = `<section class="panel tester" data-s="margin-bottom:16px" aria-label="Route tester">
+      <div class="row-between" data-s="margin-bottom:10px"><div><div class="panel-title">Route tester</div><div class="panel-sub">See where an alias or model name would be sent before a client asks.</div></div><span class="sim-note">${icon('info', 11)} Live data</span></div>
       <form class="tester-form" id="testerForm"><div class="input-icon">${icon('command', 15)}<input class="input" id="testerInput" placeholder="${testerPresets.length ? 'Alias or model name — e.g. ' + esc(testerPresets[0]) : 'Alias or model name'}" aria-label="Alias or model name to test" value="${esc(ui.testerQuery)}"></div>
       <button type="submit" class="btn btn-primary">${icon('play', 13)} Test route</button></form>
       ${testerPresets.length ? `<div class="tester-presets"><span class="help">Try:</span>${testerPresets.map((p) => `<button type="button" class="tester-preset" data-act="tester-preset" data-value="${esc(p)}">${esc(p)}</button>`).join('')}</div>` : ''}
@@ -665,14 +665,14 @@ function viewRouting() {
       </section>`
   const failoverPanel = `<section class="panel" aria-label="Failover policy">
         ${panelHead('Failover policy', 'What the gateway does when a route fails')}
-        <div class="panel-pad" style="padding-top:4px;padding-bottom:8px">
+        <div class="panel-pad" data-s="padding-top:4px;padding-bottom:8px">
           <div class="setting-row"><div><div class="setting-row-label">Retry on 429</div><div class="setting-row-desc">Rate limit from the first choice</div></div>${switchBtn(ui.policy.on429, 'toggle-policy', 'data-key="on429"', 'Retry on 429')}</div>
           <div class="setting-row"><div><div class="setting-row-label">Retry on 5xx</div><div class="setting-row-desc">Server error from a provider</div></div>${switchBtn(ui.policy.on5xx, 'toggle-policy', 'data-key="on5xx"', 'Retry on 5xx')}</div>
           <div class="setting-row"><div><div class="setting-row-label">Retry on timeout</div><div class="setting-row-desc">No response within 30 seconds</div></div>${switchBtn(ui.policy.timeout, 'toggle-policy', 'data-key="timeout"', 'Retry on timeout')}</div>
         </div>
         <div class="panel-foot"><span>Retries happen on the same provider first, then the fallback chain on the left.</span></div>
       </section>`
-  const queuePanel = `<section class="panel" style="margin-top:16px" aria-label="Live queue">
+  const queuePanel = `<section class="panel" data-s="margin-top:16px" aria-label="Live queue">
         ${panelHead('Live queue', 'Requests waiting for a turn', `${pill('muted', ui.queue.length + ' waiting', false)}`)}
         <div id="queueList">${queueHtml()}</div>
       </section>`

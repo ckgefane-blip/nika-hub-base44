@@ -5,7 +5,7 @@ function viewInsights() {
     .map(
       (ins) => `<div class="insight">
       <div class="insight-metric"><b>${esc(ins.metric)}</b><span>${esc(ins.metricLabel)}</span></div>
-      <div style="min-width:0"><div class="insight-title">${dot(ins.tone === 'warn' ? 'warn' : ins.tone === 'ok' ? 'ok' : 'muted')}${esc(ins.title)}</div><div class="insight-body">${esc(ins.body)}</div></div>
+      <div data-s="min-width:0"><div class="insight-title">${dot(ins.tone === 'warn' ? 'warn' : ins.tone === 'ok' ? 'ok' : 'muted')}${esc(ins.title)}</div><div class="insight-body">${esc(ins.body)}</div></div>
       <button type="button" class="btn btn-sm" data-act="go" data-page="${ins.page}">${esc(ins.action)} ${icon('arrowRight', 13)}</button></div>`,
     )
     .join('')
@@ -17,9 +17,9 @@ function viewInsights() {
     { icon: 'shieldCheck', title: 'Failed requests', value: stat.failed == null ? '—' : fmtNumber(stat.failed), sub: 'Recorded by the Hub today.', page: 'reliability' },
   ]
     .map(
-      (c) => `<button type="button" class="panel" style="text-align:left;padding:14px 16px" data-act="go" data-page="${c.page}">
-      <div class="row" style="gap:7px"><span class="attention-ico info">${icon(c.icon, 13)}</span><span class="panel-title">${c.title}</span><span class="attention-arrow" style="opacity:1">${icon('arrowUpRight', 13)}</span></div>
-      <div class="kpi-value" style="margin-top:10px">${c.value}</div><div class="help" style="margin-top:4px">${c.sub}</div></button>`,
+      (c) => `<button type="button" class="panel" data-s="text-align:left;padding:14px 16px" data-act="go" data-page="${c.page}">
+      <div class="row" data-s="gap:7px"><span class="attention-ico info">${icon(c.icon, 13)}</span><span class="panel-title">${c.title}</span><span class="attention-arrow" data-s="opacity:1">${icon('arrowUpRight', 13)}</span></div>
+      <div class="kpi-value" data-s="margin-top:10px">${c.value}</div><div class="help" data-s="margin-top:4px">${c.sub}</div></button>`,
     )
     .join('')
   return `<div class="page">
@@ -29,7 +29,7 @@ function viewInsights() {
     <section class="panel" aria-label="Insights">${insights}
       <div class="panel-foot"><span>Observations are computed from this workspace's recorded traffic.</span><span class="sim-note">${icon('info', 11)} Live data</span></div>
     </section>
-    <div class="cols-3" style="margin-top:16px">${mini}</div>
+    <div class="cols-3" data-s="margin-top:16px">${mini}</div>
     ${insightsSpendHtml()}
   </div>`
 }
@@ -44,13 +44,13 @@ function insightsSpendHtml() {
   const rows = list
     .map((m) => {
       const share = Math.round((m.scaled / total) * 100)
-      return `<div><div class="row" style="gap:8px;margin-bottom:6px">${pm(m.provider, 'sm')}<span class="mono" style="font-size:var(--fs-body)">${esc(m.name)}</span><span class="cell-mono" style="margin-left:auto">${fmtUsd(m.scaled)} · ${share}%</span></div><div class="meter"><i style="width:${Math.max(3, share)}%"></i></div></div>`
+      return `<div><div class="row" data-s="gap:8px;margin-bottom:6px">${pm(m.provider, 'sm')}<span class="mono" data-s="font-size:var(--fs-body)">${esc(m.name)}</span><span class="cell-mono" data-s="margin-left:auto">${fmtUsd(m.scaled)} · ${share}%</span></div><div class="meter"><i data-s="width:${Math.max(3, share)}%"></i></div></div>`
     })
     .join('')
   const rangeLabel = state.range === 'today' ? 'Today' : state.range === '7d' ? 'Last 7 days' : 'Last 30 days'
-  return `<section class="panel" style="margin-top:16px" aria-label="Spend by model">
+  return `<section class="panel" data-s="margin-top:16px" aria-label="Spend by model">
     ${panelHead('Spend by model', rangeLabel + ' · share of the total', `<span class="chip">${fmtUsd(total)} total</span>`)}
-    <div class="panel-pad cols-2" style="gap:14px 28px">${rows || emptyHtml('chart', 'No spend recorded', 'Usage appears here once models answer requests.')}</div>
+    <div class="panel-pad cols-2" data-s="gap:14px 28px">${rows || emptyHtml('chart', 'No spend recorded', 'Usage appears here once models answer requests.')}</div>
     <div class="panel-foot"><span>List prices applied to the tokens this Hub recorded.</span><button type="button" class="link-btn" data-act="go" data-page="usage">Open usage ${icon('arrowRight', 12)}</button></div>
   </section>`
 }
@@ -63,7 +63,7 @@ function feedRowHtml(r) {
       ? `<span class="alias">${esc(r.requested)}</span>${icon('arrowRight', 12, 'arrow')}<span class="actual">${esc(r.model)}</span>`
       : `<span class="actual">${esc(r.model)}</span>`
   return `<div class="feed-row"><span class="req-time">${esc(r.t)}</span>
-    <span class="req-route">${route}<span class="chip plain" style="margin-left:4px">${esc(r.client)}</span></span>
+    <span class="req-route">${route}<span class="chip plain" data-s="margin-left:4px">${esc(r.client)}</span></span>
     <span class="req-status ${r.status < 400 ? 'ok' : 'err'}">${dot(r.status < 400 ? 'ok' : 'err')} ${r.status}${r.failover ? ' · failover' : ''}</span>
     <span class="req-lat">${r.latency == null ? '—' : fmtNumber(r.latency) + ' ms'}</span></div>`
 }
@@ -183,12 +183,12 @@ function viewUsage() {
   const rows = shown
     .map(
       (mod) => `<tr class="clickable" data-act="open-model" data-name="${esc(mod.name)}">
-      <td><div class="cell-main mono">${esc(mod.name)}</div>${mod.aliases.length ? `<div style="display:flex;gap:4px;margin-top:4px">${mod.aliases.map((a) => `<span class="chip accent">${esc(a)}</span>`).join('')}</div>` : ''}</td>
-      <td><span class="row" style="gap:7px">${pm(mod.provider, 'sm')} ${esc(providerName(mod.provider))}</span></td>
-      <td class="cell-mono" style="text-align:right">${fmtNumber(Math.round(mod.requests * factor))}</td>
-      <td class="cell-mono" style="text-align:right">${fmtTokens(mod.tokens * factor)}</td>
-      <td class="cell-mono" style="text-align:right;color:var(--ink);font-weight:600">${fmtUsd(mod.cost * factor)}</td>
-      <td><div class="row" style="gap:8px"><div style="flex:1"><div class="meter"><i style="width:${(mod.cost / maxCost) * 100}%"></i></div></div><span class="cell-mono" style="min-width:38px;text-align:right">${Math.round((mod.cost / baseCost) * 100)}%</span></div></td></tr>`,
+      <td><div class="cell-main mono">${esc(mod.name)}</div>${mod.aliases.length ? `<div data-s="display:flex;gap:4px;margin-top:4px">${mod.aliases.map((a) => `<span class="chip accent">${esc(a)}</span>`).join('')}</div>` : ''}</td>
+      <td><span class="row" data-s="gap:7px">${pm(mod.provider, 'sm')} ${esc(providerName(mod.provider))}</span></td>
+      <td class="cell-mono" data-s="text-align:right">${fmtNumber(Math.round(mod.requests * factor))}</td>
+      <td class="cell-mono" data-s="text-align:right">${fmtTokens(mod.tokens * factor)}</td>
+      <td class="cell-mono" data-s="text-align:right;color:var(--ink);font-weight:600">${fmtUsd(mod.cost * factor)}</td>
+      <td><div class="row" data-s="gap:8px"><div data-s="flex:1"><div class="meter"><i data-s="width:${(mod.cost / maxCost) * 100}%"></i></div></div><span class="cell-mono" data-s="min-width:38px;text-align:right">${Math.round((mod.cost / baseCost) * 100)}%</span></div></td></tr>`,
     )
     .join('')
   const tabs = pageTabsHtml(
@@ -202,7 +202,7 @@ function viewUsage() {
     tab,
   )
   const spendPanel = `<section class="panel" aria-label="Spend over time">
-      <div class="panel-head no-rule" style="padding-bottom:0"><div><div class="panel-title">Spend over time</div>
+      <div class="panel-head no-rule" data-s="padding-bottom:0"><div><div class="panel-title">Spend over time</div>
         <div class="panel-sub">Hourly spend · ${state.range === 'today' ? 'today' : state.range === '7d' ? 'last 7 days, scaled hourly' : 'last 30 days, scaled hourly'}</div></div>
         <span class="sim-note">${icon('info', 11)} Live data</span></div>
       <div class="usage-hero">
@@ -212,8 +212,8 @@ function viewUsage() {
         <div class="chart-holder chart-wrap" id="usageChart">
           <svg class="chart-svg" viewBox="0 0 ${m.W} ${m.H}" role="img" aria-label="Spend over the last 24 hours">
             ${grid}${xlabels}<path class="area" d="${area}"/><path class="line" d="${line}"/>
-            <line class="hover-line" id="chartHoverLine" x1="0" x2="0" y1="${m.top}" y2="${m.top + m.plotH}" style="display:none"/>
-            <circle class="hover-dot" id="chartHoverDot" cx="0" cy="0" r="4" style="display:none"/>
+            <line class="hover-line" id="chartHoverLine" x1="0" x2="0" y1="${m.top}" y2="${m.top + m.plotH}" data-s="display:none"/>
+            <circle class="hover-dot" id="chartHoverDot" cx="0" cy="0" r="4" data-s="display:none"/>
           </svg>
           <div class="chart-tip" id="chartTip" aria-hidden="true"></div>
         </div>
@@ -224,8 +224,8 @@ function viewUsage() {
     sorted.length > 8 ? `<button type="button" class="btn btn-sm" data-act="usage-showall">${ui.usageShowAll ? 'Show top 8' : 'Show all ' + sorted.length}</button>` : ''
   const modelsPanel = `<section class="panel" aria-label="Cost by model">
       ${panelHead('Cost by model', `${sorted.length} models with traffic in this range${ui.usageShowAll || sorted.length <= 8 ? '' : ' · top 8 by cost shown'}`, `<span class="result-count">${fmtNumber(requests)} requests</span>`)}
-      <div class="table-wrap"><table class="table" style="min-width:700px"><thead><tr><th>Model</th><th>Provider</th><th style="text-align:right">Requests</th><th style="text-align:right">Tokens</th><th style="text-align:right">Cost</th><th style="width:160px">Share</th></tr></thead><tbody>${rows}</tbody></table></div>
-      <div class="panel-foot"><span>Prices are list prices; free-tier usage shows as $0.00.</span><span class="row wrap" style="gap:10px">${showAllBtn}<button type="button" class="link-btn" data-act="go" data-page="access">Budgets ${icon('arrowRight', 12)}</button></span></div>
+      <div class="table-wrap"><table class="table" data-s="min-width:700px"><thead><tr><th>Model</th><th>Provider</th><th data-s="text-align:right">Requests</th><th data-s="text-align:right">Tokens</th><th data-s="text-align:right">Cost</th><th data-s="width:160px">Share</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="panel-foot"><span>Prices are list prices; free-tier usage shows as $0.00.</span><span class="row wrap" data-s="gap:10px">${showAllBtn}<button type="button" class="link-btn" data-act="go" data-page="access">Budgets ${icon('arrowRight', 12)}</button></span></div>
     </section>`
 
   let body
@@ -278,22 +278,22 @@ function capacityLedgerHtml() {
     .join('')
   const body = rows
     .map(
-      (r) => `<tr><td><span class="row" style="gap:8px">${pm(r.provider, 'sm')} ${esc(providerName(r.provider))}</span><div class="cell-sub">${classBadgeHtml(catalogOf(r.provider).capacityClass)}</div></td>
-      <td class="cell-mono" style="text-align:right">${cell(r.delivered)}</td><td class="cell-mono" style="text-align:right">${cell(r.remaining)}</td>
-      <td class="cell-mono" style="text-align:right">${cell(r.expiring)}</td><td class="cell-mono" style="text-align:right">${cell(r.wasted)}</td>
-      <td class="cell-mono" style="text-align:right;font-weight:600">${fmtUsd(r.paid)}</td></tr>`,
+      (r) => `<tr><td><span class="row" data-s="gap:8px">${pm(r.provider, 'sm')} ${esc(providerName(r.provider))}</span><div class="cell-sub">${classBadgeHtml(catalogOf(r.provider).capacityClass)}</div></td>
+      <td class="cell-mono" data-s="text-align:right">${cell(r.delivered)}</td><td class="cell-mono" data-s="text-align:right">${cell(r.remaining)}</td>
+      <td class="cell-mono" data-s="text-align:right">${cell(r.expiring)}</td><td class="cell-mono" data-s="text-align:right">${cell(r.wasted)}</td>
+      <td class="cell-mono" data-s="text-align:right;font-weight:600">${fmtUsd(r.paid)}</td></tr>`,
     )
     .join('')
   const totalRow = rows.length
     ? `<tr class="ledger-total"><td>Total · ${ui.ledgerRange === 'today' ? 'today' : ui.ledgerRange === '7d' ? 'last 7 days' : 'last 30 days'}</td>
-      <td class="cell-mono" style="text-align:right">${cell(totals.delivered)}</td><td class="cell-mono" style="text-align:right">${cell(totals.remaining)}</td>
-      <td class="cell-mono" style="text-align:right">${cell(totals.expiring)}</td><td class="cell-mono" style="text-align:right">${cell(totals.wasted)}</td>
-      <td class="cell-mono" style="text-align:right;font-weight:600">${fmtUsd(totals.paid)}</td></tr>`
+      <td class="cell-mono" data-s="text-align:right">${cell(totals.delivered)}</td><td class="cell-mono" data-s="text-align:right">${cell(totals.remaining)}</td>
+      <td class="cell-mono" data-s="text-align:right">${cell(totals.expiring)}</td><td class="cell-mono" data-s="text-align:right">${cell(totals.wasted)}</td>
+      <td class="cell-mono" data-s="text-align:right;font-weight:600">${fmtUsd(totals.paid)}</td></tr>`
     : ''
   return `<section class="panel" aria-label="Capacity ledger">
-    ${panelHead('Capacity ledger', 'Delivered tokens and paid spend recorded by the Hub', `<span class="row wrap" style="gap:8px"><span class="sim-note">${icon('info', 11)} Live data</span><select class="select" style="width:150px" id="ledgerRange" aria-label="Capacity ledger range"><option value="today"${ui.ledgerRange === 'today' ? ' selected' : ''}>Today</option><option value="7d"${ui.ledgerRange === '7d' ? ' selected' : ''}>Last 7 days</option><option value="30d"${ui.ledgerRange === '30d' ? ' selected' : ''}>Last 30 days</option></select><button type="button" class="btn btn-sm" data-act="ledger-export">${icon('download', 13)} Export</button></span>`)}
+    ${panelHead('Capacity ledger', 'Delivered tokens and paid spend recorded by the Hub', `<span class="row wrap" data-s="gap:8px"><span class="sim-note">${icon('info', 11)} Live data</span><select class="select" data-s="width:150px" id="ledgerRange" aria-label="Capacity ledger range"><option value="today"${ui.ledgerRange === 'today' ? ' selected' : ''}>Today</option><option value="7d"${ui.ledgerRange === '7d' ? ' selected' : ''}>Last 7 days</option><option value="30d"${ui.ledgerRange === '30d' ? ' selected' : ''}>Last 30 days</option></select><button type="button" class="btn btn-sm" data-act="ledger-export">${icon('download', 13)} Export</button></span>`)}
     <div class="ledger-stats">${statCells}</div>
-    <div class="table-wrap"><table class="table" style="min-width:700px"><thead><tr><th>Provider</th><th style="text-align:right">Delivered</th><th style="text-align:right">Remaining</th><th style="text-align:right">Expiring</th><th style="text-align:right">Wasted</th><th style="text-align:right">Paid</th></tr></thead>
+    <div class="table-wrap"><table class="table" data-s="min-width:700px"><thead><tr><th>Provider</th><th data-s="text-align:right">Delivered</th><th data-s="text-align:right">Remaining</th><th data-s="text-align:right">Expiring</th><th data-s="text-align:right">Wasted</th><th data-s="text-align:right">Paid</th></tr></thead>
     <tbody>${body}${totalRow}</tbody></table></div>
     ${rows.length === 0 ? emptyHtml('chart', 'No capacity in this period', 'Pick a wider date range to see what providers delivered.') : ''}
     <div class="panel-foot"><span class="class-legend">${classBadgeHtml('free')}${classBadgeHtml('limited')}${classBadgeHtml('paid')}${classBadgeHtml('local')}</span><span>Paid spend for this period: ${fmtUsd(totals.paid)}. Delivered tokens and paid spend come from recorded usage; remaining, expiring and wasted pools are not measured here, so they show a dash.</span></div>
@@ -326,12 +326,12 @@ function viewActivity() {
       return `<tr class="clickable" data-act="open-request" data-id="${esc(r.id)}" data-ctx-kind="activity" data-ctx-id="${esc(r.id)}">
         <td class="cell-mono">${esc(r.t)}</td>
         <td><span class="chip mono plain">POST</span></td>
-        <td><span class="mono" style="font-size:var(--fs-caption);color:var(--ink-2)">${esc(r.path)}</span></td>
-        <td><span class="mono" style="font-size:var(--fs-caption)">${r.requested !== r.model ? esc(r.requested) : '<span class="muted">direct</span>'}</span></td>
+        <td><span class="mono" data-s="font-size:var(--fs-caption);color:var(--ink-2)">${esc(r.path)}</span></td>
+        <td><span class="mono" data-s="font-size:var(--fs-caption)">${r.requested !== r.model ? esc(r.requested) : '<span class="muted">direct</span>'}</span></td>
         <td><div class="cell-main mono">${esc(r.model)}</div></td>
-        <td>${outcome}</td><td class="cell-mono" style="text-align:right">${r.latency == null ? '—' : fmtNumber(r.latency) + ' ms'}</td>
-        <td class="cell-mono" style="text-align:right">${r.tokens ? fmtNumber(r.tokens) : '—'}</td><td>${esc(r.client)}</td>
-        <td style="text-align:right"><button type="button" class="btn btn-xs" data-act="open-request" data-id="${esc(r.id)}" aria-label="Why ${esc(r.requested)} went to ${esc(r.model)}">Why?</button></td></tr>`
+        <td>${outcome}</td><td class="cell-mono" data-s="text-align:right">${r.latency == null ? '—' : fmtNumber(r.latency) + ' ms'}</td>
+        <td class="cell-mono" data-s="text-align:right">${r.tokens ? fmtNumber(r.tokens) : '—'}</td><td>${esc(r.client)}</td>
+        <td data-s="text-align:right"><button type="button" class="btn btn-xs" data-act="open-request" data-id="${esc(r.id)}" aria-label="Why ${esc(r.requested)} went to ${esc(r.model)}">Why?</button></td></tr>`
     })
     .join('')
   return `<div class="page">
@@ -344,11 +344,11 @@ function viewActivity() {
       <div class="filter-chips" role="group" aria-label="Filter by outcome">
         ${[['all', 'All'], ['ok', 'Answered'], ['failover', 'Failover'], ['error', 'Errors']].map((o) => `<button type="button" class="filter-chip${ui.activityFilter === o[0] ? ' on' : ''}" data-act="activity-filter" data-value="${o[0]}">${o[1]}</button>`).join('')}
       </div>
-      <select class="select" style="width:168px" id="activityProvider" aria-label="Filter by provider"><option value="all">All providers</option>${providersInLog.map((id) => `<option value="${id}"${ui.activityProvider === id ? ' selected' : ''}>${esc(providerName(id))}</option>`).join('')}</select>
+      <select class="select" data-s="width:168px" id="activityProvider" aria-label="Filter by provider"><option value="all">All providers</option>${providersInLog.map((id) => `<option value="${id}"${ui.activityProvider === id ? ' selected' : ''}>${esc(providerName(id))}</option>`).join('')}</select>
       <span class="result-count filter-spacer">${rows.length} of ${state.activity.length}</span>
     </div>
     <section class="panel" aria-label="Request log">
-      <div class="table-wrap"><table class="table" style="min-width:1080px"><thead><tr><th>Time</th><th>Method</th><th>Path</th><th>Requested</th><th>Answered by</th><th>Outcome</th><th style="text-align:right">Latency</th><th style="text-align:right">Tokens</th><th>Client</th><th></th></tr></thead><tbody>${body}</tbody></table></div>
+      <div class="table-wrap"><table class="table" data-s="min-width:1080px"><thead><tr><th>Time</th><th>Method</th><th>Path</th><th>Requested</th><th>Answered by</th><th>Outcome</th><th data-s="text-align:right">Latency</th><th data-s="text-align:right">Tokens</th><th>Client</th><th></th></tr></thead><tbody>${body}</tbody></table></div>
       ${rows.length === 0 ? emptyHtml('list', 'No requests match', 'Try a different search, outcome or provider filter.', `<button type="button" class="btn btn-sm" data-act="clear-activity-filters">Clear filters</button>`) : ''}
       <div class="panel-foot"><span>Newest first · ${rows.length} shown</span><span class="sim-note">${icon('info', 11)} Live data</span></div>
     </section>
@@ -372,14 +372,14 @@ function viewReliability() {
     { label: 'Refused or failed', value: stat.failed == null ? null : share(stat.failed), count: stat.failed == null ? null : fmtNumber(stat.failed), tone: 'err' },
   ]
     .map(
-      (row) => `<div><div class="row-between" style="margin-bottom:6px"><span class="cell-main">${row.label}</span><span class="cell-mono">${row.count == null ? '—' : row.count} · ${row.value == null ? '—' : row.value + '%'}</span></div><div class="meter${row.tone === 'ok' ? '' : ' ' + row.tone}"><i style="width:${row.value == null ? 0 : Math.min(100, row.value)}%"></i></div></div>`,
+      (row) => `<div><div class="row-between" data-s="margin-bottom:6px"><span class="cell-main">${row.label}</span><span class="cell-mono">${row.count == null ? '—' : row.count} · ${row.value == null ? '—' : row.value + '%'}</span></div><div class="meter${row.tone === 'ok' ? '' : ' ' + row.tone}"><i data-s="width:${row.value == null ? 0 : Math.min(100, row.value)}%"></i></div></div>`,
     )
     .join('')
   const incidents = D.incidents
     .map(
       (inc) => `<div class="incident-row"><span class="incident-at">${esc(inc.at)}</span>${pm(inc.provider, 'sm')}
-      <div style="min-width:0"><div class="incident-title">${esc(inc.kind)} · ${esc(providerName(inc.provider))}</div><div class="incident-sub">${esc(inc.impact)}</div></div>
-      <span class="row" style="gap:6px">${pill(inc.state === 'open' ? 'warn' : 'muted', inc.state === 'open' ? 'Open' : 'Resolved · ' + inc.minutes + ' min')}
+      <div data-s="min-width:0"><div class="incident-title">${esc(inc.kind)} · ${esc(providerName(inc.provider))}</div><div class="incident-sub">${esc(inc.impact)}</div></div>
+      <span class="row" data-s="gap:6px">${pill(inc.state === 'open' ? 'warn' : 'muted', inc.state === 'open' ? 'Open' : 'Resolved · ' + inc.minutes + ' min')}
       <button type="button" class="row-icon-btn" aria-label="Open ${esc(providerName(inc.provider))}" data-act="open-provider" data-id="${inc.provider}">${icon('chevronRight', 15)}</button></span></div>`,
     )
     .join('')
@@ -387,7 +387,7 @@ function viewReliability() {
     <div class="page-head"><div><div class="page-eyebrow">Observe</div><h1 class="page-title">Reliability</h1>
       <p class="page-sub">Whether requests are answered, and what got in the way. Targets are measured against this Hub's recorded traffic.</p></div>
       <div class="head-actions"><button type="button" class="btn" data-act="go" data-page="routing">${icon('branch', 15)} Review failover</button></div></div>
-    <div class="two-col" style="margin-bottom:16px">
+    <div class="two-col" data-s="margin-bottom:16px">
       <section class="panel" aria-label="Service levels">
         ${panelHead('Service levels', 'Last 24 hours', pill(openIncidents ? 'warn' : 'ok', openIncidents ? openIncidents + ' open incident' : 'All targets met'))}
         <div>${slos}</div><div class="panel-foot"><span>Values measured by the Hub.</span></div>
@@ -395,7 +395,7 @@ function viewReliability() {
       <section class="panel" aria-label="How requests finished">
         ${panelHead('How requests finished', 'Share of ' + (stat.requests != null ? fmtNumber(stat.requests) : '—') + ' requests recorded today')}
         <div class="panel-body stack">${composition}
-          <div class="callout accent" style="margin-top:4px">${icon('shieldCheck', 15)}<span><b>What the Hub recorded.</b> ${(D.stats && D.stats.failed) ? fmtNumber(D.stats.failed) + ' request' + (D.stats.failed === 1 ? '' : 's') + ' did not succeed today. Auto fails over when a provider refuses.' : 'No failed request was recorded today.'}</span></div>
+          <div class="callout accent" data-s="margin-top:4px">${icon('shieldCheck', 15)}<span><b>What the Hub recorded.</b> ${(D.stats && D.stats.failed) ? fmtNumber(D.stats.failed) + ' request' + (D.stats.failed === 1 ? '' : 's') + ' did not succeed today. Auto fails over when a provider refuses.' : 'No failed request was recorded today.'}</span></div>
         </div>
       </section>
     </div>

@@ -22,6 +22,9 @@ ok('capabilities per-client classification',(await j('/nika/v1/capabilities')).j
 ok('unauthorized 401',(await j('/v1/models')).r.status===401);
 let m=await j('/v1/models',{headers:H});ok('models virtual+empty msg',Array.isArray(m.j.data)&&!!m.j.empty_message);
 await j('/api/providers',{method:'POST',headers:H,body:JSON.stringify({id:'mock',name:'Mock',base_url:`http://127.0.0.1:${mp}/v1`,api_key:'test'})});
+// rc61+ lifecycle law: a stored credential is not a connection until the Hub has
+// verified it, so the harness verifies the key exactly as the owner's Connect does.
+await j('/api/providers/mock/connect',{method:'POST',headers:H,body:'{}'});
 let disc=await j('/api/discover',{method:'POST',headers:H,body:JSON.stringify({provider_id:'mock'})});
 ok('discover proposals',disc.j.proposals_added===1);
 let props=await j('/api/proposals');ok('proposal inbox',props.j.proposals.length===1);

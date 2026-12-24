@@ -199,6 +199,18 @@ async function runAutoClients(reason){if(autoRunning)return null;
   console.log('Auto clients ('+reason+'):',JSON.stringify(out.summary));return out;}
  catch(e){console.log('Auto clients failed:',e.message);return null;}
  finally{autoRunning=false;}}
+/* Coding-agent lifecycle, steps 1 and 2 only: at Hub startup (and on the
+   periodic pass) the Hub detects the supported agents on this PC and registers
+   the rows the console lists them under. It never writes a token, a config
+   file or an endpoint for a detected agent — configuration is the owner's own
+   Configure action on that agent, and a verified connection is only ever a
+   successful request through the Hub. */
+function detectClients(reason){
+ try{const out=AC.detectAndRegister(db,clientStateOpts());
+  db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('clients_detect_state',
+   JSON.stringify({at:now(),reason,detected:out.detected,registered:out.registered,newly_registered:out.newly_registered}));
+  audit('system','clients.detect',reason,JSON.stringify({detected:out.detected.length,registered:out.registered.length,new:out.newly_registered.length}));
+  return out;}catch(e){console.log('Client detection failed:',e.message);return null;}}
 function approvedModels(){return db.prepare('SELECT * FROM models WHERE approved=1 AND enabled=1 ORDER BY capacity_class,display_name').all();}
 function hasUsableApprovedModel(){try{return approvedModels().some(m=>providerEnabled(m)&&hasUsableKey(m))}catch{return approvedModels().length>0}}
 function hasProviderKey(){return db.prepare('SELECT COUNT(*)c FROM provider_keys WHERE enabled=1').get().c>0;}
@@ -3524,13 +3536,18 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,'http://
  if(u.pathname==='/'||u.pathname==='/index.html'||u.pathname==='/legacy'){
   if(!loopbackHost(req.headers.host))
    return err(res,403,'forbidden_host','Console is loopback-only');
+  /* F-20: the deprecated monolithic Base44 UI (public/index.html, ~6.5k lines
+     with 400+ inline styles and inline handlers) is no longer served as a
+     second interface — it is superseded by the modular console, and it cannot
+     meet the no-'unsafe-inline' policy this build ships. Its files stay in the
+     repository byte-identical (public/base44/, public/index.html,
+     REFERENCE-nika-ai-hub.html); /legacy sends the browser to the console. */
+  if(u.pathname==='/legacy'){res.writeHead(302,{'Location':'/','Cache-Control':'no-store'});return res.end();}
   const nonce=crypto.randomBytes(16).toString('base64');
-  const csp=W5.HEADERS['Content-Security-Policy'].replace("script-src 'self'","script-src 'self' 'nonce-"+nonce+"'");
+  const csp=W5.HEADERS['Content-Security-Policy'].replace("script-src 'self'","script-src 'self' 'nonce-"+nonce+"'").replace("style-src 'self'","style-src 'self' 'nonce-"+nonce+"'");
   res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache','Expires':'0',...W5.HEADERS,'Content-Security-Policy':csp,
    'Set-Cookie':'nika_console='+encodeURIComponent(CONSOLE_TOKEN)+'; HttpOnly; SameSite=Strict; Path=/'});
-  const withNonce=h=>h.replaceAll('<script','<script nonce="'+nonce+'"');
-  if(u.pathname==='/legacy')return res.end(withNonce(fs.readFileSync(path.join(__dirname,'..','public','index.html'),'utf8')
-   .replaceAll('__NIKA_CONSOLE_TOKEN__','').replaceAll('1.0.0-rc.50',APP_VERSION)));
+  const withNonce=h=>h.replaceAll('<script','<script nonce="'+nonce+'"').replaceAll('<style','<style nonce="'+nonce+'"');
   return res.end(withNonce(REDESIGN.render(db,server.address()?.port||process.env.PORT||8317,setting)));}
 
  /* rc.67: branded update pop-up page. Clicking Update in the bell must
@@ -3544,12 +3561,12 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,'http://
   if(!loopbackHost(req.headers.host))
    return err(res,403,'forbidden_host','Update window is loopback-only');
   const nonce=crypto.randomBytes(16).toString('base64');
-  const csp=W5.HEADERS['Content-Security-Policy'].replace("script-src 'self'","script-src 'self' 'nonce-"+nonce+"'");
+  const csp=W5.HEADERS['Content-Security-Policy'].replace("script-src 'self'","script-src 'self' 'nonce-"+nonce+"'").replace("style-src 'self'","style-src 'self' 'nonce-"+nonce+"'");
   res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache','Expires':'0',...W5.HEADERS,'Content-Security-Policy':csp,
    'Set-Cookie':'nika_console='+encodeURIComponent(CONSOLE_TOKEN)+'; HttpOnly; SameSite=Strict; Path=/'});
   return res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8">
 <title>NIKA Hub Update</title><link rel="icon" href="/app-icon.png?v=${APP_VERSION}">
-<style>
+<style nonce="${nonce}">
  html,body{margin:0;height:100%;background:#0B1F33;color:#EAF6F8;font-family:"Segoe UI",system-ui,sans-serif}
  .wrap{box-sizing:border-box;height:100%;display:flex;flex-direction:column;justify-content:center;padding:34px 40px;gap:14px}
  .brand{display:flex;align-items:center;gap:14px}
@@ -3630,8 +3647,8 @@ async function start(port){
  D.startWatchers(db,{decKey:k=>C.dec(vkey,k.secret_enc),ssrfCheck:C.ssrfCheck});
  try{HUB2.startBrain(db,{approvedModels,providerEnabled,hasUsableKey,
   probeHealth:probeModelHealth});}catch(e){console.log('brain start:',e.message);}
- C.expiryAlerts(db);runAutoClients('launch'); // writes client configs with the real (possibly dynamic) endpoint
- if(!autoTimer){autoTimer=setInterval(()=>runAutoClients('periodic'),10*60*1000);autoTimer.unref();}
+ C.expiryAlerts(db);detectClients('launch'); // detect + register only — never configure a detected agent
+ if(!autoTimer){autoTimer=setInterval(()=>detectClients('periodic'),10*60*1000);autoTimer.unref();}
  if(!global.__nikaQualityTimer){global.__nikaQualityTimer=setInterval(async()=>{try{
    const at=setting('quality_schedule');if(!at)return;
    const d=new Date(),hhmm=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');

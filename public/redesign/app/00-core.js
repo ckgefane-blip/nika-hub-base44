@@ -203,7 +203,7 @@ function brandLogo(slug, size) {
   var src = slug && LOGOS[slug];
   if (!src) return '';
   var px = size || 18;
-  return `<span class="brand-logo" style="width:${px}px;height:${px}px;--logo-src:url(${src})" aria-hidden="true"></span>`;
+  return `<span class="brand-logo" data-s="width:${px}px;height:${px}px;--logo-src:url(${src})" aria-hidden="true"></span>`;
 }
 function pm(id, size) {
   var slug = providerLogoSlug(id);
@@ -248,7 +248,7 @@ function emptyHtml(ic, title, desc, action) {
   return `<div class="empty"><span class="empty-ico">${icon(ic, 18)}</span><div class="empty-t">${esc(title)}</div>${desc ? `<div class="empty-d">${esc(desc)}</div>` : ''}${action || ''}</div>`
 }
 function panelHead(title, sub, right, hint) {
-  return `<div class="panel-head"><div style="min-width:0"><div class="panel-title">${title}${hint ? `<span class="panel-hint">${esc(hint)}</span>` : ''}</div>${sub ? `<div class="panel-sub">${sub}</div>` : ''}</div>${right || ''}</div>`
+  return `<div class="panel-head"><div data-s="min-width:0"><div class="panel-title">${title}${hint ? `<span class="panel-hint">${esc(hint)}</span>` : ''}</div>${sub ? `<div class="panel-sub">${sub}</div>` : ''}</div>${right || ''}</div>`
 }
 
 function sparklineHtml(values, width, height) {
@@ -554,7 +554,7 @@ function toast(title, desc, kind) {
   el.className = 'toast'
   el.id = id
   el.setAttribute('role', 'status')
-  el.innerHTML = `<span class="toast-ico">${icon(k === 'ok' ? 'check' : k === 'err' ? 'alert' : 'info', 13)}</span><span style="min-width:0"><span class="toast-t">${esc(title)}</span>${desc ? `<span class="toast-d">${esc(desc)}</span>` : ''}</span>`
+  el.innerHTML = `<span class="toast-ico">${icon(k === 'ok' ? 'check' : k === 'err' ? 'alert' : 'info', 13)}</span><span data-s="min-width:0"><span class="toast-t">${esc(title)}</span>${desc ? `<span class="toast-d">${esc(desc)}</span>` : ''}</span>`
   root.appendChild(el)
   while (root.children.length > 4) root.removeChild(root.firstChild)
   window.setTimeout(() => {
