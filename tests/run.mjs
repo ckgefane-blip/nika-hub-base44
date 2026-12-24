@@ -22,6 +22,9 @@ ok('capabilities per-client classification',(await j('/nika/v1/capabilities')).j
 ok('unauthorized 401',(await j('/v1/models')).r.status===401);
 let m=await j('/v1/models',{headers:H});ok('models virtual+empty msg',Array.isArray(m.j.data)&&!!m.j.empty_message);
 await j('/api/providers',{method:'POST',headers:H,body:JSON.stringify({id:'mock',name:'Mock',base_url:`http://127.0.0.1:${mp}/v1`,api_key:'test'})});
+// rc61+ lifecycle law: a stored credential is not a connection until the Hub has
+// verified it, so the harness verifies the key exactly as the owner's Connect does.
+await j('/api/providers/mock/connect',{method:'POST',headers:H,body:'{}'});
 let disc=await j('/api/discover',{method:'POST',headers:H,body:JSON.stringify({provider_id:'mock'})});
 ok('discover proposals',disc.j.proposals_added===1);
 let props=await j('/api/proposals');ok('proposal inbox',props.j.proposals.length===1);
@@ -30,6 +33,8 @@ m=await j('/v1/models',{headers:H});ok('add model dropdown',m.j.data.some(x=>x.i
 // local model for confidential
 await j('/api/providers',{method:'POST',headers:H,body:JSON.stringify({id:'localmock',name:'Local',base_url:`http://127.0.0.1:${mp}/v1`})});
 await j('/api/models',{method:'POST',headers:H,body:JSON.stringify({id:'local/mock',provider_id:'localmock',upstream_id:'mock-1',capacity_class:'local',quota_tokens:1000000})});
+// rc.77: a keyless local runtime routes only after the owner's explicit Connect.
+await j('/api/providers/localmock/connect',{method:'POST',headers:H,body:'{}'});
 let chat=await j('/v1/chat/completions',{method:'POST',headers:H,body:JSON.stringify({model:'auto:free-first',messages:[{role:'user',content:'hi'}],nika:{classification:'public'}})});
 ok('chat attribution',chat.j.nika?.provider==='mock'&&chat.j.choices[0].message.content.includes('OK'));
 ok('attribution header',chat.r.headers.get('x-routed-via')==='mock');
@@ -53,10 +58,14 @@ let wst=await j('/api/watchers');ok('watchers status toggles',wst.j.watchers.cat
 let wr=await j('/api/watchers/run',{method:'POST',headers:H,body:JSON.stringify({only:'catalog'})});
 ok('catalog watcher checks 93',wr.j.catalog.checked===93);
 await j('/api/providers',{method:'POST',headers:H,body:JSON.stringify({id:'mock2',name:'Mock2',base_url:`http://127.0.0.1:${mp}/v1`})});
+// rc.77: adding a provider leaves it disabled; the model watcher looks at
+// enabled providers, so the owner's explicit Connect is what turns it on here.
+await j('/api/providers/mock2/connect',{method:'POST',headers:H,body:'{}'});
 wr=await j('/api/watchers/run',{method:'POST',headers:H,body:JSON.stringify({only:'models'})});
 ok('models watcher proposes new',wr.j.models.proposals_added>=1);
 let wr2=await j('/api/watchers/run',{method:'POST',headers:H,body:JSON.stringify({only:'models'})});
 ok('watcher dedupe',wr2.j.models.proposals_added===0);
+await j('/api/providers/mock2/disconnect',{method:'POST',headers:H,body:'{}'});
 let props2=await j('/api/proposals');ok('proposal evidence+score',props2.j.proposals.every(x=>x.evidence_url&&x.score>0));
 await j('/api/proposals/'+props2.j.proposals[0].id+'/remind',{method:'POST'});
 ok('proposal remind later',!(await j('/api/proposals')).j.proposals.some(x=>x.id===props2.j.proposals[0].id));

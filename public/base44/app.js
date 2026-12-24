@@ -574,7 +574,13 @@ function recentProviders(){
 }
 function connectResults(){
   var q = ui.connectQuery.trim().toLowerCase();
-  if (!q) return recentProviders();
+  if (!q) {
+    var recent = recentProviders();
+    /* First run: nothing has been used yet, so an empty picker would hide
+       the whole catalogue behind a search box. Show it instead. */
+    if (recent.length) return recent;
+    return CATALOG.slice(0, 12).map(function(c){ return { type:'provider', id:c.id, label:c.name }; });
+  }
   var out = [], ids = {};
   CATALOG.forEach(function(c){ ids[c.id] = 1; });
   state.providers.forEach(function(p){ ids[p.id] = 1; });
@@ -620,7 +626,7 @@ function connectResultsInner(){
       '<button class="btn btn-sm" data-act="connect-custom">'+icon('plus',14)+'Add a custom provider</button></div>';
   }
   var sel = Math.min(ui.connectIndex, rows.length - 1);
-  return '<div class="sres-head"><span>'+(q ? 'Results' : 'Recently used')+'</span><span>'+rows.length+'</span></div>'+
+  return '<div class="sres-head"><span>'+(q ? 'Results' : (recentProviders().length ? 'Recently used' : 'Provider catalogue'))+'</span><span>'+rows.length+'</span></div>'+
     rows.map(function(r, i){ return connectRow(r, i, i === sel); }).join('');
 }
 function connectResultsClass(){

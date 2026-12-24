@@ -12,7 +12,7 @@ let pass = 0, fail = 0;
 async function t(n, fn) { try { await fn(); pass++; console.log('PASS', n); }
   catch (e) { fail++; console.log('FAIL', n, '-', e.message); } }
 await t('version rc62', () => assert.equal(JSON.parse(
-  fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, '1.0.0-rc.70'));
+  fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, '1.0.0-rc.77'));
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nika62-'));
 const data = path.join(tmp, 'data'); fs.mkdirSync(data, { recursive: true });
@@ -38,10 +38,12 @@ const up = `http://127.0.0.1:${upstream.address().port}/v1`;
   const now = new Date().toISOString();
   const prov = id => db.prepare('INSERT INTO providers VALUES(?,?,?,?,1,0,?)')
     .run(id, id, up, 'openai-compat', now);
+  /* A connected provider: the owner's explicit Connect recorded verified_at
+     and the key passed its test; routing only uses connected providers. */
   const key = pid => db.prepare(`INSERT INTO provider_keys(id,provider_id,label,
-    secret_enc,capacity_class,enabled,created_at,model_scope)
-    VALUES(?,?,'main',?,'free',1,?,'[]')`)
-    .run(pid + '-key', pid, C.enc(vkey, 'test-key-123456'), now);
+    secret_enc,capacity_class,enabled,created_at,model_scope,last_test_at,last_test_ok,verified_at)
+    VALUES(?,?,'main',?,'free',1,?,'[]',?,1,?)`)
+    .run(pid + '-key', pid, C.enc(vkey, 'test-key-123456'), now, now, now);
   const model = (id, pid, upId, q, modality = 'chat') =>
     db.prepare(`INSERT INTO models(id,provider_id,upstream_id,display_name,
       capacity_class,context_limit,capabilities,approved,enabled,quality,speed,

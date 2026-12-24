@@ -109,7 +109,9 @@ const up = `http://127.0.0.1:${upPort}/v1`;
   const vkey = C.vaultKey(data);
   const now = new Date().toISOString();
   const prov = (id, name) => hdb.prepare('INSERT INTO providers VALUES(?,?,?,?,1,0,?)').run(id, name, up, 'openai-compat', now);
-  const key = (pid) => hdb.prepare("INSERT INTO provider_keys(id,provider_id,label,secret_enc,capacity_class,enabled,created_at,model_scope) VALUES(?,?, 'main',?,'free',1,?,'[]')").run(pid + '-key', pid, C.enc(vkey, 'test-key-123456'), now);
+  /* A connected provider: the owner's explicit Connect recorded verified_at
+     and the key passed its test — exactly what routing eligibility requires. */
+  const key = (pid) => hdb.prepare("INSERT INTO provider_keys(id,provider_id,label,secret_enc,capacity_class,enabled,created_at,model_scope,last_test_at,last_test_ok,verified_at) VALUES(?,?, 'main',?,'free',1,?,'[]',?,1,?)").run(pid + '-key', pid, C.enc(vkey, 'test-key-123456'), now, now, now);
   const model = (id, pid, upId, cls, pin, pout) => hdb.prepare(`INSERT INTO models(id,provider_id,upstream_id,display_name,capacity_class,context_limit,capabilities,approved,enabled,price_in,price_out,source,modality,created_at)
     VALUES(?,?,?,?,?,128000,'{"tools":true,"vision":false,"json":true}',1,1,?,?,'test','chat',?)`).run(id, pid, upId, upId, cls, pin, pout, now);
   prov('mockfree', 'MockFree'); key('mockfree');
@@ -119,6 +121,9 @@ const up = `http://127.0.0.1:${upPort}/v1`;
   prov('paidprov', 'PaidProv'); key('paidprov');
   model('paidprov/paid1', 'paidprov', 'paid1', 'paid', 1, 1);
   prov('localprov', 'LocalProv');
+  /* A local runtime the owner explicitly connected: a keyless provider needs
+     the same explicit-Connect proof as a keyed one, or it never routes. */
+  hdb.prepare('INSERT INTO provider_verifications VALUES(?,?)').run('localprov', now);
   model('localprov/local1', 'localprov', 'local1', 'local', 0, 0);
   prov('unapproved', 'Unapproved'); key('unapproved');
   model('unapproved/un1', 'unapproved', 'un1', 'free', 0, 0);

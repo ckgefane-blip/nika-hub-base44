@@ -26,12 +26,12 @@ const PRIVKEY = '-----BEGIN ' + 'PRIVATE KEY-----';
 
 await t('version stays rc70 (branch fix, no install)', () =>
   assert.equal(JSON.parse(fs.readFileSync(
-    path.join(ROOT, 'package.json'), 'utf8')).version, '1.0.0-rc.70'));
+    path.join(ROOT, 'package.json'), 'utf8')).version, '1.0.0-rc.77'));
 
 // ---- No finding -------------------------------------------------------
 const NO_FINDING = [
   ['plain hello', 'Hello'],
-  ['package version', 'pkg@1.0.0-rc.70'],
+  ['package version', 'pkg@1.0.0-rc.77'],
   ['prerelease version', 'react@18.3.1-beta.next'],
   ['retina file name', 'icon@2x.png'],
   ['sk inside a word', 'task-classification-rules'],
@@ -187,10 +187,12 @@ const up = `http://127.0.0.1:${upstream.address().port}/v1`;
   const now = new Date().toISOString();
   db.prepare('INSERT INTO providers VALUES(?,?,?,?,1,0,?)')
     .run('mockp', 'mockp', up, 'openai-compat', now);
+  /* Connected provider: the owner's explicit Connect recorded verified_at,
+     which is what routing requires. */
   db.prepare(`INSERT INTO provider_keys(id,provider_id,label,secret_enc,
-    capacity_class,enabled,created_at,model_scope)
-    VALUES('mockp-key','mockp','main',?,'free',1,?,'[]')`)
-    .run(C.enc(vkey, 'test-key-123456'), now);
+    capacity_class,enabled,created_at,model_scope,last_test_at,last_test_ok,verified_at)
+    VALUES('mockp-key','mockp','main',?,'free',1,?,'[]',?,1,?)`)
+    .run(C.enc(vkey, 'test-key-123456'), now, now, now);
   db.prepare(`INSERT INTO models(id,provider_id,upstream_id,display_name,
     capacity_class,context_limit,capabilities,approved,enabled,quality,
     speed,reliability,price_in,price_out,source,modality,created_at)

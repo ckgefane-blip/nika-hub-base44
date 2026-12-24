@@ -1,12 +1,26 @@
 # NIKA AI HUB — Windows installer build (exact steps)
 
-Honest status: the NSIS script (`electron/installer.nsi`) and the
-electron-builder config (`electron/electron-builder.json`) are ready and
-validated, but no installer .exe exists yet — building one needs a
-Windows machine (or Wine + makensis), and code-signing needs the owner's
-Authenticode certificate. Until then the portable zip is the deliverable
-and Windows SmartScreen will warn on unsigned builds. That warning is
-expected; it is not a sign of damage.
+Honest status: the installer builds and is genuinely self-contained. The
+current artifact is `NIKA-AI-HUB-Setup-1.0.0-rc.77.exe`
+(120,106,146 bytes, sha256
+be74c422c3ad884bd01bb8ea6c94beb055add7b9ac049938f57427a248dc67f8),
+built from the `rc77-installer-branding` tree (commit 78fb6cf plus the
+rc.77 lifecycle and version changes) with the keyless-provider
+lifecycle fix included in the packaged `src/`. It embeds the complete
+Electron 45.8.2 runtime and the packaged `app.asar`; it installs with
+no network access and needs no separately installed Node.js, Electron
+or npm dependencies. The previous one,
+`NIKA-AI-HUB-Setup-1.0.0-rc.76.exe` (120,104,585 bytes, sha256
+f5c99de5bd203bde3101cc0d712d4b798ebc813dfb68472e4e757d5ad1e64e11),
+was produced from the rc76-development tree. Both were produced with
+the Linux route below — no Windows machine and no Wine were needed for
+the `--win dir` payload, only `makensis` 3.08 (on Linux, invoke it with
+the ABSOLUTE script path so the script's own `${__FILEDIR__}` language
+folder and its relative `..\dist\win-unpacked` payload both resolve).
+Code-signing is still pending: no Authenticode certificate exists in
+this build environment, so the artifact is unsigned and Windows
+SmartScreen will warn on it. That warning is expected; it is not a sign
+of damage.
 
 ## What you need on the Windows build machine
 
@@ -31,13 +45,13 @@ expected; it is not a sign of damage.
      `electron\icon.ico` (256x256) with any icon tool and re-run.
 4. Build the installer from the script:
    `makensis electron\installer.nsi`
-   - Success looks like `release\NIKA-AI-HUB-Setup-1.0.0-rc.1.exe`.
+   - Success looks like `release\NIKA-AI-HUB-Setup-1.0.0-rc.77.exe`.
    - Alternative one-step route (electron-builder's own NSIS target,
      using the same config): `npx electron-builder --win nsis --x64
      --config electron/electron-builder.json` — use ONE route, not both,
      so there is exactly one installer artifact to vet.
 5. Record the artifact: in PowerShell,
-   `Get-FileHash release\NIKA-AI-HUB-Setup-1.0.0-rc.1.exe -Algorithm SHA256`
+   `Get-FileHash release\NIKA-AI-HUB-Setup-1.0.0-rc.77.exe -Algorithm SHA256`
    and note the size. These numbers go in the vet-once pack.
 6. Test install on a clean Windows user account: run the installer,
    accept the directory, finish with "Start NIKA AI HUB now", confirm
@@ -49,8 +63,8 @@ expected; it is not a sign of damage.
 ## Signing (owner certificate required)
 
 1. With the certificate file available, sign the installer:
-   `signtool sign /f <certificate.pfx> /p <password> /tr http://timestamp.digicert.com /td sha256 /fd sha256 release\NIKA-AI-HUB-Setup-1.0.0-rc.1.exe`
-2. Verify: `signtool verify /pa /v release\NIKA-AI-HUB-Setup-1.0.0-rc.1.exe`
+   `signtool sign /f <certificate.pfx> /p <password> /tr http://timestamp.digicert.com /td sha256 /fd sha256 release\NIKA-AI-HUB-Setup-1.0.0-rc.77.exe`
+2. Verify: `signtool verify /pa /v release\NIKA-AI-HUB-Setup-1.0.0-rc.77.exe`
 3. Re-record the SHA-256 hash AFTER signing (signing changes the file).
 4. Never commit the .pfx or its password to the repository.
 
@@ -60,3 +74,132 @@ Windows 10/11 64-bit, 2 GB free RAM, 500 MB free disk for the Hub.
 No particular PC or GPU is required; local models need their own
 extra RAM/disk. The portable zip additionally needs Node.js 24+;
 the Electron installer bundles its runtime and does not.
+
+## Standalone check (what was actually verified for rc.77)
+
+Everything below was measured on the rc.77 artifact in this repository's
+build environment, not assumed:
+
+1. **The payload is inside the exe.** `7z l` on the installer reports an
+   NSIS-3 archive holding 86 entries / 119,927,281 bytes: 78 application files
+   plus 7 `$PLUGINSDIR` runtime files and `Uninstall.exe`. Among them
+   `NIKA AI HUB.exe` (250,922,496 bytes unpacked), `ffmpeg.dll`,
+   `d3dcompiler_47.dll`, `dxcompiler.dll`, `vk_swiftshader.dll`,
+   `vulkan-1.dll`, `resources.pak`, `icudtl.dat`, `snapshot_blob.bin`,
+   `v8_context_snapshot.bin`, 55 `locales/*.pak`, `LICENSES.chromium.html` and
+   `resources/app.asar` (1,039,254 bytes). The archive listing was diffed
+   against `dist/win-unpacked`: **no payload file is missing**. No download
+   plugin (`NSISdl`, `inetc`, `InLoad`) is compiled into it — the script uses
+   `File /r "${UNPACKED}/*.*"`, so nothing is fetched at install time.
+2. **It installs offline.** In a clean Wine prefix with the container network
+   disabled (`docker run --network none`, verified: no DNS), the installer
+   `NIKA-AI-HUB-Setup-1.0.0-rc.77.exe /S` produced 81 files / 370,752 KB in
+   `%LOCALAPPDATA%\Programs\NIKA AI HUB` (78 payload files + `Uninstall.exe` +
+   `.nika-ai-hub-install` marker + `installer-language.txt`), with the Start
+   Menu shortcuts `NIKA Hub\NIKA Hub.lnk` and `NIKA Hub\Uninstall.lnk` created.
+   Re-running the same installer over that install repaired it in place with
+   the same complete tree (81 files / 370,752 KB).
+3. **The packaged app runs on the bundled runtime.** `resources/app.asar` was
+   extracted and started with Node 24 (the runtime Electron 45.8.2 embeds,
+   which is what `node:sqlite` needs) in a container with no network: the local
+   gateway came up with `/healthz` 200 reporting `1.0.0-rc.77`, the console page
+   200 (741,027 bytes), 107 packaged files, and the Providers lifecycle
+   reporting **93 providers, 0 connected, 0 verified, 0 keys**. The app has no
+   npm dependencies (only Node built-ins), so the packaged tree is the whole
+   runtime.
+4. **Not verified here:** launching the installed app on Windows itself. Wine
+   8 cannot execute Electron 45 (the process dies with an unhandled exception
+   before its first window; the same limitation was recorded for rc.76), so the
+   installed-app launch and the interactive Windows install/upgrade/uninstall
+   screens still need a real Windows machine. The artifact is also **unsigned**.
+
+## Publishing a release to the in-app bell (Update Available)
+
+The Hub already has one update mechanism; a release is published by giving it
+its manifest. Nothing else is needed and no second system was added.
+
+1. **Build the installer** with the steps above. The artifact is git-ignored
+   (`release/`), so it is never committed.
+2. **Upload the `.exe`** to the release distribution location (any static
+   https host the owner controls — the same place earlier installers were
+   published). Note its public URL.
+3. **Generate the manifest** from the real artifact, so the hash is measured,
+   not typed:
+   ```
+   node scripts/release-manifest.mjs \
+     --exe release/NIKA-AI-HUB-Setup-1.0.0-rc.77.exe \
+     --url https://<host>/NIKA-AI-HUB-Setup-1.0.0-rc.77.exe \
+     --notes-file docs/RELEASE-1.0.0-rc.77.md \
+     --out release/update-manifest.json
+   ```
+   It writes `version`, `platform`, `download_url`, `sha256`, `size`, `notes`
+   and `published_at` — exactly the fields `src/wave4.js checkUpdate()` reads.
+4. **Publish the manifest** at the feed URL an installed Hub checks. Either
+   replace the file behind the built-in default feed id
+   (`DEFAULT_UPDATE_MANIFEST` in `src/server.js`) or set the feed in
+   Settings & System → *Update feed manifest URL*. The feed must be a stable
+   https URL: never a Base44 development-session URL.
+5. **Verify with an older install.** An installed rc.76 instance pointed at the
+   new manifest reports `update_available` and the bell shows
+   `Update available: 1.0.0-rc.77`; selecting it downloads the installer,
+   checks its SHA-256 and size, and only then runs Setup in `/UPDATE` mode on
+   the owner's explicit click. Owner data in `%APPDATA%\NIKA AI HUB\data` is
+   never touched.
+
+Verified for rc.77 in this repository's environment, with an installed rc.76
+tree pointed at a local feed serving the real artifact:
+
+| check | result |
+|---|---|
+| rc.76 install vs rc.77 manifest | `status: update_available`, `show_in_bell: true`, `latest: 1.0.0-rc.77` |
+| bell notification record | `Update available: 1.0.0-rc.77` (kind `update_available`, unread) |
+| manifest at the installed version | `status: up_to_date`, `show_in_bell: false` — no false notification |
+| manifest with a wrong SHA-256 | `502 checksum_mismatch` — nothing downloaded or installed |
+| manifest with the real SHA-256 | downloaded 120,106,146 bytes, hash `be74c422…dc67f8` matched, `launched: false` (explicit owner action only) |
+
+## Remaining internet requirements (after installation)
+
+Installation and local operation need no network. The Hub still reaches the
+internet only when you ask it to:
+
+- **Provider traffic.** Requests you send through the Hub go to the provider
+  you configured (Anthropic, OpenAI, Groq, …) — that is the point of the
+  gateway and needs a working connection and a provider key.
+- **Update check.** The app asks for a release manifest at launch; offline it
+  logs `Update check: check_failed` and continues normally.
+- **Client discovery.** Detected coding agents (Claude Desktop, Grok Build,
+  Jael) are found locally; anything they themselves call needs their own
+  network access.
+
+
+
+Cross-building the `dir` target needs no Wine: electron-builder only
+unpacks the Windows Electron zip, and `makensis` (Debian package `nsis`)
+compiles the installer. Run inside `node:22` with the repository mounted
+at `/project`:
+
+1. `apt-get update && apt-get install -y nsis`
+2. `npm install --no-save electron electron-builder` — if
+   `node_modules/electron/dist` stays empty (npm skipped the postinstall),
+   finish the download with `node node_modules/electron/install.js`.
+3. `npx electron-builder --win dir --x64 --config electron/electron-builder.json`
+   → `dist/win-unpacked/` with `NIKA AI HUB.exe`.
+4. `cd electron && makensis -DUNPACKED=../dist/win-unpacked -DOUTFILE=../release/NIKA-AI-HUB-Setup-1.0.0-rc.77.exe installer.nsi`
+   - The `EstimatedSize` define in `installer.nsi` is the measured
+     `du -sk dist/win-unpacked` of that payload (370,584 KB for rc.77);
+     update it when the payload changes size.
+   - The custom Yoruba language line is Windows-authored:
+     `MUI_LANGUAGEEX "${__FILEDIR__}/lang" "Yoruba"` is joined by the NSIS
+     macro with a backslash, which Linux cannot resolve. For a Linux build,
+     create the literal-name symlink it asks for first, and delete it after:
+     `ln -sf lang/Yoruba.nlf 'electron/lang\Yoruba.nlf'`. On Windows this
+     step is not needed.
+
+Payload facts worth keeping: Electron 45.8.2 carries Node 24.24.0, so
+`node:sqlite` (the Hub's database) works inside the packaged app — checked
+by starting `src/server.js` under Electron's Node and getting the normal
+`admin_unauthorized` health answer. The installer is per-user
+(`%LOCALAPPDATA%\Programs\NIKA AI HUB`), keeps owner data in
+`%APPDATA%\NIKA AI HUB\data`, and leaves that folder behind on uninstall.
+Artifacts (`dist/`, `release/`) and `node_modules/` stay git-ignored: the
+installer is published as a release download, never committed.
