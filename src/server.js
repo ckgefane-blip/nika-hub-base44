@@ -1742,7 +1742,9 @@ route('POST','/api/security/classify-test',async(req,res)=>{const b=await body(r
  const declared=C.normalizeClassification(b.declared)||(setting('default_classification')||'confidential');
  const effective=C.effectiveClassification(declared,text);
  const det=C.detectContent(text);
- send(res,200,{declared,effective,matches:det.matches,specifics:det.specifics,patterns:C.DETECTORS,local_only:C.localOnly(effective),
+ send(res,200,{declared,effective,matches:det.matches,specifics:det.specifics,patterns:C.DETECTORS,
+  rules:det.rules, // redacted trace: rule id, kind, level, count — matched values never returned
+  local_only:C.localOnly(effective),
   external_allowed:!C.localOnly(effective)&&!externalPaused(),
   paid_ceiling_usd:+setting('paid_ceiling_usd')||0,
   note:C.localOnly(effective)?'External route blocked — this content must stay local.':'External route allowed to approved providers within policy.'});});

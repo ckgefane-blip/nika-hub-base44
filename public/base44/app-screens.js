@@ -31,7 +31,8 @@
   function S(){ return window.NikaData; }
 
   /* transient only — never persisted */
-  var M = { live:false, timer:null, probe:'', probeResult:null, evalBusy:false, evalSuite:'', evalModel:'' };
+  var M = { live:false, timer:null, probe:'', probeResult:null, evalBusy:false, evalSuite:'', evalModel:'',
+    clsText:'', clsDeclared:'', clsBusy:false, clsResult:null, clsError:'' };
 
   function provName(id){ var c = catalogOf(id); return c ? c.name : id; }
   function provAccent(id){ var c = catalogOf(id); return c ? c.accent : '#94a09b'; }
@@ -509,6 +510,64 @@
       liveNote();
   }
 
+  /* -------- shared classifier: the exact rules the gateway applies --------
+     Runs inside the Hub process (POST /api/security/classify-test). The
+     reply carries rule ids, kinds, levels and counts only — never the
+     matched values — so this card can show the redacted trace safely. */
+  var CLASS_PILL = { public:'pill-ok', internal:'pill-mute', confidential:'pill-warn', restricted:'pill-err' };
+  function classPill(c){
+    c = String(c || 'unknown');
+    return '<span class="pill '+(CLASS_PILL[c]||'pill-mute')+'">'+esc(c.charAt(0).toUpperCase()+c.slice(1))+'</span>';
+  }
+  function classifierResult(){
+    if (M.clsError) return '<div class="banner banner-err" style="margin-top:14px">'+icon('alert',16)+
+      '<div>'+esc(M.clsError)+'</div></div>';
+    var r = M.clsResult;
+    if (!r) return '';
+    var rules = (r.rules || []).filter(function(x){ return x && x.rule_id; });
+    var matches = r.matches || [];
+    return '<div style="margin-top:16px;border:1px solid var(--line);border-radius:12px;overflow:hidden">'+
+      '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;background:var(--surface-2);border-bottom:1px solid var(--line-soft)">'+
+        '<span class="lbl">Effective class</span>'+classPill(r.effective)+
+        '<span class="muted" style="font-size:12px">declared '+esc(r.declared)+'</span>'+
+        '<span class="pill '+(r.local_only?'pill-err':'pill-ok')+'" style="margin-left:auto">'+
+          (r.local_only?'Stays local — external blocked':'External route allowed')+'</span></div>'+
+      '<div style="padding:12px 14px">'+
+        (matches.length ? matches.map(function(m){
+          return '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;font-size:12.5px;border-bottom:1px solid var(--line-soft)">'+
+            '<span style="font-weight:550">'+esc(m.label)+'</span>'+
+            '<span class="muted">'+m.count+' match'+(m.count===1?'':'es')+'</span>'+
+            classPill(m.level)+'</div>';
+        }).join('') : '<div class="muted" style="font-size:12.5px">No sensitive content detected — the declared class stands.</div>')+
+        (rules.length ? '<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">'+rules.map(function(x){
+          return '<span class="chip" style="font-family:ui-monospace,SFMono-Regular,monospace;font-size:10.5px">'+esc(x.rule_id)+' ×'+x.count+'</span>';
+        }).join('')+'</div>' : '')+
+        (r.specifics && r.specifics.length ? '<div class="hint" style="margin-top:8px">Found: '+esc(r.specifics.join(', '))+'</div>' : '')+
+        (r.note ? '<div class="hint" style="margin-top:10px">'+esc(r.note)+'</div>' : '')+
+      '</div></div>';
+  }
+  function classifierCard(){
+    var declared = M.clsDeclared || 'internal';
+    return '<div class="card" style="margin-bottom:18px"><div class="card-head"><div><div class="card-title">Content classifier</div>'+
+      '<div class="card-sub">The shared rules the gateway applies to every request, evaluated on this machine</div></div>'+
+      '<span class="chip">'+icon('shield',13)+'Local only</span></div>'+
+      '<div class="card-body">'+
+        '<div class="field"><label for="clsText">Test content</label>'+
+          '<textarea class="input" id="clsText" data-act="cls-input" rows="4" placeholder="Paste a prompt or payload to see how the Hub would classify it." style="min-height:96px;resize:vertical;padding:10px 12px;line-height:1.45">'+esc(M.clsText||'')+'</textarea>'+
+          '<span class="hint">Nothing is sent anywhere and nothing is stored — only rule ids and counts come back.</span></div>'+
+        '<div style="display:flex;gap:12px;align-items:flex-end;margin-top:12px;flex-wrap:wrap">'+
+          '<div class="field" style="min-width:200px"><label for="clsDeclared">Client-declared class</label>'+
+            '<select class="input" id="clsDeclared" data-act="cls-declared">'+
+            ['public','internal','confidential','restricted'].map(function(c){
+              return '<option value="'+c+'"'+(c===declared?' selected':'')+'>'+c.charAt(0).toUpperCase()+c.slice(1)+'</option>';
+            }).join('')+'</select></div>'+
+          '<button class="btn btn-primary" data-act="cls-run"'+(M.clsBusy?' disabled':'')+'>'+
+            icon('shield',16)+(M.clsBusy?'Classifying…':'Classify locally')+'</button>'+
+        '</div>'+
+        classifierResult()+
+      '</div></div>';
+  }
+
   /* ================================================== 7 security & audit */
   function pageSecurity(){
     var models = state.models;
@@ -560,6 +619,7 @@
               '<div>'+without+' model'+(without===1?' has':'s have')+' no key reference. A real gateway would refuse to call '+(without===1?'it':'them')+'.</div></div>' : '')+
           '</div></div>'+
       '</div>'+
+      classifierCard()+
       (window.__relayOps && window.__relayOps.auditCard ? window.__relayOps.auditCard() : '')+
       '<div class="card"><div class="card-head"><div><div class="card-title">Security-relevant records</div>'+
         '<div class="card-sub">Owner changes recorded in the Hub</div></div>'+
@@ -579,6 +639,22 @@
 
   function act(a, t){
     if (!sync()) return false;
+
+    if (a === 'cls-run') {
+      var text = (M.clsText || '').trim();
+      if (!text) { toast('Nothing to classify', 'Type or paste content first', 'err'); return true; }
+      if (M.clsBusy) return true;
+      var G = window.NikaGateway;
+      if (!G || !G.classifyText) { toast('Classifier unavailable', 'The gateway seam did not load', 'err'); return true; }
+      M.clsBusy = true; M.clsError = ''; M.clsResult = null;
+      paint();
+      G.classifyText({ text:text, declared:M.clsDeclared || undefined }).then(function(r){
+        M.clsBusy = false; M.clsResult = r; paint();
+      }).catch(function(e){
+        M.clsBusy = false; M.clsError = (e && e.message) || 'Classification failed'; paint();
+      });
+      return true;
+    }
 
     if (a === 'tr-live') {
       M.live = !M.live;
@@ -607,6 +683,7 @@
 
   function input(a, t){
     if (!sync()) return false;
+    if (a === 'cls-input') { M.clsText = t.value; return true; }
     if (a === 'probe-input') { M.probe = t.value; return true; }
     if (a === 'budget-monthly') { budgets().monthlyUsd = Number(t.value) || 0; return true; }
     if (a === 'budget-agent') {
@@ -619,6 +696,7 @@
 
   function change(a, t){
     if (!sync()) return false;
+    if (a === 'cls-declared') { M.clsDeclared = t.value; return true; }
     if (a === 'studio-model') { M.studioModel = t.value; paint(); return true; }
     if (a === 'eval-suite') { M.evalSuite = t.value; return true; }
     if (a === 'eval-model') { M.evalModel = t.value; return true; }
