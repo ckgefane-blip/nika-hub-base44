@@ -4,6 +4,10 @@
 work session.** It is the single handover record for this project: one canonical
 root-level file, never a copy in another directory.
 
+Distributable build artifacts — where they live, their exact size and SHA-256 — are
+recorded in **§2**. That section is the only place in this file where a download URL,
+a file size or a hash may be stated.
+
 ---
 
 ## 1. Canonical source
@@ -12,13 +16,13 @@ root-level file, never a copy in another directory.
 | --- | --- |
 | Repository | `ckgefane-blip/nika-hub-base44` (GitHub is the only source of truth) |
 | Development branch | `rc77-installer-branding-2` |
-| Branch head this handover was written against | `c16903af107185490645bab3b22254fd3b176809` — *Update release documentation for v1.0.0-rc.79* |
+| Branch head this handover was written against | `e98e72e005fcdefdf5cdd20ef71b19829d706334` — *Refactor provider model selection and sidebar layout* |
 | Application version | `1.0.0-rc.79` (`package.json`, `electron/installer.nsi`) |
 | Published release | `v1.0.0-rc.79` (2026-12-24 21:58Z), preceded by `v1.0.0-rc.78` and `v1.0.0-rc.77` |
 | Next release | **rc.80** — rc.79 is already published and can never be re-issued |
 
 This handover ships in the same commit as the work it describes, so the resume point
-is **the head of `rc77-installer-branding-2`**, and its parent is `c16903af`.
+is **the head of `rc77-installer-branding-2`**, and its parent is `e98e72e`.
 
 **Never treat a Base44 sandbox, a cached snapshot or a local workspace as
 authoritative.** Fetch, compare, then work.
@@ -31,7 +35,96 @@ carry the real artifacts and manifest; the tags do not identify the released cod
 
 ---
 
-## 2. Current project state
+## 2. Build artifacts and distribution record
+
+**No distributable artifact lives in this repository.** Every build artifact is a
+GitHub Release asset on `ckgefane-blip/nika-hub-base44`, and the URLs below are the
+only download locations that exist. Nothing in `release/`, `dist/` or any checked-in
+folder is a release — those are build output paths and are not tracked.
+
+Artifacts are produced by `.github/workflows/release-windows-installer.yml`: it
+cross-builds the Electron payload and the NSIS installer on Linux, generates
+`update-manifest.json` from the built EXE with `scripts/release-manifest.mjs` (size
+and SHA-256 measured, never typed), uploads both to the release, then fetches the
+`releases/latest` feed to prove it answers.
+
+### rc.79 — published (current update feed)
+
+| | |
+| --- | --- |
+| GitHub Release | `NIKA Hub 1.0.0-rc.79` — https://github.com/ckgefane-blip/nika-hub-base44/releases/tag/v1.0.0-rc.79 |
+| Tag | `v1.0.0-rc.79` — published 2026-12-24 21:58:56Z, assets refreshed 22:33:56Z |
+| Installer file | `NIKA-AI-HUB-Setup-1.0.0-rc.79.exe` — a release asset, **not** in the repository |
+| Direct download | https://github.com/ckgefane-blip/nika-hub-base44/releases/download/v1.0.0-rc.79/NIKA-AI-HUB-Setup-1.0.0-rc.79.exe |
+| Exact size | **120,098,436 bytes** (114.5 MiB) |
+| SHA-256 | `8f04de2d498c8081dc21642879b77a9f977ce5a1aaa0def147f679ba378c87e6` |
+| Build commit | `4dcceb9cf99d45295b1c4c3ddf5292eede5ef867` — *feat(auth): add create-account option to the sign-in form* |
+| Source branch | `rc77-installer-branding-2` |
+| Build run | `release-windows-installer` run `51678706283`, 2026-12-24 22:30:36Z → success; EXE asset uploaded 22:33:38Z |
+| ZIP / source archive | **none attached.** No `.zip` release asset exists for rc.79 |
+| Update-manifest asset | `update-manifest.json` — 8,038 bytes, SHA-256 `bfe1b00a3139578903e340888ca7431fa9eea6eaa5cfbb4fb21b1deedaeb7f35` |
+| Update-manifest URL | https://github.com/ckgefane-blip/nika-hub-base44/releases/latest/download/update-manifest.json |
+| Manifest verification | **verified 2026-12-25** — see below |
+
+**What "verified" means here, measured this session.** The published EXE was
+downloaded again and hashed independently: 120,098,436 bytes, SHA-256
+`8f04de2d…87e6` — identical to the manifest's `size`/`sha256` and to the digest
+GitHub computed for the asset. The `releases/latest` feed and the tag URL serve
+byte-identical manifests (both `bfe1b00a…7f35`), and that manifest declares
+`version` `1.0.0-rc.79` and the download URL above. The file starts with an `MZ`
+header and carries the Nullsoft installer signature. **Not verified:** the PE
+`FileVersion`/`ProductVersion` strings (no Windows or PE tooling in this
+environment) and any installed behaviour on Windows.
+
+**Source archives are not release assets.** GitHub adds automatic "Source code
+(zip)" / "(tar.gz)" links to every release, generated from the tag. All three rc.77 –
+rc.79 tags point at main `09fb648` (see §1), whose `package.json` says
+`1.0.0-rc.70`, so those archives are **not** the released source. The rc.79 source
+is `4dcceb9` on `rc77-installer-branding-2`.
+
+### rc.78 and rc.77 — published, superseded by the feed
+
+| | rc.78 | rc.77 |
+| --- | --- | --- |
+| Release | https://github.com/ckgefane-blip/nika-hub-base44/releases/tag/v1.0.0-rc.78 | https://github.com/ckgefane-blip/nika-hub-base44/releases/tag/v1.0.0-rc.77 |
+| Installer | `NIKA-AI-HUB-Setup-1.0.0-rc.78.exe` | `NIKA-AI-HUB-Setup-1.0.0-rc.77.exe` |
+| Direct download | https://github.com/ckgefane-blip/nika-hub-base44/releases/download/v1.0.0-rc.78/NIKA-AI-HUB-Setup-1.0.0-rc.78.exe | https://github.com/ckgefane-blip/nika-hub-base44/releases/download/v1.0.0-rc.77/NIKA-AI-HUB-Setup-1.0.0-rc.77.exe |
+| Exact size | 120,097,967 bytes | 120,128,128 bytes |
+| SHA-256 | `0a396635049e3c1f9c1f970585c55b0321140e5d9e2ef2e2b70ccfacc03f024d` | `eda15845561dfea3ad4db61471149699c3f5c164d99d6a2fd7cf49e8a77647a5` |
+| Build commit | `a50350a81d26632887b1eda905cb795cc4510591` | `09ab465a175446ff5f6775a6e6989b3271d7ccad` |
+| Source branch | `rc77-installer-branding-2` | `rc77-installer-branding-2` |
+| Published | 2026-12-24 21:42:15Z | 2026-12-24 18:37:57Z |
+| Manifest asset | 6,861 bytes, `012ae8213ae05facad2e01a394f38e8dc6276cfdb7e2e44651c533c0fbe6e84a` | 3,858 bytes, `af43ebd87073e707adde2d6567446af6a46107876b50857f17da92233da2b912` |
+| ZIP | none | none |
+
+For rc.77 and rc.78 the size and hash are GitHub's computed digests of the published
+assets (each asset's upload timestamp matches the build run named above); those two
+files were not re-downloaded this session. Earlier artifacts (rc.1 portable ZIP …
+rc.76) went to the app's artifact store, not GitHub Releases, so they are not
+reachable from this repository's release list — treat them as historical.
+`BUILD-PROGRESS.md` records their sizes and hashes; that file is a build log, not a
+distribution channel.
+
+### Rules for every future release
+
+1. **The standalone Windows installer is mandatory.** A version with no verified
+   `NIKA-AI-HUB-Setup-<version>.exe` asset is not released.
+2. **A ZIP only if it is really built and verified.** No ZIP was produced for rc.77 –
+   rc.79 and none is claimed anywhere. If a ZIP distribution is ever built, upload it
+   as a release asset and record its filename, size, SHA-256 and URL here.
+3. **Never state that an installer or ZIP is "in the repository".** Artifacts exist
+   only as release assets; only the source is in Git.
+4. **Record measured numbers, not intended ones.** Take size and SHA-256 from the
+   published asset (or the manifest generated from it), never from a build log line.
+5. **Verify the feed before announcing.** Fetch
+   `releases/latest/download/update-manifest.json` and confirm it names the new
+   version with the same size and hash as the uploaded EXE.
+6. **Record the build commit** from the workflow run whose artifact timestamps match
+   the uploaded asset — the tag does not identify it (§1).
+
+---
+
+## 3. Current project state
 
 ### Implemented and working
 
@@ -50,7 +143,7 @@ carry the real artifacts and manifest; the tags do not identify the released cod
 
 ### Incomplete
 
-- The Add provider → choose models step was rebuilt this session (see §5) but has not
+- The Add provider → choose models step was rebuilt this session (see §6) but has not
   been driven end to end against a real provider key.
 - Sidebar width is remembered by the Hub, but the width chosen in the desktop build
   has not been checked on real Windows.
@@ -60,7 +153,7 @@ carry the real artifacts and manifest; the tags do not identify the released cod
 - **Add provider showed an empty catalogue and a misleading duplicate notice.** The
   "choose models" step was built from the Hub's already-approved models instead of
   the provider's own answer, so a fresh provider listed nothing and the console said
-  every model was already in the list. Corrected this session (§5); the server
+  every model was already in the list. Corrected this session (§6); the server
   contract is now covered by a test.
 - The Windows installer is **unsigned** — SmartScreen warns.
 - The NSIS progress bar still uses the system accent colour under a themed Windows.
@@ -84,7 +177,7 @@ carry the real artifacts and manifest; the tags do not identify the released cod
 
 ---
 
-## 3. Development history
+## 4. Development history
 
 ### The two development lines (read this before merging anything)
 
@@ -131,21 +224,22 @@ substituted; the discovery regression was in the console, not in that handler.
 
 ---
 
-## 4. Outstanding work
+## 5. Outstanding work
 
 1. **Add provider / Add model** — verify the rebuilt flow against a real provider key
    (a fresh provider must list its own catalogue, and only then offer to add models).
 2. **Sidebar** — the status block is gone and the width is adjustable and remembered;
    confirm the feel on real Windows in both themes.
-3. **Installer and updater** — the artifact is unsigned; Windows-only screens still
-   need a real Windows machine. Verify size and SHA-256 against the manifest before
-   claiming delivery.
+3. **Installer and updater** — rc.79's published size and SHA-256 are now verified
+   against the manifest and the file itself (§2). The artifact is still unsigned and
+   the installed behaviour on real Windows is still unverified; that needs a Windows
+   machine.
 4. **rc.80** — only after 1–3 are verified.
 5. Deferred: `CSP unsafe-inline` remediation.
 
 ---
 
-## 5. Verification (this session)
+## 6. Verification (this session)
 
 Environment: the app runs from this checkout in a container (`node:24`, `node:sqlite`)
 with the source bind-mounted; `docker compose … up` then `http://localhost:3000/`.
@@ -163,7 +257,11 @@ with the source bind-mounted; `docker compose … up` then `http://localhost:300
 | Tablet / mobile | passed — the resizer is hidden below 920 px and the sidebar becomes the drawer, as in the approved prototype |
 | Add provider catalogue (server contract) | passed — `/api/connect/:presetId` returns the upstream model ids, each pending entry carrying its proposal id |
 | Add provider catalogue (browser, end to end) | **not verified** — needs a real provider key |
-| Installer / updater delivery | **not re-verified** this session; unchanged |
+| rc.79 installer re-downloaded and hashed | passed — 120,098,436 bytes, SHA-256 `8f04de2d…87e6`, equal to the manifest and to GitHub's asset digest |
+| rc.79 update feed | passed — `releases/latest/download/update-manifest.json` is byte-identical to the tag asset and names `1.0.0-rc.79` with the published EXE's size and hash |
+| rc.79 release assets | passed — exactly two assets (`.exe`, `update-manifest.json`); no ZIP |
+| PE version strings inside the installer | **not verified** — no Windows or PE tooling in this environment |
+| Installed behaviour on Windows | **not verified** — needs a real Windows machine |
 
 **How the console was checked.** The Base44 preview has no saved owner session, so
 the served console document was loaded in a same-origin frame after signing in with a
@@ -185,9 +283,14 @@ Audit-log rows written by those requests were left in place rather than edited.
 | `tests/provider-connection-lifecycle.test.mjs` | New test: Connect answers with the provider's own catalogue |
 | `HANDOVER.md` | This file |
 
+The artifact record in §2 was measured against the published release and added on
+2026-12-25. No product code changed for it: `package.json` and `electron/installer.nsi`
+still declare `1.0.0-rc.79` / `1.0.0.79`, which is what the published installer was
+built from.
+
 ---
 
-## 6. Exact next steps
+## 7. Exact next steps
 
 1. Fetch the remote, confirm the head of `rc77-installer-branding-2`, and read this
    file before changing anything.
