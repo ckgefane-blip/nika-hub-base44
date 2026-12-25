@@ -1,7 +1,7 @@
 name: release-windows-installer
-# Trigger marker: rc.82 owner-requested in-app update publication, 2026-12-25.
+# Trigger marker: rc.82 republish 2026-12-25 — restore bell notification direct-to-popup update action.
 # Bump this comment to publish another release (the `paths` filter watches this file).
-# The build regenerates the installer and measured manifest from the rc.82 source.
+# Rebuild the installer and measured manifest from the corrected rc.82 source.
 
 # Publishes the Windows installer and the in-app update manifest to a
 # permanent, owner-controlled https location: this repository's Releases.
