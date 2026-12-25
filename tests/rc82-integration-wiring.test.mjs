@@ -18,7 +18,7 @@ assert.ok(events.includes("hubPost('/api/update/apply',{})")&&events.includes("h
 assert.ok(overlays.includes('id="connectAccountId"')&&overlays.includes('Cloudflare Account ID'),'Cloudflare has a dedicated Account ID input');
 assert.ok(events.includes('account_id: c.accountId.trim()')&&events.includes('ui.connect.accountId = el.value'),'Cloudflare Account ID is sent separately from API token');
 assert.ok(events.includes('Enter the Cloudflare Account ID in its own field'),'Cloudflare Account ID is validated before submission');
-assert.ok(server.includes("return 'https://api.cloudflare.com/client/v4/accounts/'+String(accountId).trim()+'/ai/v1'"),'Cloudflare endpoint is built from Account ID');
+assert.ok(server.includes("return 'https://api.cloudflare.com/client/v4/accounts/'+String(cfId).trim()+'/ai/v1'"),'Cloudflare endpoint is built from Account ID');
 assert.ok(server.includes('presetBaseUrl(preset,b.base_url,b.account_id)'),'manual model/additional key endpoints pass Account ID');
 assert.ok(server.includes('auth_error:!!e.auth_error')&&server.includes('failedAttempts.filter(f=>f.auth_error)'),'terminal provider auth error uses explicit classification');
 assert.ok(server.includes('model.{0,40}(not entitled|not authorized|not available|access denied)'),'model entitlement 403 is classified at model scope');

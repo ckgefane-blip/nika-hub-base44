@@ -764,3 +764,8 @@ No release/feed publication or installer replacement was performed. Continue pro
 
 - Added explicit error progress states for manifest-fetch exceptions, verified-installer file-save failures, and installer launch failures. These paths now return a meaningful error without leaving the update window/Settings poller stuck in a nonterminal phase.
 - Extended the updater wiring regression assertions for all three exception paths.
+
+### CI correction — installer file-version assertion
+
+- The rc.82 CI run passed syntax checks, the main integration suite, and regression tests through rc.62 (including the new Groq 500 / NVIDIA 403 failover coverage). It stopped at one stale assertion in `rc63-antigravity.test.mjs`, which still expected NSIS `VIProductVersion` / `VIFileVersion` 1.0.0.81 after the installer was correctly bumped to 1.0.0.82.
+- Updated those assertions and corrected the Cloudflare wiring test to match the saved-account fallback variable used by the endpoint builder.

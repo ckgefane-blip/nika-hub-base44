@@ -29,7 +29,7 @@ await test('version bumped to 1.0.0-rc.82 in package.json & installer.nsi', () =
   assert.equal(pkg.version, '1.0.0-rc.82');
   const nsi = read('electron/installer.nsi');
   assert.ok(nsi.includes('!define APPVERSION "1.0.0-rc.82"'));
-  assert.ok(nsi.includes('VIProductVersion "1.0.0.81"'));
+  assert.ok(nsi.includes('VIProductVersion "1.0.0.82"'));
 });
 
 await test('F-01 rc64: console token HttpOnly cookie, never renderer-visible', () => {
