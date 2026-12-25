@@ -24,9 +24,9 @@ const SK = 'sk-' + 'a1'.repeat(10);
 const BEARER = 'Bearer ' + 'Ab3'.repeat(8);
 const PRIVKEY = '-----BEGIN ' + 'PRIVATE KEY-----';
 
-await t('version stays rc70 (branch fix, no install)', () =>
+await t('version stays rc83 (branch fix, no install)', () =>
   assert.equal(JSON.parse(fs.readFileSync(
-    path.join(ROOT, 'package.json'), 'utf8')).version, '1.0.0-rc.82'));
+    path.join(ROOT, 'package.json'), 'utf8')).version, '1.0.0-rc.83'));
 
 // ---- No finding -------------------------------------------------------
 const NO_FINDING = [
