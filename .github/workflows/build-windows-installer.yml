@@ -1,0 +1,121 @@
+name: build-windows-installer
+
+# BUILD ONLY. Compiles the NIKA Hub Windows installer with the procedure in
+# docs/WINDOWS-INSTALLER.md (Linux/NSIS cross-build: electron-builder --win dir,
+# then makensis on electron/installer.nsi) and publishes the .exe as a
+# downloadable Actions artifact, so the installer can be produced and fetched
+# from GitHub alone.
+#
+# This workflow never creates a release, tag or update manifest and has
+# read-only repository access. Publishing the installer and the in-app update
+# feed stays in release-windows-installer.yml, which this file does not touch.
+#
+# Artifact: nika-ai-hub-windows-installer-<package.json version>
+#   NIKA-AI-HUB-Setup-<version>.exe
+#   NIKA-AI-HUB-Setup-<version>.exe.sha256
+#   build-info.txt  (version, size, sha256, commit, run)
+on:
+  workflow_dispatch:
+  # workflow_dispatch is only offered once this file is on the default branch.
+  # Until then a push that changes this file builds the installer on the
+  # canonical branch, which is how each build here was produced and verified.
+  push:
+    branches:
+      - rc77-installer-branding-2
+    paths:
+      - .github/workflows/build-windows-installer.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-windows-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-installer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # No Authenticode certificate here: the build stays unsigned, exactly
+      # like the documented procedure (signing needs the owner's .pfx).
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install NSIS
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends nsis
+          makensis -VERSION
+
+      - name: Install build toolchain
+        run: npm install --no-save --no-package-lock electron@45.8.2 electron-builder
+
+      - name: Read the version declared in package.json
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          test -n "$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "building NIKA-AI-HUB-Setup-$version.exe"
+
+      - name: Build the Electron payload
+        run: npx electron-builder --win dir --x64 --publish never --config electron/electron-builder.json
+
+      - name: Compile the installer
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          cd electron
+          # The Yoruba language line is Windows-authored: MUI_LANGUAGEEX joins
+          # ${__FILEDIR__}/lang with a backslash, which only resolves on Linux
+          # if that literal file name exists. On Windows this is not needed.
+          ln -sf lang/Yoruba.nlf 'lang\Yoruba.nlf'
+          makensis "-DUNPACKED=$PWD/../dist/win-unpacked" \
+                   "-DOUTFILE=$PWD/../release/NIKA-AI-HUB-Setup-$VERSION.exe" \
+                   installer.nsi
+          rm -f 'lang\Yoruba.nlf'
+
+      - name: Measure size and SHA-256, write build info
+        run: |
+          set -euo pipefail
+          exe="release/NIKA-AI-HUB-Setup-$VERSION.exe"
+          test -f "$exe" || { echo "::error::installer was not produced: $exe"; exit 1; }
+          size=$(stat -c %s "$exe")
+          sha=$(sha256sum "$exe" | cut -d' ' -f1)
+          echo "MEASURED version=$VERSION size=$size sha256=$sha"
+          echo "$sha  $(basename "$exe")" > "release/NIKA-AI-HUB-Setup-$VERSION.exe.sha256"
+          {
+            echo "NIKA Hub Windows installer - build information"
+            echo "version:        $VERSION"
+            echo "installer:      $(basename "$exe")"
+            echo "size_bytes:     $size"
+            echo "sha256:         $sha"
+            echo "signed:         no (no Authenticode certificate in CI; SmartScreen will warn)"
+            echo "commit:         $GITHUB_SHA"
+            echo "branch:         $GITHUB_REF_NAME"
+            echo "workflow:       build-windows-installer (build only, no release)"
+            echo "run:            $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "built_at:       $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "electron:       $(node -p "require('electron/package.json').version")"
+            echo "nsis:           $(makensis -VERSION | tr -d '\n')"
+          } > release/build-info.txt
+          cat release/build-info.txt
+
+      - name: Upload the installer, checksum and build info
+        uses: actions/upload-artifact@v4
+        with:
+          name: nika-ai-hub-windows-installer-${{ env.VERSION }}
+          path: |
+            release/NIKA-AI-HUB-Setup-*.exe
+            release/NIKA-AI-HUB-Setup-*.exe.sha256
+            release/build-info.txt
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
