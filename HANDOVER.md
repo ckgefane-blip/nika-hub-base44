@@ -816,3 +816,14 @@ No release/feed publication or installer replacement was performed. Continue pro
 - Triggering the existing `release-windows-installer.yml` workflow on the canonical branch. It rebuilds the Windows installer from the rc.82 source, measures the actual file, generates the update manifest from that installer, publishes GitHub Release `v1.0.0-rc.82`, and verifies `releases/latest/download/update-manifest.json`.
 - The stable in-app feed URL is designed to follow the latest published release automatically. The feed is not considered updated until the workflow's published-feed verification step succeeds.
 - No change to `main`; no force push or history rewrite.
+
+
+### Session 2026-12-25 — restore the bell-to-popup update interaction
+
+- Owner clarified the existing update UX contract: an Update Available notification in the bell is the action; clicking it starts the in-app download, opens the existing branded update popup, installs, and relaunches NIKA Hub automatically. This flow is to be preserved, not redesigned.
+- Code inspection found a regression in `public/redesign/app/60-events.js`: the `note-open` handler sent `update_available` notifications to Settings instead of calling the existing `applyHubUpdate()` action.
+- Restored the direct action: clicking an `update_available` notification now invokes `applyHubUpdate()`, which starts the existing progress polling and `/api/update/apply` flow. Existing `electron/main.js` progress watcher opens the separate popup; existing NSIS `/UPDATE` path relaunches the Hub after install.
+- Updated the notification description in `src/server.js` to tell the owner to click to download/install and that the Hub reopens automatically.
+- Added a Wave 8 regression assertion covering the bell notification → `applyHubUpdate()` → progress polling path.
+- These source corrections were committed on `rc77-installer-branding-2` (latest commit `dde88316276d5e273cdc131dbb8360ec483b0393`). Build/regression run `51720677610` is in progress. The already-published RC.82 asset was built before this final interaction correction and must be rebuilt/replaced before owner testing; do not treat the currently published asset as containing this last correction until the release workflow and published-feed verification succeed.
+- No changes to `main`; no tag force-push or history rewrite.
