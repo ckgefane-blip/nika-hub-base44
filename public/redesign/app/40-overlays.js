@@ -419,7 +419,7 @@ function manualModelModalHtml() {
   body += '<div class="callout">' + icon('info', 15) + '<span>Adding a model does <b>not</b> connect its provider. A new provider and any unverified key remain disconnected until you explicitly connect them.</span></div>'
   if (d.error) body += '<div class="error-text" role="alert">' + esc(d.error) + '</div>'
   body += '</div>'
-  const footer = '<span class="left">The Hub tests the model before adding it.</span><button type="button" class="btn btn-sm" data-act="close-modal"' + (d.busy ? ' disabled' : '') + '>Cancel</button><button type="button" class="btn btn-sm btn-primary" data-act="manual-model-submit"' + (d.busy || !String(d.modelId || '').trim() ? ' disabled' : '') + '>' + (d.busy ? icon('refresh', 13, 'spin') + ' Testing…' : icon('plus', 13) + ' Test & add model') + '</button>'
+  const footer = '<span class="left">The Hub tests the model before adding it.</span><button type="button" class="btn btn-sm" data-act="close-modal"' + (d.busy ? ' disabled' : '') + '>Cancel</button><button type="button" class="btn btn-sm btn-primary" data-act="manual-model-submit"' + (d.busy ? ' disabled' : '') + '>' + (d.busy ? icon('refresh', 13, 'spin') + ' Testing…' : icon('plus', 13) + ' Test & add model') + '</button>'
   return modalFrame('Add model manually', 'Add a model that is not available in the provider catalogue. The provider connection state is not changed.', body, footer, { wide: true })
 }
 
@@ -564,6 +564,7 @@ function paletteItems() {
   pages.push({ label: 'Settings', kind: 'Page', icon: 'gear', run: () => go('settings') })
   const actions = [
     { label: 'Add provider', kind: 'Action', icon: 'plus', run: () => openConnect() },
+    { label: 'Add model manually', kind: 'Action', icon: 'plus', run: () => openManualModel() },
     { label: 'Discover models', kind: 'Action', icon: 'sparkles', run: () => openDiscovery() },
     { label: 'New routing rule', kind: 'Action', icon: 'branch', run: () => openRule('new') },
     { label: 'Open route tester', kind: 'Action', icon: 'zap', run: () => go('routing') },
