@@ -12,7 +12,7 @@ const ctx = { version: '1.0.0-rc.81', bootId: 'boot-now',
 
 t('version rc61', () => assert.equal(
   JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version,
-  '1.0.0-rc.81'));
+  '1.0.0-rc.82'));
 t('no request = not stale, not current', () => {
   const a = CS.assessLastRequest(null, ctx);
   assert.deepEqual([a.present, a.current, a.stale], [false, false, false]); });

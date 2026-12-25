@@ -735,3 +735,9 @@ No release/feed publication or installer replacement was performed. Continue pro
 - Fixed the update-apply progress state for no-update, invalid-download-URL, and missing-checksum responses: each now enters an explicit error phase instead of leaving the UI polling forever.
 - Non-Windows verified downloads now enter a complete phase (the installer remains a manual step on non-Windows), and the console progress poller stops on complete as well as error/idle.
 - Extended the updater wiring regression checks for these terminal states.
+
+### Release candidate version for the completed repair package
+
+- Bumped the package and NSIS installer metadata to `1.0.0-rc.82` so the repaired build can be installed over the owner's existing rc.81 test installation.
+- Updated the release-consistency/version assertions across the test suites. Historical rc.81 fixtures remain where they intentionally represent the prior installed/request version.
+- This is a build-only candidate. The release feed remains unchanged and no GitHub Release/tag was published.
