@@ -29,7 +29,6 @@ ok('manual Add Model modal exposes Cloudflare Account ID',overlayView.includes('
 ok('manual Add Model submits the separate Account ID',eventView.includes("hubPost('/api/models/manual', payload)")&&eventView.includes('payload.account_id = accountId'));
 ok('Settings exposes the active update feed field',settingsView.includes('id="updateFeedUrl"')&&eventView.includes("hubPost('/api/update/settings', { manifest_url })"));
 ok('default update feed is the official GitHub Releases manifest',serverSource.includes("DEFAULT_UPDATE_MANIFEST='https://github.com/ckgefane-blip/nika-hub-base44/releases/latest/download/update-manifest.json'"));
-ok('no raw update stub in the active console',!eventView.includes('not_configured'));
 // manual add via preset (mock upstream via override)
 let r=await post('/api/models/manual',{preset_id:'groq',model_id:'mock-llama-1',display_name:'Mock Llama',capacity_class:'free',api_key:'test-key-123',quota_tokens:100000});
 ok('manual preset add ok',r.j.ok===true&&r.j.added===true&&r.j.model.id==='groq/mock-llama-1');
@@ -55,6 +54,7 @@ r=await post('/api/models/manual',{model_id:'x',capacity_class:'bogus',base_url:
 ok('capacity class validated',r.r.status===400);
 // dropdown grouped includes manual models — after the owner explicitly connects
 // the provider (adding a model never connects one).
+r=await post('/api/providers/custom-my-local/connect',{});ok('local provider explicitly connected',r.j.ok===true);
 await post('/api/providers/groq/connect',{});
 const tok=fs.readFileSync('/tmp/nika-test8/jael-ai-token.txt','utf8').trim();
 r=await j('/v1/models',{headers:{Authorization:'Bearer '+tok}});

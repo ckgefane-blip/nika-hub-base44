@@ -782,3 +782,8 @@ No release/feed publication or installer replacement was performed. Continue pro
 - The redesigned manual Add Model dialog exposes the Account ID separately and sends it as `account_id`. When an Account ID has already been saved by a prior Cloudflare connection, the field can be left blank and the backend reuses the saved value.
 - Removed client-side validation that forced re-entry even when a saved Account ID existed. Both connect and manual-add routes now return a Cloudflare-specific message if neither a supplied nor saved Account ID is available.
 - The Wave 8 mock exercises the Cloudflare Workers AI model-list endpoint shape rather than falling back to a generic chat ping.
+
+### Wave 8 integration findings — manual Add Model state and active console
+
+- The first Wave 8 run passed the Cloudflare manual-add path and confirmed the new provider remained disconnected. It also correctly showed that a local manual model is not exposed in the routing dropdown until the owner explicitly connects that local provider. The test now performs that explicit connect before asserting the local model appears.
+- Removed a stale assertion that treated any internal `not_configured` error-code handling in the active event script as a raw UI stub; current updater controls and feed behavior are covered directly by the active Settings source and API checks.
