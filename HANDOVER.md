@@ -927,3 +927,33 @@ No release/feed publication or installer replacement was performed. Continue pro
 - NOT release-ready: real Windows update over running tray Hub, locked-file
   Retry, Cancel/rollback, six-provider live retest, Cloudflare live proof,
   owner acceptance — all outstanding.
+
+### rc.84 installer audit fixes — crash recovery (2026-12-25)
+
+- HIGH fixed: interrupted directory swap (power loss/kill between
+  install->backup and staging->install renames) is now recovered in
+  `.onInit` (`RecoverInterruptedSwap`) before install-location adoption:
+  missing/incomplete install folder + valid `.nika-backup-*` sibling
+  (install marker + exe; `.nika-backup` note not required) is restored by
+  rename, incomplete folder renamed aside first and removed only after
+  restore succeeds. Every failure aborts with the only recoverable backup
+  preserved and its path named; other backups untouched. Validated stale
+  staging cleanup: marker content must match and no install marker present.
+- Full registration capture/restore on finalisation rollback (all uninstall
+  values + installer language), not just version/location/string.
+- Installer language file/registry written AND read back as critical
+  finalisation; shortcuts explicitly non-critical, verified and warned in
+  details log, never rollback a working install.
+- PID-reuse race: close-running-hub.ps1 re-verifies each PID's executable
+  path under the install dir immediately before WM_CLOSE/force.
+- Uninstaller marker check precedes closing any process (un.onInit + section).
+- Evidence: rc84-installer-lock 24 PASS (incl. crash-between-renames,
+  incomplete-folder, locked/restore-failure backup-preserved, invalid-backup,
+  validated-staging simulations); full gate 39/39 tests/*.test.mjs suites
+  (rc72 static slice fixed for capture lines), run.mjs 52/52, wave8 37/37;
+  makensis dummy-payload compile OK (114,031-byte test Setup, not shippable).
+- Limitations: simulations mirror NSIS logic; NSIS/PowerShell not executed
+  on Windows. Recovery scenarios verified in simulation only. Real Windows
+  acceptance OUTSTANDING: update over running tray Hub, locked-file Retry,
+  Cancel, interrupted replacement, rollback. rc.84 unpublished; merged/green
+  is not release approval.

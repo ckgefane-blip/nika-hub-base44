@@ -92,6 +92,22 @@ Var HadReg
 Var FailedDir
 Var UniqueSuffix
 Var PathCounter
+Var RecoverDir
+Var OldRegName
+Var OldRegPublisher
+Var OldRegComments
+Var OldRegIcon
+Var OldRegUninstall
+Var OldRegQuietUninstall
+Var OldRegUrl
+Var OldRegSize
+Var OldRegLocation
+Var OldRegDate
+Var OldRegNoModify
+Var OldRegNoRepair
+Var OldLang
+Var OldLangId
+Var HadLang
 !include "FileFunc.nsh"
 Function SkipIfUpdate
   ${If} $UpdateMode == 1
@@ -324,6 +340,115 @@ FunctionEnd
 !insertmacro CloseRunningHub ""
 !insertmacro CloseRunningHub "un."
 
+; rc.84 crash recovery (HIGH audit finding): power loss/kill between the
+; swap renames (install -> .nika-backup-*, staging -> install) leaves
+; $INSTDIR missing/incomplete and the previous install orphaned as a
+; sibling backup. On the next Setup launch, before anything else, detect
+; that state and restore the backup. A backup is valid only with the
+; install marker AND the exe (the .nika-backup note is written after the
+; first rename, so a crash may precede it — never require it). The only
+; recoverable backup is NEVER deleted here: it is consumed by renaming
+; it back, and every failure path aborts with it preserved and named.
+; Other backup siblings are left untouched. Stale staging siblings are
+; removed only when their marker CONTENT validates as ours and they carry
+; no install marker (never on marker existence alone).
+Function RecoverInterruptedSwap
+  IfFileExists "$RecoverDir\.nika-ai-hub-install" 0 recover_check
+  IfFileExists "$RecoverDir\${EXENAME}" recover_complete 0
+  recover_check:
+  StrCpy $BackupDir ""
+  ${GetParent} $RecoverDir $R5
+  FindFirst $R7 $R6 "$RecoverDir.nika-backup-*"
+  recover_scan:
+    StrCmp $R6 "" recover_scan_done
+    IfFileExists "$R5\$R6\.nika-ai-hub-install" 0 recover_next
+    IfFileExists "$R5\$R6\${EXENAME}" 0 recover_next
+      StrCpy $BackupDir "$R5\$R6"
+      Goto recover_scan_done
+    recover_next:
+    FindNext $R7 $R6
+    Goto recover_scan
+  recover_scan_done:
+  FindClose $R7
+  StrCmp $BackupDir "" recover_complete
+  ; Close anything running from the backup or the incomplete folder so
+  ; the restore renames cannot fail on a lock. Failure aborts with the
+  ; backup preserved — Setup must not proceed over a missing install.
+  StrCpy $INSTDIR $BackupDir
+  Call CloseRunningHub
+  ${If} $CloseResult != 0
+    MessageBox MB_OK|MB_ICONSTOP "A previous update was interrupted and NIKA Hub is still running from the preserved copy at $BackupDir. Close NIKA Hub (including the system-tray icon) and run Setup again. Nothing was deleted."
+    Abort
+  ${EndIf}
+  IfFileExists "$RecoverDir\*.*" 0 recover_rename
+    StrCpy $INSTDIR $RecoverDir
+    Call CloseRunningHub
+    ${If} $CloseResult != 0
+      MessageBox MB_OK|MB_ICONSTOP "A previous update was interrupted and files in $RecoverDir are still locked. Your previous version is preserved at $BackupDir. Close NIKA Hub and run Setup again. Nothing was deleted."
+      Abort
+    ${EndIf}
+    ; Incomplete folder renamed aside (never deleted in place) so the
+    ; backup can take its place; removed only after restore succeeds.
+    System::Call 'kernel32::GetTickCount()i.r9'
+    System::Call 'kernel32::GetCurrentProcessId()i.r8'
+    StrCpy $FailedDir "$RecoverDir.nika-failed-recovery-$R9-$R8"
+    StrCpy $PathCounter 0
+    recover_failed_name:
+    IfFileExists "$FailedDir\*.*" 0 recover_failed_ok
+      IntOp $PathCounter $PathCounter + 1
+      StrCpy $FailedDir "$RecoverDir.nika-failed-recovery-$R9-$R8-$PathCounter"
+      Goto recover_failed_name
+    recover_failed_ok:
+    ClearErrors
+    Rename "$RecoverDir" "$FailedDir"
+    IfErrors 0 recover_rename
+      MessageBox MB_OK|MB_ICONSTOP "A previous update was interrupted and Setup could not move the incomplete folder aside. Your previous version is preserved at $BackupDir. Close NIKA Hub and run Setup again. Nothing was deleted."
+      Abort
+  recover_rename:
+  ClearErrors
+  Rename "$BackupDir" "$RecoverDir"
+  IfErrors 0 recover_restored
+    ; Put the incomplete folder back if we moved it; backup stays put.
+    IfFileExists "$FailedDir\*.*" 0 recover_abort
+      Rename "$FailedDir" "$RecoverDir"
+    recover_abort:
+    MessageBox MB_OK|MB_ICONSTOP "A previous update was interrupted and Setup could not restore your previous version. It is preserved at $BackupDir and your data is untouched. Close NIKA Hub and run Setup again."
+    Abort
+  recover_restored:
+  Delete "$RecoverDir\.nika-backup"
+  IfFileExists "$FailedDir\*.*" 0 recover_staging
+    RMDir /r "$FailedDir"
+  recover_staging:
+  ; Validated stale-staging cleanup: one sibling per run, only when the
+  ; marker content is ours and no install marker is present.
+  StrCpy $StageDir ""
+  FindFirst $R7 $R6 "$RecoverDir.nika-staging-*"
+  staging_scan:
+    StrCmp $R6 "" staging_scan_done
+    IfFileExists "$R5\$R6\.nika-staging" 0 staging_next
+    IfFileExists "$R5\$R6\.nika-ai-hub-install" staging_next 0
+      StrCpy $StageDir "$R5\$R6"
+      Goto staging_scan_done
+    staging_next:
+    FindNext $R7 $R6
+    Goto staging_scan
+  staging_scan_done:
+  FindClose $R7
+  StrCmp $StageDir "" recover_complete
+  ClearErrors
+  FileOpen $4 "$StageDir\.nika-staging" r
+  IfErrors recover_complete
+  FileRead $4 $5
+  FileClose $4
+  Push $5
+  Push "NIKA Hub staging"
+  Call StrContains
+  Pop $5
+  StrCmp $5 "" recover_complete
+  RMDir /r "$StageDir"
+  recover_complete:
+FunctionEnd
+
 Function .onInit
   StrCpy $UpdateMode 0
   ${GetParameters} $R0
@@ -354,6 +479,10 @@ Function .onInit
   ${If} $1 == ""
     StrCpy $1 "$LOCALAPPDATA\Programs\NIKA AI HUB"
   ${EndIf}
+  ; Crash recovery first: an interrupted swap may have left this folder
+  ; missing/incomplete with the previous install as a backup sibling.
+  StrCpy $RecoverDir $1
+  Call RecoverInterruptedSwap
   IfFileExists "$1\.nika-ai-hub-install" 0 repair_none
     StrCpy $INSTDIR $1
   repair_none:
@@ -465,6 +594,12 @@ Function UpdateGUIInit
 FunctionEnd
 
 Function un.onInit
+  ; Marker check BEFORE closing any process: pointed at a wrong folder,
+  ; the uninstaller must not close that folder's processes then abort.
+  IfFileExists "$INSTDIR\.nika-ai-hub-install" un_init_ok 0
+    MessageBox MB_OK|MB_ICONSTOP "This folder is not a NIKA Hub installation (marker missing). Uninstall stopped; nothing was closed or deleted."
+    Abort
+  un_init_ok:
   Call un.CloseHubWithRetry
 FunctionEnd
 
@@ -554,8 +689,25 @@ Section "Install"
   ; exactly (version string included), not just the folder.
   StrCpy $HadReg 0
   ReadRegStr $OldDisplayVersion HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "DisplayVersion"
-  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "DisplayName"
-  ${If} $0 != ""
+  ReadRegStr $OldRegName HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "DisplayName"
+  ReadRegStr $OldRegPublisher HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "Publisher"
+  ReadRegStr $OldRegComments HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "Comments"
+  ReadRegStr $OldRegIcon HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "DisplayIcon"
+  ReadRegStr $OldRegUninstall HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "UninstallString"
+  ReadRegStr $OldRegQuietUninstall HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "QuietUninstallString"
+  ReadRegStr $OldRegUrl HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "URLInfoAbout"
+  ReadRegDWORD $OldRegSize HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "EstimatedSize"
+  ReadRegStr $OldRegLocation HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "InstallLocation"
+  ReadRegStr $OldRegDate HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "InstallDate"
+  ReadRegDWORD $OldRegNoModify HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "NoModify"
+  ReadRegDWORD $OldRegNoRepair HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "NoRepair"
+  ReadRegStr $OldLang HKCU "Software\NIKA Hub" "InstallerLanguage"
+  ReadRegDWORD $OldLangId HKCU "Software\NIKA Hub" "InstallerLanguageId"
+  StrCpy $HadLang 0
+  ${If} $OldLang != ""
+    StrCpy $HadLang 1
+  ${EndIf}
+  ${If} $OldRegName != ""
     StrCpy $HadReg 1
   ${EndIf}
   ${GetParent} $INSTDIR $R8
@@ -751,16 +903,44 @@ Section "Install"
   ${ElseIf} $LANGUAGE == 1130
     StrCpy $2 "yo"
   ${EndIf}
+  ; Language persistence is critical finalisation: file + registry are
+  ; written AND read back before the backup may be deleted.
+  ClearErrors
   FileOpen $3 "$INSTDIR\installer-language.txt" w
+  IfErrors fin_lang_failed
   FileWrite $3 $2
   FileClose $3
   WriteRegStr HKCU "Software\NIKA Hub" "InstallerLanguage" $2
   WriteRegDWORD HKCU "Software\NIKA Hub" "InstallerLanguageId" $LANGUAGE
-
+  ClearErrors
+  FileOpen $3 "$INSTDIR\installer-language.txt" r
+  IfErrors fin_lang_failed
+  FileRead $3 $0
+  FileClose $3
+  ReadRegStr $1 HKCU "Software\NIKA Hub" "InstallerLanguage"
+  ${If} $0 != $2
+  ${OrIf} $1 != $2
+    Goto fin_lang_failed
+  ${EndIf}
+  Goto fin_lang_ok
+  fin_lang_failed:
+    StrCpy $FinaliseFail "installer language could not be saved and verified"
+    Goto finalise_failed
+  fin_lang_ok:
+  ; Shortcuts are explicitly NON-CRITICAL: verified and reported, but a
+  ; shortcut failure (e.g. redirected Desktop) never rolls back a working
+  ; install. The warning is shown in the details log before backup removal.
+  ClearErrors
   CreateShortcut "$DESKTOP\NIKA Hub.lnk" "$INSTDIR\${EXENAME}" "" "$INSTDIR\${EXENAME}"
   CreateDirectory "$SMPROGRAMS\NIKA Hub"
   CreateShortcut "$SMPROGRAMS\NIKA Hub\NIKA Hub.lnk" "$INSTDIR\${EXENAME}" "" "$INSTDIR\${EXENAME}"
   CreateShortcut "$SMPROGRAMS\NIKA Hub\Uninstall.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\${EXENAME}"
+  IfErrors 0 shortcuts_ok
+    DetailPrint "Warning (non-critical): some shortcuts could not be created."
+  shortcuts_ok:
+  IfFileExists "$SMPROGRAMS\NIKA Hub\NIKA Hub.lnk" shortcuts_verified 0
+    DetailPrint "Warning (non-critical): Start-menu shortcut not verified."
+  shortcuts_verified:
   ; rc.70: refresh Windows shell/icon cache so a stale duplicate/old
   ; logo cannot survive the upgrade (hidden, best-effort).
   nsExec::ExecToStack '"$SYSDIR\ie4uinit.exe" -show'
@@ -823,11 +1003,29 @@ Section "Install"
     RMDir /r "$INSTDIR"
   ${EndIf}
   ${If} $HadReg == 1
+    ; Full prior registration restored, not just version/location/string.
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "DisplayName" "$OldRegName"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "DisplayVersion" "$OldDisplayVersion"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "InstallLocation" "$INSTDIR"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "Publisher" "$OldRegPublisher"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "Comments" "$OldRegComments"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "DisplayIcon" "$OldRegIcon"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "UninstallString" "$OldRegUninstall"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "QuietUninstallString" "$OldRegQuietUninstall"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "URLInfoAbout" "$OldRegUrl"
+    WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "EstimatedSize" $OldRegSize
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "InstallLocation" "$OldRegLocation"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "InstallDate" "$OldRegDate"
+    WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "NoModify" $OldRegNoModify
+    WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "NoRepair" $OldRegNoRepair
   ${Else}
     DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub"
+  ${EndIf}
+  ${If} $HadLang == 1
+    WriteRegStr HKCU "Software\NIKA Hub" "InstallerLanguage" "$OldLang"
+    WriteRegDWORD HKCU "Software\NIKA Hub" "InstallerLanguageId" $OldLangId
+  ${Else}
+    DeleteRegValue HKCU "Software\NIKA Hub" "InstallerLanguage"
+    DeleteRegValue HKCU "Software\NIKA Hub" "InstallerLanguageId"
   ${EndIf}
   MessageBox MB_OK|MB_ICONSTOP "Setup could not finish ($FinaliseFail), so it restored your previous version. Your data, keys and settings are untouched. Please run Setup again."
   ${If} $UpdateMode == 1
@@ -839,13 +1037,13 @@ Section "Install"
 SectionEnd
 
 Section "Uninstall"
-  Call un.CloseHubWithRetry
-  ; Safety: never RMDir /r a folder that is not a NIKA Hub install
-  ; (e.g. user pointed Setup at an existing unrelated folder).
+  ; Safety first: never close processes in, or RMDir /r, a folder that
+  ; is not a NIKA Hub install (marker verified before any close).
   IfFileExists "$INSTDIR\.nika-ai-hub-install" un_marker_ok 0
-    MessageBox MB_OK|MB_ICONSTOP "This folder is not a NIKA Hub installation (marker missing). Uninstall stopped; nothing was deleted."
+    MessageBox MB_OK|MB_ICONSTOP "This folder is not a NIKA Hub installation (marker missing). Uninstall stopped; nothing was closed or deleted."
     Abort
   un_marker_ok:
+  Call un.CloseHubWithRetry
   ; App files only. Owner data (database, vault, Jael token) lives in
   ; the per-user app-data folder and is deliberately NOT deleted here.
   RMDir /r "$INSTDIR"
