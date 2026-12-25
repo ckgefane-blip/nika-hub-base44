@@ -10,7 +10,7 @@
  *          configuration write, one Configure control per detected agent, and
  *          detection / registration / configuration / verified connection kept
  *          as four separate facts.
- *   Release — one version (1.0.0-rc.84) across package and installer metadata,
+ *   Release — one version (1.0.0-rc.85) across package and installer metadata,
  *          with the installer's owner-data guarantees intact.
  */
 import fs from 'node:fs';
@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
-const V = '1.0.0-rc.84';
+const V = '1.0.0-rc.85';
 
 let pass = 0, fail = 0;
 async function t(name, fn) {
@@ -34,13 +34,13 @@ async function t(name, fn) {
 }
 
 /* ---- release metadata ---------------------------------------------------- */
-await t('package.json and the installer script read 1.0.0-rc.84', () => {
+await t('package.json and the installer script read 1.0.0-rc.85', () => {
   assert.equal(JSON.parse(read('package.json')).version, V);
   const nsi = read('electron/installer.nsi');
   assert.ok(nsi.includes('!define APPVERSION "' + V + '"'), 'APPVERSION');
-  assert.ok(nsi.includes('VIProductVersion "1.0.0.84"'), 'VIProductVersion');
-  assert.ok(nsi.includes('VIFileVersion "1.0.0.84"'), 'VIFileVersion');
-  assert.ok(nsi.includes('NIKA-AI-HUB-Setup-${APPVERSION}.exe'), 'OutFile follows APPVERSION');
+  assert.ok(nsi.includes('VIProductVersion "1.0.0.85"'), 'VIProductVersion');
+  assert.ok(nsi.includes('VIFileVersion "1.0.0.85"'), 'VIFileVersion');
+  assert.ok(nsi.includes('NIKA-Hub-Setup-${APPVERSION}.exe'), 'OutFile follows APPVERSION');
 });
 
 /* ---- F-15: the served policy -------------------------------------------- */
