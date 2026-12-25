@@ -717,12 +717,12 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
    const i=cands.findIndex(m=>m.id===st.model_id);if(i>0){const [m]=cands.splice(i,1);cands.unshift(m);}}}
  db.prepare("INSERT INTO requests(id,client_id,requested_model,classification,status,modality,created_at,hub_version,boot_id) VALUES(?,?,?,?,?,'chat',?,?,?)").run(rid,client.client_id,b.model,classification,'running',now(),APP_VERSION,BOOT_ID);
  if(!cands.length){releasePaid(reservation.id);const elig={approved:stages.approved,excluded:stages.excluded,router_rejected:routerRejected,classification,classification_trace:classDetail,requested_model:b.model||null,paid_ceiling_usd:+setting('paid_ceiling_usd')||0};
-  db.prepare("UPDATE requests SET status='blocked',error=?,latency_ms=? WHERE id=?").run((clsLocalOnly?'classification_blocked':'no_eligible_model')+' | eligibility '+JSON.stringify(elig),Date.now()-started,rid);
-  try{db.prepare('INSERT INTO request_attempts VALUES(?,?,?,?,?,?,?,?)').run(id(),rid,null,b.model,'blocked',JSON.stringify(elig).slice(0,900),Date.now()-started,now());}catch{}
   const termsBlocked=!clsLocalOnly&&!externalPaused()&&stages.terms_excluded>0
    &&['internal','confidential'].includes(classification);
   const blockedCode=clsLocalOnly||externalPaused()?'classification_blocked'
    :termsBlocked?'provider_terms_not_approved':'no_eligible_model';
+  db.prepare("UPDATE requests SET status='blocked',error=?,latency_ms=? WHERE id=?").run(blockedCode+' | eligibility '+JSON.stringify(elig),Date.now()-started,rid);
+  try{db.prepare('INSERT INTO request_attempts VALUES(?,?,?,?,?,?,?,?)').run(id(),rid,null,b.model,'blocked',JSON.stringify(elig).slice(0,900),Date.now()-started,now());}catch{}
   const blockedMsg=termsBlocked?termsBlockedMessage(classification)
    :clsLocalOnly
    ?'Confidential/restricted is local-only and no eligible local model is available. Fail-closed — raised by '+classificationReason(classDetail)+'. Add a local model, or allow confidential traffic to your approved providers in Settings → Privacy.'
@@ -1893,7 +1893,9 @@ route('GET','/api/diagnostics/bundle',(req,res)=>{
  const settings=Object.fromEntries(db.prepare('SELECT k,v FROM settings').all()
   .filter(r=>!scrub(r.k)).map(r=>[r.k,/sk-[A-Za-z0-9_-]{8,}|nik_[A-Za-z0-9_-]{8,}|Bearer\s+\S+|api[_-]?key\s*[:=]/i.test(String(r.v))?'[redacted]':r.v]));
  const counts={};for(const t of require('./db').TABLES){try{counts[t]=db.prepare('SELECT COUNT(*)c FROM '+t).get().c}catch{counts[t]=null}}
- const bundle={format:'nika-diagnostics',version:APP_VERSION,generated_at:now(),gateway:gatewayEvidence(),
+ const diagProviders=(()=>{try{return db.prepare(`SELECT p.id,p.name,p.base_url,p.enabled,COALESCE(t.terms_class,'unknown') terms_class,COALESCE(t.approved_internal,0) approved_internal,t.approved_at,(SELECT COUNT(*) FROM models m WHERE m.provider_id=p.id) model_count,(SELECT COUNT(*) FROM models m WHERE m.provider_id=p.id AND m.approved=1) approved_model_count FROM providers p LEFT JOIN hub_provider_terms t ON t.provider_id=p.id ORDER BY p.id`).all().map(r=>({...r,base_url:String(r.base_url||'').replace(/\/\/[^/@]+@/,'//[redacted]@')}))}catch{return[]}})();
+ const diagBlocked=(()=>{try{return db.prepare("SELECT created_at,client_id,requested_model,classification,status,error FROM requests WHERE status='blocked' ORDER BY created_at DESC LIMIT 20").all()}catch{return[]}})();
+ const bundle={format:'nika-diagnostics',version:APP_VERSION,generated_at:now(),gateway:gatewayEvidence(),providers_terms:diagProviders,terms_reconfirmation:(()=>{try{return HUB2.termsReconfirmation(db)}catch{return null}})(),recent_blocked:diagBlocked,
   secret_scrubbing:'enabled',system:{platform:process.platform,arch:process.arch,node:process.version},
   settings,table_counts:counts,
   audit_recent:db.prepare('SELECT at,actor,action FROM audit_log ORDER BY at DESC LIMIT 50').all(),

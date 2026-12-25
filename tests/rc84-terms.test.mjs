@@ -219,6 +219,8 @@ for (let i = 0; i < 60; i++) {
     assert.ok(home.html.includes('Re-confirm your data-terms approval'));
     assert.ok(home.html.includes('Approve for internal material'));
     assert.ok(!home.html.includes('Standard traffic'));
+    assert.ok(home.html.includes('Generate diagnostic bundle'), 'redesign Settings diagnostics button');
+    assert.ok(home.html.includes('data-act="diagnostics-bundle"'));
   });
 }
 const api = async (method, p, body, headers = {}) => {
@@ -277,6 +279,16 @@ try {
     assert.equal(r.status, 200, JSON.stringify(r.json));
     assert.equal(r.json.runs.length, 0);
     assert.match(r.json.note, /Data terms/);
+  });
+  await test('diagnostics bundle carries terms state + blocked eligibility, no secrets', async () => {
+    const d = await api('GET', '/api/diagnostics/bundle');
+    assert.equal(d.status, 200, JSON.stringify(d.json));
+    const cere = d.json.providers_terms.find(x => x.id === 'cerebras');
+    assert.equal(cere.approved_internal, 0);
+    assert.ok(cere.approved_model_count >= 1);
+    assert.deepEqual(d.json.terms_reconfirmation.providers.map(x => x.id), ['cerebras']);
+    assert.ok(d.json.recent_blocked.some(x => String(x.error).startsWith('provider_terms_not_approved')));
+    assert.ok(!JSON.stringify(d.json).includes('test-key-123456'));
   });
   await test('terms API validates boolean + provider exists', async () => {
     assert.equal((await api('POST', '/api/providers/cerebras/terms', {})).status, 400);

@@ -1245,6 +1245,13 @@ document.addEventListener('click', function (e) {
     }
     /* Interface preferences only: every record on screen belongs to the Hub, so
        this file carries none of them. */
+    case 'diagnostics-bundle': {
+      hubGet('/api/diagnostics/bundle').then((bundle) => {
+        downloadFile('nika-diagnostics.json', JSON.stringify(bundle, null, 2), 'application/json')
+        toast('Diagnostic bundle generated', 'nika-diagnostics.json — secrets scrubbed. Share it for support.', 'ok')
+      }).catch((err) => toast('Diagnostic bundle failed', err.message, 'err'))
+      break
+    }
     case 'export-state': {
       const payload = {
         kind: 'nika-hub-interface-preferences',
