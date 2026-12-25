@@ -4,6 +4,13 @@ let pass=0,fail=0; const ok=(n,c)=>{c?pass++:fail++;console.log(c?'PASS':'FAIL',
 fs.rmSync('/tmp/nika-test8',{recursive:true,force:true});
 // mock upstream provider
 const mock=http.createServer((req,res)=>{res.setHeader('Content-Type','application/json');
+ if(req.url==='/client/v4/user/tokens/verify'){
+  if(req.headers.authorization==='Bearer cf-invalid-token'){res.statusCode=401;return res.end(JSON.stringify({success:false,errors:[{code:10000,message:'Invalid API Token'}]}));}
+  return res.end(JSON.stringify({success:true,result:{id:'mock-token-id',status:'active'},errors:[]}));
+ }
+ if(req.url.endsWith('/ai/models/search')&&req.headers.authorization==='Bearer cf-no-permission-key'){
+  res.statusCode=403;return res.end(JSON.stringify({success:false,errors:[{code:10000,message:'Workers AI permission denied for this account'}]}));
+ }
  if(req.url.endsWith('/ai/models/search'))return res.end(JSON.stringify({result:[{name:'mock-cf'}]}));
  if(req.url.endsWith('/models'))return res.end(JSON.stringify({data:[{id:'mock-llama-1'},{id:'mock-embed'}]}));
  if(req.url.endsWith('/update.json'))return res.end(JSON.stringify({version:'9.9.9',download_url:'https://example.com/setup.exe',sha256:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',size_bytes:100,notes:'Test notes'}));
@@ -38,6 +45,16 @@ ok('Cloudflare manual add uses the dedicated Account ID',r.j.ok===true&&r.j.adde
 let providersResult=await j('/api/providers');
 ok('manual Cloudflare model add leaves provider disconnected',providersResult.j.providers.some(p=>p.id==='cloudflare'&&Number(p.enabled)===0));
 ok('key never returned',!JSON.stringify(r.j).includes('test-key-123'));
+// Cloudflare must distinguish a valid token with insufficient account scope
+// from an invalid/expired token and retain the upstream permission detail.
+r=await post('/api/connect/cloudflare',{api_key:'cf-no-permission-key',account_id:'0123456789abcdef0123456789abcdef'});
+ok('Cloudflare verifies token before account permission check',r.j.ok===false&&r.j.stage==='permission'&&/token is active/.test(r.j.error));
+ok('Cloudflare permission failure explains account scope and permissions',/Account > Workers AI > Read/.test(r.j.error)&&/Workers AI permission denied/.test(r.j.error));
+ok('Cloudflare rejected replacement does not connect provider',r.j.connected===false&&r.j.preserved_working_connection===false);
+r=await post('/api/connect/cloudflare',{api_key:'cf-invalid-token',account_id:'0123456789abcdef0123456789abcdef'});
+ok('Cloudflare invalid token is diagnosed separately',r.j.ok===false&&r.j.stage==='auth'&&/active Cloudflare API Token/.test(r.j.error));
+r=await post('/api/connect/cloudflare',{api_key:'cf-valid-token-123',account_id:'0123456789abcdef0123456789abcdef'});
+ok('Cloudflare valid token and account permissions connect',r.j.ok===true&&r.j.connected===true&&r.j.models_found===1);
 // manual add custom endpoint local
 r=await post('/api/models/manual',{provider_name:'My Local',base_url:'http://127.0.0.1:18441/v1',model_id:'mock-llama-1',capacity_class:'local'});
 ok('manual custom local add',r.j.ok===true&&r.j.model.capacity_class==='local');
