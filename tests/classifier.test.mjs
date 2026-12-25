@@ -26,7 +26,7 @@ const PRIVKEY = '-----BEGIN ' + 'PRIVATE KEY-----';
 
 await t('version stays rc83 (branch fix, no install)', () =>
   assert.equal(JSON.parse(fs.readFileSync(
-    path.join(ROOT, 'package.json'), 'utf8')).version, '1.0.0-rc.83'));
+    path.join(ROOT, 'package.json'), 'utf8')).version, '1.0.0-rc.84'));
 
 // ---- No finding -------------------------------------------------------
 const NO_FINDING = [

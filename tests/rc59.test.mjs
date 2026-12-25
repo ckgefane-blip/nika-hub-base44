@@ -108,7 +108,7 @@ t('server menu state + in-flight + diagnostics scrub', () => {
     assert.ok(srv.includes(s), s); });
 t('version rc59', () => assert.equal(
   JSON.parse(fs.readFileSync(path.join(ROOT,'package.json'),'utf8')).version,
-  '1.0.0-rc.83'));
+  '1.0.0-rc.84'));
 
 console.log(`rc59: ${pass} PASS, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

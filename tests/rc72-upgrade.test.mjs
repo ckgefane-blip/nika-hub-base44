@@ -35,7 +35,7 @@ await t('uninstaller is written before it is registered, and verified',()=>{
   assert.equal(nsi.split('WriteUninstaller "$INSTDIR\\Uninstall.exe"').length-1,2,'one write site plus one retry');
   assert.ok(nsi.includes('IfFileExists "$INSTDIR\\Uninstall.exe" uninst_ready 0'),'existence check');
   assert.ok(nsi.includes('uninst_ready:'),'check label');
-  assert.ok(/could not create Uninstall\.exe/.test(nsi),'warns when the write fails instead of registering a dead path');
+  assert.ok(/Uninstall\.exe could not be created/.test(nsi)&&nsi.includes('Goto finalise_failed'),'write failure rolls back instead of registering a dead path');
   const regBlock=nsi.slice(nsi.indexOf('"DisplayName" "${APPNAME}"'),nsi.indexOf('"InstallDate"'));
   for(const k of ['DisplayName','DisplayVersion','Publisher','DisplayIcon','InstallLocation','QuietUninstallString'])
     assert.ok(regBlock.includes(k),'registration field '+k);
