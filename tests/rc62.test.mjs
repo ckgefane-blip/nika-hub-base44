@@ -140,11 +140,8 @@ await t('exact gpt-oss succeeds (known-good route)', async () => {
   assert.equal(r.status, 200, r.text);
 });
 await t('generic NVIDIA 403 is not misreported as bad credentials', async () => {
-  const db = openDb(path.join(data, 'nika.db'));
-  db.prepare("UPDATE models SET enabled=0 WHERE id<>?").run('nvidia-denied/nvbad2');
-  db.close();
   calls = [];
-  const r = await call('/v1/messages', msg('claude-hub-auto'));
+  const r = await call('/v1/messages', msg('nvidia-denied/nvbad2'));
   assert.equal(r.status, 502, r.text);
   assert.ok(calls.includes('nvbad2'), 'isolated generic 403 reached upstream');
   assert.equal(r.j.error.code, 'provider_failure', JSON.stringify(r.j));

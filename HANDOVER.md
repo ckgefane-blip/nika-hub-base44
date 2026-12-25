@@ -748,3 +748,9 @@ No release/feed publication or installer replacement was performed. Continue pro
 - The earlier suites through `rc61` passed in that run; the full run stopped at this one test and has not yet completed.
 
 - Adjusted the generic-403 regression to isolate the single model under test and send it through the same Claude Messages Auto route; this avoids the exact-model pin/cooldown gate masking the upstream 403 being tested.
+
+### CI correction — rc.82 current-process fixtures
+
+- Updated the rc.60 client-status fixtures to use rc.82 for the current build, same-version prior-process and current-boot request cases. The earlier test run reached rc.60 and correctly exposed that its liveData fixture still advertised rc.81, so the current requests were being classified as old-version evidence.
+- Kept rc.81 only where it intentionally represents a historical prior version.
+- Simplified the generic 403 regression to test the separate, fresh mock provider directly, after the earlier cooldown tests have completed.
