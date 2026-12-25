@@ -491,7 +491,7 @@ document.addEventListener('click', function (e) {
         paint({ top: true })
       } else if (id === 'n1') go('reliability')
       else if (id === 'n4') go('access')
-      else if ((state.notifications.find((n) => n.id === id) || {}).kind === 'update_available') go('settings')
+      else if ((state.notifications.find((n) => n.id === id) || {}).kind === 'update_available') applyHubUpdate()
       else go('overview')
       break
     }
