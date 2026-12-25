@@ -976,3 +976,26 @@ No release/feed publication or installer replacement was performed. Continue pro
 - Live provider verification: OUTSTANDING (six providers separate from
   Cloudflare; discovery/connection is not chat-path proof).
 - rc.84 unpublished; no merge/publication/feed change until owner acceptance.
+
+### rc.84 acceptance installer REBUILT from 8357d8c (2026-12-25)
+
+- Owner tray-update attempt with a982a30 build failed at swap rename:
+  "Setup could not move the new version into place and roll back. Your
+  previous version and data are untouched; please run setup again."
+  Rollback preserved previous version/data (verified by owner report).
+- Fix 8357d8c: installer leaves staging cwd before swap rename.
+  rc84-installer-lock 25 PASS incl. cwd-leaves-staging assertion.
+- Rebuilt real-payload acceptance installer from 8357d8c, local Linux
+  cross-build (electron-builder --win dir + makensis 3.09), no
+  merge/publication/feed change. NIKA-AI-HUB-Setup-1.0.0-rc.84.exe,
+  120,106,262 bytes, SHA-256
+  9caeeb6d70b37785fff472c2a99f30b69cd367dac85048344c9425f166c2b21b,
+  PE/version strings 1.0.0-rc.84, payload non-zero (exe packed
+  79,308,084; app.asar packed 1,076,344, dist 4,555,579; 87 files).
+  Unsigned. Drive acceptance copy updated in place, anyone-with-link
+  reader: file 1rAcdn1uH8fFvaXTfaEb4-zXf3ZgeqkZz, Drive size verified
+  120,106,262.
+- Actual Windows acceptance: STILL OUTSTANDING — rerun tray update with
+  rebuilt installer; then locked Retry/Cancel, interrupted swap,
+  rollback, data intact, six providers separate from Cloudflare.
+- rc.84 unpublished until owner acceptance.
