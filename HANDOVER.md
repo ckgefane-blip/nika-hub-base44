@@ -855,3 +855,11 @@ No release/feed publication or installer replacement was performed. Continue pro
 - This change improves the app's diagnosis and safe connection flow. It does not claim that the owner's live Cloudflare token has been accepted; the rebuilt app must still be tested against the actual account.
 
 - First CI run exposed a test-only mismatch: the internal `error` field is deliberately capped at 300 characters while the owner-facing `hint` carries the full diagnostic. Updated the assertion to validate the bounded status field separately and the complete, visible permission guidance through `hint`. The first run did not proceed to installer compilation because Wave 8 stopped on that assertion; rerun is required.
+
+
+### RC.83 release preparation — Cloudflare Workers AI credential diagnosis
+
+- Prepared the next installer version after the owner reported Cloudflare Workers AI still displaying the generic provider-key rejection in RC.82.
+- RC.83 contains the independent Cloudflare token verification step, explicit invalid-token versus account-permission classification, Cloudflare's upstream error detail, and owner-visible guidance for account scope plus Workers AI Read/Edit permissions.
+- Expanded Wave 8 tests cover invalid token, valid token with insufficient account permission, successful token/account check, and the user-visible error message. The full application regression gate passed in workflow run 51724625370 before the RC.83 version bump.
+- RC.83 release build will publish the corrected installer and update manifest. Real owner Cloudflare credentials/inference remain unverified until the owner tests the new installer; no successful live connection is claimed.

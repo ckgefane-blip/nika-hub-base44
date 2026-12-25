@@ -1,5 +1,5 @@
 name: release-windows-installer
-# Trigger marker: rc.82 republish 2026-12-25 — restore bell notification direct-to-popup update action.
+# Trigger marker: rc.83 publish 2026-12-25 — Cloudflare token verification and account-permission diagnostics.
 # Bump this comment to publish another release (the `paths` filter watches this file).
 # Rebuild the installer and measured manifest from the corrected rc.82 source.
 
