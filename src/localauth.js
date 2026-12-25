@@ -260,6 +260,19 @@ function setOnboarding(db, done) {
   return { completed: !!done, completed_at: done ? ts : null };
 }
 
+/* rc.90 one-time recovery: rc.89's host-switch loop made correct
+   passwords look rejected, and repeated tries could lock the owner
+   out. Clear lockout once on upgrade; password/hash untouched. */
+function clearLockOnce(db, marker) {
+  try {
+    const row = db.prepare('SELECT v FROM settings WHERE k=?').get(marker);
+    if (row && row.v === '1') return false;
+    db.prepare('UPDATE local_accounts SET failed_attempts=0, locked_until=NULL').run();
+    db.prepare('INSERT OR REPLACE INTO settings(k,v) VALUES(?,?)').run(marker, '1');
+    return true;
+  } catch (e) { return false; }
+}
+
 function status(db, req) {
   const account = owner(db);
   const session = currentSession(db, req);
@@ -281,5 +294,5 @@ module.exports = {
   COOKIE, SESSION_MS, MIN_PASSWORD, MAX_FAILS,
   ensureSchema, hasOwner, owner, status, createOwner, login, logout, changePassword,
   currentSession, sessionToken, cookieHeader, clearCookieHeader, biometricLogin,
-  onboardingDone, setOnboarding, lockedFor,
+  onboardingDone, setOnboarding, lockedFor, clearLockOnce,
 };

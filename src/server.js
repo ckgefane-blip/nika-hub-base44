@@ -28,7 +28,7 @@ try{HUB2.ensureSchema(db);}catch(e){console.log('hub2 schema:',e.message);}
 /* rc.77 local owner account: additive tables in the SAME database (no new
    file, no reset), so an rc.76 install keeps every provider key, vault entry
    and setting it already had. */
-try{LOCAL_AUTH.ensureSchema(db);}catch(e){console.log('local auth schema:',e.message);}
+try{LOCAL_AUTH.ensureSchema(db);LOCAL_AUTH.clearLockOnce(db,'auth_lock_cleared_rc90');}catch(e){console.log('local auth schema:',e.message);}
 // Wave 3 restart recovery: a request still 'running' at startup was interrupted
 // by a crash/kill. Mark it truthfully — never leave it looking in-flight or ok,
 // and never charge for it (ledger/quota are only written on upstream success).
