@@ -5,8 +5,8 @@ const require = createRequire(import.meta.url)
 const read = (p) => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8')
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++ }
 const pkg = JSON.parse(read('package.json'))
-ok(pkg.version === '1.0.0-rc.96', 'rc96 version')
-ok(read('electron/installer.nsi').includes('1.0.0-rc.96'), 'installer rc96')
+ok(pkg.version === '1.0.0-rc.97', 'rc96 version')
+ok(read('electron/installer.nsi').includes('1.0.0-rc.97'), 'installer rc96')
 
 /* Functional: installed-version update notice auto-vanishes, newer stays. */
 const { DatabaseSync } = require('node:sqlite')
