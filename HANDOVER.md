@@ -16,14 +16,18 @@ a file size or a hash may be stated.
 | --- | --- |
 | Repository | `ckgefane-blip/nika-hub-base44` (GitHub is the only source of truth) |
 | Development branch | `rc77-installer-branding-2` |
-| Branch head this handover was written against | the head of `rc77-installer-branding-2` that contains this file; its parent is `adb61b40e9ac2b0ac166cb2dfc70c9537c336b15` — *Update release tracking policy and artifact records in HANDOVER.md* |
+| Branch head this handover was written against | the head of `rc77-installer-branding-2` that contains this file; its parent is `8d071236d455de2f420857cf12d233ca84e6b87f` — *Improve provider branding, model verification status, and sidebar resizing* |
 | Application version | `1.0.0-rc.79` (`package.json`, `electron/installer.nsi`) |
 | Published release | `v1.0.0-rc.79` (2026-12-24 21:58Z), preceded by `v1.0.0-rc.78` and `v1.0.0-rc.77` |
 | Next release | **rc.80** — rc.79 is already published and can never be re-issued |
 
 This handover ships in the same commit as the work it describes, so the resume point
-is **the head of `rc77-installer-branding-2`**, and its parent is `adb61b4` (the
-rc.79 handover that recorded the published artifact).
+is **the head of `rc77-installer-branding-2`**, and its parent is `8d07123` (the
+session that drove the provider flow and the sidebar and added the model Verification
+row). The commit before that, `adb61b4`, is the rc.79 handover that recorded the
+published artifact, and `e98e72e` is *its* parent. **Neither `adb61b4` nor `e98e72e`
+is the branch head** — earlier notes that called either one the head were stale by
+one and two commits respectively.
 
 **Never treat a Base44 sandbox, a cached snapshot or a local workspace as
 authoritative.** Fetch, compare, then work.
@@ -303,6 +307,30 @@ first-run form created a temporary local owner; that account and its sessions we
 deleted afterwards, `sidebar_width` / `theme` / `model_health` / `onboarding_completed`
 were cleared and the test traffic rows removed, so the workspace is back to first run
 (`has_owner: false`). Audit-log rows were left in place rather than edited.
+
+### Session 2026-12-25 — reconciliation and full-suite baseline
+
+| Check | Result |
+| --- | --- |
+| Remote head of `rc77-installer-branding-2` | **verified** — `8d071236d455de2f420857cf12d233ca84e6b87f`, identical to the workspace HEAD, `0` ahead / `0` behind after `git fetch` |
+| The previous session's four-file change | **already committed and pushed** as `8d07123` (parent `adb61b4`, grandparent `e98e72e`): `HANDOVER.md`, `public/redesign/app/40-overlays.js`, `src/base44.js`, `src/redesign-data.js`, +122/−63. Nothing was left unpushed |
+| Working tree before this session's edits | clean |
+| `node tests/run.mjs` | **52 passed, 0 failed** |
+| `node tests/provider-connection-lifecycle.test.mjs` | **20 passed, 0 failed** |
+| **Every** `tests/*.test.mjs` suite — 34 files | **all exit 0** — 407 counted assertions plus `brain.test.mjs`, which reports no count. This is the first session to run the whole directory; earlier records named only the two suites above |
+| rc.79 release record, re-read with `gh release view` | passed — published, not draft, not prerelease, exactly two assets (`NIKA-AI-HUB-Setup-1.0.0-rc.79.exe`, `update-manifest.json`), **no ZIP** |
+| Version declarations | `package.json` `1.0.0-rc.79`; `installer.nsi` `APPVERSION "1.0.0-rc.79"` and `VIProductVersion` / `VIFileVersion` `1.0.0.79` |
+| `docs/RELEASE-1.0.0-rc.80.md` | **absent** — the workflow feeds it to `gh release create --notes-file`, so rc.80 cannot publish until that file exists (§7 step 5) |
+| Verification-law audit — static, source read only | passed — `provider_keys.verified_at` is written only in the `/api/connect/:presetId` success branch (after `testAndDiscover` resolved) and in key rotate; `testAndDiscover` itself writes only `last_test_at` / `last_test_ok`; `/api/connect/:presetId/test` writes neither |
+| Upstream 5xx during Connect | **not exercised** — `/api/connect/*` requires a console (owner) session, and the 401 `auth` path was already driven last session. The 500 `upstream` branch was read in source (`stage: r.status===401||403?'auth':'upstream'`, caught by the `ok:false` handler) but not run |
+| Provider flow with a vendor key | **not verified** — no provider credential in this environment |
+| Sidebar and installer on real Windows | **not verified** — needs a Windows machine |
+| rc.80 artifact | **none built, none published** |
+
+**No product file changed in this session** — the only edited file is this handover.
+
+The 53 `tests/wave*.mjs` files are historical standalone harnesses, not wired into
+`run.mjs` or CI, and were not run.
 
 ### Changes made this session
 
