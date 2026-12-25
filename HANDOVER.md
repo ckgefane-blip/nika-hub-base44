@@ -853,3 +853,5 @@ No release/feed publication or installer replacement was performed. Continue pro
 - Corrected the connect route's user-facing hint mapping so the new permission-stage diagnostic is actually shown in the onboarding dialog rather than falling through to the generic network message.
 - Official Cloudflare references: Verify Token API; Workers AI Model Search API; Workers AI REST setup guide.
 - This change improves the app's diagnosis and safe connection flow. It does not claim that the owner's live Cloudflare token has been accepted; the rebuilt app must still be tested against the actual account.
+
+- First CI run exposed a test-only mismatch: the internal `error` field is deliberately capped at 300 characters while the owner-facing `hint` carries the full diagnostic. Updated the assertion to validate the bounded status field separately and the complete, visible permission guidance through `hint`. The first run did not proceed to installer compilation because Wave 8 stopped on that assertion; rerun is required.
