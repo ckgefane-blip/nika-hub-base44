@@ -240,7 +240,7 @@ language-file symlink), with the version read from `package.json` at build time.
 
 | | |
 | --- | --- |
-| Trigger | `workflow_dispatch` (manual) — plus a push that changes this workflow file on `rc77-installer-branding-2`, because GitHub only offers the manual button once the file is on the default branch and `main` carries no workflows |
+| Trigger | `workflow_dispatch` (manual) — plus **every push to `rc77-installer-branding-2` that changes anything other than documentation**. The push filter is an ignore list (`**.md`, `docs/**`), not a list of source paths, so a new source file or directory is covered without editing the workflow; a push that mixes docs with source still builds. `workflow_dispatch` is only offered once this file is on the default branch, and `main` carries no workflows |
 | Permissions | `contents: read` — the job cannot write a release, tag or manifest |
 | Artifact | `nika-ai-hub-windows-installer-<version>`, retention **30 days**, `compression-level: 0` |
 | Contents | `NIKA-AI-HUB-Setup-<version>.exe`, `NIKA-AI-HUB-Setup-<version>.exe.sha256`, `build-info.txt` |
@@ -256,10 +256,14 @@ though the payload is the same source. A published release is built by
 building, inspecting and installing a candidate without touching the feed.
 
 **To build the next installer.** Bump `package.json` (and `electron/installer.nsi`) as
-usual and push. Then either press *Run workflow* on
-`.github/workflows/build-windows-installer.yml` for `rc77-installer-branding-2` (that
-button appears once the file is on `main`), or — while the workflow lives only on this
-branch — push a change to the workflow file itself, which triggers it. Download the
+usual and push to `rc77-installer-branding-2`: any non-documentation change starts a
+build. A manual *Run workflow* on
+`.github/workflows/build-windows-installer.yml` for `rc77-installer-branding-2` also
+works (that button appears once the file is on `main`). A **docs-only** push builds
+nothing — remember that `INSTALL.md`, `docs/USER-GUIDE.md`, `docs/VET-ONCE.md` and
+`docs/AUDIT-PRODUCTION.md` are shipped inside the installer
+(`electron/electron-builder.json` `files` / `asarUnpack`), so when one of those changes
+on its own, press *Run workflow* to refresh the shipped copy. Download the
 run's `nika-ai-hub-windows-installer-<version>` artifact, read `build-info.txt` and
 check its `commit:` line is the commit you meant to build, then verify the EXE with
 `sha256sum -c NIKA-AI-HUB-Setup-<version>.exe.sha256`. Nothing is published by this

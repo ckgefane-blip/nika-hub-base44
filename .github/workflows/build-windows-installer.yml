@@ -17,13 +17,20 @@ name: build-windows-installer
 on:
   workflow_dispatch:
   # workflow_dispatch is only offered once this file is on the default branch.
-  # Until then a push that changes this file builds the installer on the
-  # canonical branch, which is how each build here was produced and verified.
+  # Until then a push to the canonical branch builds the installer, which is how
+  # each build here was produced and verified.
+  #
+  # Every application-source change on the canonical branch builds the installer,
+  # so a pushed version bump or console change always yields a matching installer.
+  # Documentation is excluded rather than listing the source paths, so a new source
+  # directory is covered without editing this file. A push that touches only *.md
+  # or docs/** builds nothing; a push that mixes docs with source still builds.
   push:
     branches:
       - rc77-installer-branding-2
-    paths:
-      - .github/workflows/build-windows-installer.yml
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
 
 permissions:
   contents: read
