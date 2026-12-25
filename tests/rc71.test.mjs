@@ -4,6 +4,7 @@
    Rule ids + counts only; matched values are never returned. */
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { spawn } from 'node:child_process'; import assert from 'node:assert';
+import { signedInHome } from './local-session.mjs';
 const ROOT=path.resolve(path.dirname(new URL(import.meta.url).pathname),'..');
 const read=f=>fs.readFileSync(path.join(ROOT,f),'utf8');
 let pass=0,fail=0;
@@ -59,8 +60,8 @@ const PW='hunt'+'er2';
 try{
   for(let i=0;i<60;i++){try{const r=await fetch(`http://127.0.0.1:${port}/healthz`);if(r.ok)break;}catch{}
     await new Promise(r=>setTimeout(r,250));}
-  const home=await fetch(`http://127.0.0.1:${port}/`);
-  const cookie=(home.headers.get('set-cookie')||'').split(';')[0];
+  const home=await signedInHome(`http://127.0.0.1:${port}`);
+  const cookie=home.consoleCookie||home.session||'';
   const classify=async(text,declared)=>{
     const r=await fetch(`http://127.0.0.1:${port}/api/security/classify-test`,
       {method:'POST',headers:{Cookie:cookie,'Content-Type':'application/json'},

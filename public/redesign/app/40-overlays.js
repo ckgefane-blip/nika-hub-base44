@@ -68,8 +68,32 @@ function providerDrawerHtml() {
         <div class="kv"><label>Plan</label><b data-s="font-size:var(--fs-body)">${esc(p.quotaLabel)}</b><span>${p.quotaUsed == null ? 'allowance not measured' : p.quotaUsed + '% of allowance used'}</span></div>
         <div class="kv"><label>Key page</label><b class="small">${cat.keyUrl ? esc(cat.keyUrl) : '—'}</b><span>${cat.keyUrl ? 'Where this provider issues keys' : 'No key page recorded'}</span></div>
       </div>
-      <div><div class="drawer-section-title"><span>Allowed uses</span></div><div class="row wrap" data-s="gap:6px;margin-top:8px">${pill('ok', 'Standard traffic')}${p.status === 'connected' ? pill('muted', 'Failover approved', false) : ''}${pill('muted', 'Confidential · local only', false)}</div>
-        <div class="drawer-section-sub" data-s="margin-top:8px">Confidential material is never sent to a hosted provider. Routing refuses it unless a local route is available.</div></div>
+      ${(() => {
+        const t = p.terms || { approved: !!p.termsApproved }
+        const approvedCloud = state.settings && state.settings.confidentialRouting === 'approved_cloud'
+        const termsPill = t.approved
+          ? pill('ok', 'Data terms approved for internal material')
+          : t.needsReconfirm
+            ? pill('warn', 'Data terms · re-confirm needed — endpoint changed')
+            : pill('warn', 'Data terms not approved · public material only')
+        const confPill = approvedCloud && t.approved
+          ? pill('muted', 'Confidential · approved cloud allowed', false)
+          : pill('muted', 'Confidential · local only', false)
+        const busy = ui.termsBusy === p.id
+        return `<div><div class="drawer-section-title"><span>Allowed uses</span></div><div class="row wrap" data-s="gap:6px;margin-top:8px">${termsPill}${p.status === 'connected' ? pill('muted', 'Failover approved', false) : ''}${confPill}</div>
+        <div class="drawer-section-sub" data-s="margin-top:8px">${approvedCloud
+          ? 'Confidential material may use a local model or a provider you approved for data terms; restricted material is always local only.'
+          : 'Confidential and restricted material is never sent to a hosted provider. Routing refuses it unless a local route is available.'}</div></div>
+      <div><div class="drawer-section-title"><span>Data terms</span></div>
+        <div class="drawer-section-sub" data-s="margin-top:6px">${t.approved
+          ? 'You approved this provider for internal material' + (t.approvedAt ? ' on ' + esc(String(t.approvedAt).slice(0, 10)) : '') + '. Internal requests may use it; public requests always may.'
+          : t.needsReconfirm
+            ? 'This provider\'s endpoint (base URL) changed, so its earlier approval was suspended. It receives public material only until you re-confirm.'
+            : 'Not approved. This provider receives public material only; internal requests are refused until you approve it.'}${t.notes ? ' ' + esc(t.notes) : ''}</div>
+        <div class="row wrap" data-s="gap:8px;margin-top:10px">${t.approved
+          ? `<button type="button" class="btn btn-sm btn-danger" data-act="terms-withdraw" data-id="${p.id}"${busy ? ' disabled' : ''}>${icon('shield', 13)} ${busy ? 'Withdrawing…' : 'Withdraw approval'}</button>`
+          : `<button type="button" class="btn btn-sm btn-primary" data-act="terms-approve" data-id="${p.id}"${busy ? ' disabled' : ''}>${icon('checkCircle', 13)} ${busy ? 'Approving…' : 'Approve for internal material'}</button>`}</div></div>`
+      })()}
       <hr class="divider">
       <div><div class="drawer-section-title" data-s="color:var(--danger)"><span>Disconnect</span></div>
         <div class="drawer-section-sub">Removes this provider from active routing. Its models stay in the list but cannot be reached until you reconnect.</div>
@@ -91,6 +115,18 @@ function providerDrawerHtml() {
       <button type="button" class="btn btn-sm" data-act="close-drawer">Close</button>
       <button type="button" class="btn btn-sm btn-primary" data-act="test-provider"${ui.providerTesting ? ' disabled' : ''}>${icon('refresh', 13, ui.providerTesting ? 'spin' : '')} ${ui.providerTesting ? 'Testing…' : 'Test connection'}</button></div>
   </aside>`
+}
+
+/* A model is verified only when a real request through it was answered. A
+   stored key, a provider listing or a successful health probe is not a
+   connection: those leave the model Connection pending. */
+function modelVerify(m) {
+  const health = m.health || 'unknown'
+  if (health === 'green' && m.healthProof === 'inference')
+    return { label: 'Verified', note: 'A real request was answered by this model' }
+  if (health === 'red') return { label: 'Failing', note: 'The last request through it failed' }
+  if (health === 'yellow') return { label: 'Connection pending', note: 'Listed by the provider — no request has answered yet' }
+  return { label: 'Connection pending', note: 'No request has answered through it yet' }
 }
 
 function modelDrawerHtml() {
@@ -120,6 +156,7 @@ function modelDrawerHtml() {
         <div class="kv"><label>Output price</label><b>${priceText(m.priceOut)}</b><span>per million tokens</span></div>
         <div class="kv"><label>p50 latency</label><b>${m.latency != null ? m.latency + ' ms' : '—'}</b><span>${provider && provider.status === 'rate_limited' ? 'Provider is rate limiting' : 'Last measured'}</span></div>
         <div class="kv"><label>Context window</label><b>${contextText(m.context)}</b><span>${m.context == null ? 'not recorded' : fmtNumber(m.context) + ' tokens'}</span></div>
+        <div class="kv"><label>Verification</label><b data-s="font-size:var(--fs-body)">${modelVerify(m).label}</b><span>${modelVerify(m).note}</span></div>
       </div>
       <div><div class="drawer-section-title"><span>Routing</span><button type="button" class="link-btn" data-act="go" data-page="routing">All rules ${icon('arrowUpRight', 12)}</button></div>${routing}</div>
       <div><div class="drawer-section-title"><span>Reachable through</span></div><div class="row wrap" data-s="gap:6px;margin-top:8px"><button type="button" class="btn btn-sm" data-act="open-provider" data-id="${m.provider}">${pm(m.provider, 'sm')} ${esc(providerName(m.provider))}</button>${provider ? statusPill(provider.status) : ''}</div>
@@ -312,23 +349,6 @@ function modalFrame(title, sub, body, footer, opts) {
   </div></div>`
 }
 
-function connectCandidates() {
-  const pid = ui.connect && ui.connect.providerId
-  if (!pid) return []
-  const map = {}
-  D.catalogModels
-    .filter((m) => m.provider === pid)
-    .forEach((m) => {
-      map[m.name] = m
-    })
-  state.models
-    .filter((m) => m.provider === pid)
-    .forEach((m) => {
-      if (!map[m.name]) map[m.name] = { name: m.name, provider: m.provider, context: m.context, priceIn: m.priceIn, priceOut: m.priceOut, latency: m.latency }
-    })
-  return Object.keys(map).map((k) => map[k])
-}
-
 function connectStepDots(step) {
   return `<div class="step-dots" aria-hidden="true">${[1, 2, 3].map((n) => `<span class="step-dot${step === n ? ' on' : step > n ? ' done' : ''}"></span>`).join('')}</div>`
 }
@@ -360,6 +380,7 @@ function connectModalHtml() {
         <div class="field"><label for="connectKey">API key</label>
           <div class="input-icon" data-s="position:relative">${icon('key', 15)}<input id="connectKey" class="input" type="${c.showKey ? 'text' : 'password'}" placeholder="Paste your key (8+ characters)" autocomplete="off" spellcheck="false" value="${esc(c.key)}" data-s="padding-right:38px"><button type="button" class="icon-btn" data-s="position:absolute;right:2px;width:30px;height:30px" aria-label="${c.showKey ? 'Hide key' : 'Show key'}" data-act="connect-toggle-key">${icon(c.showKey ? 'eyeOff' : 'eye', 15)}</button></div>
           <div class="help">${provider.keyUrl ? `Create a key at <span class="chip">${esc(provider.keyUrl)}</span>, then paste it here.` : 'Paste the key this provider issued for you.'}</div></div>
+        ${provider.id === 'cloudflare' ? `<div class="field"><label for="connectAccountId">Cloudflare Account ID</label><input id="connectAccountId" class="input mono" value="${esc(c.accountId || '')}" placeholder="Paste the Account ID from your Cloudflare dashboard" autocomplete="off" spellcheck="false"><div class="help">This is separate from your API token. If Cloudflare is already connected, leave it blank to reuse the saved Account ID.</div></div>` : ''}
         <div class="callout">${icon('info', 15)}<span><b>The key goes straight to the vault.</b> The Hub verifies it, stores it encrypted and never shows it again. A provider is marked <b>Connected</b> only after a successful request.</span></div>
         ${c.error ? `<div class="error-text" role="alert">${esc(c.error)}</div>` : ''}
       </div>`
@@ -368,25 +389,62 @@ function connectModalHtml() {
   }
   const provider = catalogOf(c.providerId)
   const active = state.providers.find((p) => p.id === c.providerId)
-  const candidates = connectCandidates()
-  const installed = new Set(state.models.filter((m) => m.provider === c.providerId).map((m) => m.name))
-  const newNames = candidates.filter((m) => !installed.has(m.name)).map((m) => m.name)
-  const list = candidates
+  /* The Hub's answer is the catalogue: the real list the provider returned for
+     this key, with what is already in the model list marked. Nothing here is
+     guessed from the Hub's own approved models. */
+  const catalogue = Array.isArray(c.models) ? c.models : []
+  const pending = catalogue.filter((m) => m.state === 'pending' && m.proposal_id)
+  /* A pending entry is added by its proposal id — that is what the Hub's bulk
+     add takes; an approved one has no proposal and cannot be selected again. */
+  const list = catalogue
     .map((m) => {
-      const has = installed.has(m.name)
-      const checked = c.selected.indexOf(m.name) > -1
-      return `<label class="choose-row" data-s="cursor:pointer"><input type="checkbox" data-act="connect-toggle-model" data-name="${esc(m.name)}"${checked ? ' checked' : ''}>
-        <span data-s="min-width:0;flex:1"><span class="cr-name">${esc(m.name)}</span><span class="cr-meta">${contextText(m.context)} context · ${priceText(m.priceIn)} / ${priceText(m.priceOut)} per 1M · ${m.latency != null ? m.latency + ' ms' : 'latency unknown'}</span></span>
-        ${has ? pill('muted', 'In list') : ''}</label>`
+      const has = m.state !== 'pending'
+      const key = m.proposal_id || m.model_id
+      const checked = c.selected.indexOf(key) > -1
+      const price = m.price_in == null && m.price_out == null
+        ? 'price unknown'
+        : `${m.price_in == null ? '—' : priceText(m.price_in)} / ${m.price_out == null ? '—' : priceText(m.price_out)} per 1M`
+      return `<label class="choose-row" data-s="cursor:${has ? 'default' : 'pointer'}"><input type="checkbox" data-act="connect-toggle-model" data-name="${esc(key)}"${checked ? ' checked' : ''}${has ? ' disabled' : ''}>
+        <span data-s="min-width:0;flex:1"><span class="cr-name">${esc(m.model_id)}</span><span class="cr-meta">${esc(m.capacity_class || 'capacity unknown')} · ${price}</span></span>
+        ${has ? pill('ok', 'In list') : pill('muted', 'Awaiting approval')}</label>`
     })
     .join('')
-  const body = `<div class="row-between" data-s="margin-bottom:10px"><div class="row" data-s="gap:8px">${pm(c.providerId)}<div><div class="cell-main">${esc(provider.name)}</div><div class="cell-sub">${candidates.length} models in the catalogue</div></div></div>
-      <button type="button" class="btn btn-xs" data-act="connect-select-new">${icon('minus', 12)} Select new</button></div>
+  const body = `<div class="row-between" data-s="margin-bottom:10px"><div class="row" data-s="gap:8px">${pm(c.providerId)}<div><div class="cell-main">${esc(provider.name)}</div><div class="cell-sub">${catalogue.length} model${catalogue.length === 1 ? '' : 's'} listed by the provider · ${pending.length} not in your list yet</div></div></div>
+      <button type="button" class="btn btn-xs" data-act="connect-select-new"${pending.length ? '' : ' disabled'}>${icon('minus', 12)} Select new</button></div>
     <div class="choose-list">${list}</div>
-    ${newNames.length === 0 ? `<div class="callout" data-s="margin-top:10px">${icon('checkCircle', 15)}<span>Every model in this provider's catalogue is already in your list. Select one to re-confirm it, or go back and choose another provider.</span></div>` : ''}
-    <div class="help" data-s="margin-top:10px">The Hub connects the provider, reads its model list and stores the key in the vault. Models stay <b>Connection pending</b> until a real request succeeds.</div>`
-  const footer = `<span class="left"></span><button type="button" class="btn btn-sm" data-act="connect-back">Back</button><button type="button" class="btn btn-sm btn-primary" data-act="connect-finish"${c.selected.length ? '' : ' disabled'}>${icon('plus', 13)} ${active ? 'Add ' + c.selected.length + ' model' + (c.selected.length === 1 ? '' : 's') : 'Add provider'}</button>`
+    ${catalogue.length === 0 ? `<div class="callout" data-s="margin-top:10px">${icon('alert', 15)}<span><b>This provider listed no models for the key.</b> The key was accepted and stored; check that the account behind it has model access, or add models from Discovery.</span></div>` : pending.length === 0 ? `<div class="callout" data-s="margin-top:10px">${icon('checkCircle', 15)}<span>Every model this provider listed is already in your list.</span></div>` : ''}
+    <div class="help" data-s="margin-top:10px">The Hub verified the key with a real request and stored it vault-encrypted. Selected models join your list; they stay <b>Connection pending</b> until a real request succeeds.</div>`
+  const footer = `<span class="left"></span><button type="button" class="btn btn-sm" data-act="close-modal">Close</button><button type="button" class="btn btn-sm btn-primary" data-act="connect-finish"${c.selected.length ? '' : ' disabled'}>${icon('plus', 13)} Add ${c.selected.length} model${c.selected.length === 1 ? '' : 's'}</button>`
   return modalFrame((active ? 'Add models from ' : 'Choose models from ') + provider.name, 'Nothing is added automatically. Select the models you want the gateway to reach.', body, footer, { wide: true, headExtra })
+}
+
+
+function manualModelModalHtml() {
+  const d = ui.manualModel || {}
+  const providerId = d.providerId || (D.catalog[0] && D.catalog[0].id) || 'custom'
+  const preset = D.catalog.find((p) => p.id === providerId)
+  const active = state.providers.find((p) => p.id === providerId)
+  const isCustom = providerId === 'custom'
+  const isCloudflare = providerId === 'cloudflare'
+  const needsBaseUrl = isCustom || (!!preset && preset.account_specific && !isCloudflare)
+  const options = D.catalog.map((p) => '<option value="' + esc(p.id) + '"' + (providerId === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('')
+  let body = '<div class="form-stack">'
+  body += '<div class="field"><label for="manualModelProvider">Provider</label><select id="manualModelProvider" class="select">' + options + '<option value="custom"' + (isCustom ? ' selected' : '') + '>Custom endpoint</option></select><div class="help">Choose a catalogue provider or add a model from your own compatible endpoint.</div></div>'
+  if (isCustom) body += '<div class="field"><label for="manualModelProviderName">Provider name</label><input id="manualModelProviderName" class="input" value="' + esc(d.providerName || '') + '" placeholder="e.g. My local model server"></div>'
+  if (needsBaseUrl) body += '<div class="field"><label for="manualModelBaseUrl">' + (isCustom ? 'Base URL' : 'Account base URL') + '</label><input id="manualModelBaseUrl" class="input mono" value="' + esc(d.baseUrl || '') + '" placeholder="https://…/v1 or http://127.0.0.1:1234/v1"><div class="help">Use the exact OpenAI-compatible endpoint base URL. Localhost is allowed for local models.</div></div>'
+  if (isCloudflare) body += '<div class="field"><label for="manualModelAccountId">Cloudflare Account ID</label><input id="manualModelAccountId" class="input mono" value="' + esc(d.accountId || '') + '" placeholder="Paste the Account ID from your Cloudflare dashboard" autocomplete="off" spellcheck="false"><div class="help">This is separate from your API token. If Cloudflare is already connected, leave it blank to reuse the saved Account ID.</div></div>'
+  body += '<div class="field"><label for="manualModelId">Model ID</label><input id="manualModelId" class="input mono" value="' + esc(d.modelId || '') + '" placeholder="Exact model ID from the provider"><div class="help">Enter the exact upstream model ID. The Hub tests it against the provider before adding it.</div></div>'
+  body += '<div class="field"><label for="manualModelDisplayName">Display name <span class="muted">(optional)</span></label><input id="manualModelDisplayName" class="input" value="' + esc(d.displayName || '') + '" placeholder="Friendly name shown in the model list"></div>'
+  body += '<div class="row wrap" data-s="gap:10px"><div class="field" data-s="flex:1;min-width:180px"><label for="manualModelCapacity">Capacity class</label><select id="manualModelCapacity" class="select"><option value="free"' + ((d.capacityClass || 'free') === 'free' ? ' selected' : '') + '>Free</option><option value="limited_time_paid"' + (d.capacityClass === 'limited_time_paid' ? ' selected' : '') + '>Limited-time paid</option><option value="paid"' + (d.capacityClass === 'paid' ? ' selected' : '') + '>Paid</option><option value="local"' + (d.capacityClass === 'local' ? ' selected' : '') + '>Local</option></select></div>'
+  body += '<div class="field" data-s="flex:1;min-width:180px"><label for="manualModelContextLimit">Context limit <span class="muted">(optional)</span></label><input id="manualModelContextLimit" class="input mono" type="number" min="1" value="' + esc(d.contextLimit || '') + '" placeholder="e.g. 128000"></div></div>'
+  body += '<div class="field"><label for="manualModelApiKey">API key <span class="muted">(optional if already connected)</span></label><input id="manualModelApiKey" class="input" type="password" value="' + esc(d.apiKey || '') + '" placeholder="' + (active && active.status === 'connected' ? 'Leave blank to use the existing vault key' : 'Paste the provider API key') + '" autocomplete="off" spellcheck="false"><div class="help">' + (active && active.status === 'connected' ? 'The Hub uses the existing encrypted key when this is blank.' : 'If the provider has no enabled vault key, enter one here. It is stored encrypted.') + '</div></div>'
+  body += '<div class="field"><label for="manualModelQuotaTokens">Token quota <span class="muted">(optional)</span></label><input id="manualModelQuotaTokens" class="input mono" type="number" min="0" value="' + esc(d.quotaTokens || '') + '" placeholder="Owner-stated token capacity"></div>'
+  body += '<label class="row" data-s="gap:8px"><input type="checkbox" id="manualModelAddAnyway"' + (d.addAnyway ? ' checked' : '') + '><span>Add anyway if the provider does not list or answer this model</span></label>'
+  body += '<div class="callout">' + icon('info', 15) + '<span>Adding a model does <b>not</b> connect its provider. A new provider and any unverified key remain disconnected until you explicitly connect them.</span></div>'
+  if (d.error) body += '<div class="error-text" role="alert">' + esc(d.error) + '</div>'
+  body += '</div>'
+  const footer = '<span class="left">The Hub tests the model before adding it.</span><button type="button" class="btn btn-sm" data-act="close-modal"' + (d.busy ? ' disabled' : '') + '>Cancel</button><button type="button" class="btn btn-sm btn-primary" data-act="manual-model-submit"' + (d.busy ? ' disabled' : '') + '>' + (d.busy ? icon('refresh', 13, 'spin') + ' Testing…' : icon('plus', 13) + ' Test & add model') + '</button>'
+  return modalFrame('Add model manually', 'Add a model that is not available in the provider catalogue. The provider connection state is not changed.', body, footer, { wide: true })
 }
 
 function discoveryModalHtml() {
@@ -428,7 +486,7 @@ function budgetModalHtml() {
       <div class="kv"><label>Remaining</label><b>${b.spent == null ? '—' : fmtUsd(Math.max(b.budget - b.spent, 0))}</b><span>at the current limit</span></div>
       <div class="kv"><label>Used</label><b>${Math.round(used)}%</b><span>this month</span></div>
     </div>
-    <div class="meter"><i data-s="width:${Math.min(used, 100)}%;background:${used > 90 ? 'var(--danger)' : used > 75 ? '#c68925' : 'var(--accent)'}"></i></div>
+    <div class="meter"><i data-s="width:${Math.min(used, 100)}%;background:${used > 90 ? 'var(--danger)' : used > 75 ? 'var(--warn)' : 'var(--accent)'}"></i></div>
     <div class="field"><label for="budgetLimit">Monthly limit (USD)</label><div class="input-icon"><span data-s="position:absolute;left:11px;color:var(--muted)">$</span><input id="budgetLimit" class="input mono" data-s="padding-left:24px" type="number" min="0" step="5" value="${esc(draft.limit)}"></div>${draft.error ? `<div class="error-text" role="alert">${esc(draft.error)}</div>` : ''}</div>
     <div class="setting-row" data-s="border-top:1px solid var(--line);padding-top:12px"><div><div class="setting-row-label">Pause paid routes</div><div class="setting-row-desc">Free and local routes keep working for this group.</div></div>${switchBtn(draft.paused, 'budget-toggle-paused', '', 'Pause paid routes')}</div>
   </div>`
@@ -501,6 +559,8 @@ function modalHtml() {
       return connectModalHtml()
     case 'discovery':
       return discoveryModalHtml()
+    case 'manual-model':
+      return manualModelModalHtml()
     case 'eval':
       return evalModalHtml()
     case 'budget':
@@ -528,6 +588,7 @@ function paletteItems() {
   pages.push({ label: 'Settings', kind: 'Page', icon: 'gear', run: () => go('settings') })
   const actions = [
     { label: 'Add provider', kind: 'Action', icon: 'plus', run: () => openConnect() },
+    { label: 'Add model manually', kind: 'Action', icon: 'plus', run: () => openManualModel() },
     { label: 'Discover models', kind: 'Action', icon: 'sparkles', run: () => openDiscovery() },
     { label: 'New routing rule', kind: 'Action', icon: 'branch', run: () => openRule('new') },
     { label: 'Open route tester', kind: 'Action', icon: 'zap', run: () => go('routing') },

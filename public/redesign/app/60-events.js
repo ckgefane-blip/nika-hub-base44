@@ -109,9 +109,18 @@ function openRule(id, prefillTarget) {
 function openConnect() {
   closeTransient()
   ui.drawer = null
-  ui.connect = { step: 1, query: '', providerId: null, key: '', showKey: false, busy: false, error: '', selected: [] }
+  ui.connect = { step: 1, query: '', providerId: null, key: '', showKey: false, busy: false, error: '', selected: [], accountId: '' }
   ui.modal = { type: 'connect' }
   paint({ focus: '#connectSearch' })
+}
+
+function openManualModel() {
+  closeTransient()
+  ui.drawer = null
+  const connected = state.providers.find((p) => p.status === 'connected' && D.catalog.some((c) => c.id === p.id))
+  ui.manualModel = { providerId: connected ? connected.id : (D.catalog[0] ? D.catalog[0].id : 'custom'), modelId: '', displayName: '', capacityClass: 'free', contextLimit: '', quotaTokens: '', apiKey: '', accountId: '', baseUrl: '', providerName: '', addAnyway: false, busy: false, error: '' }
+  ui.modal = { type: 'manual-model' }
+  paint({ focus: '#manualModelId' })
 }
 
 function openDiscovery() {
@@ -182,6 +191,59 @@ function confirmAction(opts) {
   paint()
 }
 
+/* Data-terms consent: only these explicit owner clicks write it. State is
+   updated from the Hub's response, never assumed. */
+function applyTermsResult(id, terms) {
+  const p = state.providers.find((x) => x.id === id)
+  if (p && terms) {
+    p.terms = {
+      approved: !!terms.approved_internal,
+      approvedAt: terms.approved_at || null,
+      approvedBy: terms.approved_by || null,
+      notes: terms.notes || '',
+      termsClass: terms.terms_class || 'unknown',
+      needsReconfirm: terms.terms_class === 'needs_reconfirm',
+      allowedClasses: terms.approved_internal ? ['public', 'internal'] : ['public'],
+    }
+    p.termsApproved = !!terms.approved_internal
+  }
+  if (state.termsReconfirmation && terms && terms.approved_internal) {
+    state.termsReconfirmation.providers = (state.termsReconfirmation.providers || [])
+      .filter((x) => x.id !== id)
+    state.termsReconfirmation.show = state.termsReconfirmation.providers.length > 0
+  }
+}
+function setProviderTerms(id, approved) {
+  if (ui.termsBusy) return
+  ui.termsBusy = id
+  paint()
+  hubPost('/api/providers/' + encodeURIComponent(id) + '/terms', { approved_internal: approved })
+    .then((r) => {
+      ui.termsBusy = null
+      applyTermsResult(id, r.terms)
+      if (r.reconfirmation) state.termsReconfirmation = r.reconfirmation
+      toast(approved ? 'Data terms approved' : 'Approval withdrawn',
+        providerName(id) + (approved
+          ? ' may now receive internal material.'
+          : ' now receives public material only.'), approved ? 'ok' : 'info')
+      paint()
+    })
+    .catch((e) => {
+      ui.termsBusy = null
+      toast('Data terms not changed', e.message, 'err')
+      paint()
+    })
+}
+function withdrawProviderTerms(id) {
+  confirmAction({
+    title: 'Withdraw data-terms approval for ' + providerName(id) + '?',
+    body: 'Internal requests will no longer use this provider; it will receive public material only until you approve it again in Configuration → Data terms.',
+    confirmLabel: 'Withdraw approval',
+    danger: true,
+    action: () => setProviderTerms(id, false),
+  })
+}
+
 function disconnectProvider(id) {
   const p = state.providers.find((x) => x.id === id)
   if (!p) return
@@ -218,7 +280,7 @@ function toggleProvider(id) {
   if (!rec.hasCredentials) {
     closeTransient()
     ui.drawer = null
-    ui.connect = { step: 2, query: '', providerId: id, key: '', showKey: false, busy: false, error: '', selected: [] }
+    ui.connect = { step: 2, query: '', providerId: id, key: '', showKey: false, busy: false, error: '', selected: [], accountId: '' }
     ui.modal = { type: 'connect' }
     paint({ focus: '#connectKey' })
     return
@@ -293,27 +355,6 @@ function deleteRule(id) {
         .catch((e) => toast('Rule not deleted', e.message, 'err'))
     },
   })
-}
-
-function addProviderFromConnect(providerId, modelNames) {
-  const cat = catalogOf(providerId)
-  const secret = String((ui.connect && ui.connect.key) || '').trim()
-  if (!secret) {
-    toast('API key required', 'Paste ' + cat.name + "'s key — the Hub verifies it and stores it vault-encrypted.", 'err')
-    return
-  }
-  toast('Connecting ' + cat.name, 'The Hub is verifying the key and reading the model list.', 'info')
-  /* The Hub owns this step: one call, the key goes straight to the vault, and
-     the page is then rebuilt from the Hub's own records — nothing here is
-     guessed, and a refusal is reported instead of an invented success. */
-  hubPost('/api/connect/' + encodeURIComponent(providerId), { api_key: secret })
-    .then((r) => {
-      const found = (r.models || r.proposals || []).length
-      ui.connect = null
-      toast('Connected', cat.name + ' is connected' + (found ? ' · ' + found + ' model' + (found === 1 ? '' : 's') + ' found' : '') + '. Reloading from the Hub…', 'ok')
-      window.setTimeout(() => location.reload(), 1000)
-    })
-    .catch((e) => toast('Not connected', e.message, 'err'))
 }
 
 /* Approving discovery proposals is a Hub write: /api/proposals/bulk turns the
@@ -423,6 +464,31 @@ document.addEventListener('click', function (e) {
     case 'go':
       go(el.dataset.page)
       break
+    case 'playground-pick': {
+      const ta = document.getElementById('playgroundPrompt')
+      if (ta) ui.playgroundPrompt = ta.value
+      ui.playgroundModel = el.dataset.model
+      paint()
+      break
+    }
+    case 'playground-send': {
+      const sel = document.getElementById('playgroundModel')
+      const ta = document.getElementById('playgroundPrompt')
+      ui.playgroundModel = sel ? sel.value : ui.playgroundModel
+      ui.playgroundPrompt = ta ? ta.value : ui.playgroundPrompt
+      ui.playgroundBusy = true
+      ui.playgroundResult = null
+      paint()
+      const started = Date.now()
+      hubFetch('POST', '/api/playground/chat', { model: ui.playgroundModel, stream: false, classification: 'internal', messages: [{ role: 'user', content: ui.playgroundPrompt }] })
+        .then((j) => {
+          const text = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || JSON.stringify(j)
+          ui.playgroundResult = { ok: true, text: String(text), meta: (j.model || ui.playgroundModel) + ' · ' + (Date.now() - started) + ' ms' }
+        })
+        .catch((e) => { ui.playgroundResult = { ok: false, text: e.message, meta: ui.playgroundModel + ' · ' + (Date.now() - started) + ' ms' } })
+        .finally(() => { ui.playgroundBusy = false; paint() })
+      break
+    }
     case 'toggle-collapse':
       state.collapsed = !state.collapsed
       paint()
@@ -471,6 +537,20 @@ document.addEventListener('click', function (e) {
         })
         .catch((e) => toast('Not marked read', e.message, 'err'))
       break
+    case 'update-check': checkForUpdate(true); break
+    case 'update-apply': applyHubUpdate(); break
+    case 'update-dismiss': dismissHubUpdate(el.dataset.version); break
+    case 'update-feed-save':
+    case 'update-feed-default': {
+      const useDefault = act === 'update-feed-default';
+      const manifest_url = useDefault ? '' : String(document.getElementById('updateFeedUrl')?.value || '').trim();
+      if (!useDefault && !manifest_url) { toast('Feed URL required', 'Enter an HTTPS update manifest URL, or choose the built-in feed.', 'err'); break; }
+      hubPost('/api/update/settings', { manifest_url }).then((r) => {
+        toast('Update feed saved', r.message || 'Checking the selected feed…', 'ok');
+        checkForUpdate(true);
+      }).catch((err) => toast('Update feed not saved', err.message, 'err'));
+      break
+    }
     case 'note-open': {
       const id = el.dataset.id
       hubPost('/api/notifications/read', { id: id })
@@ -489,7 +569,9 @@ document.addEventListener('click', function (e) {
         paint({ top: true })
       } else if (id === 'n1') go('reliability')
       else if (id === 'n4') go('access')
-      else go('overview')
+      else if ((state.notifications.find((n) => n.id === id) || {}).kind === 'update_available') applyHubUpdate()
+      else if (['free_model_available','model_awaiting_approval'].includes((state.notifications.find((n) => n.id === id) || {}).kind)) openDiscovery()
+      else go((state.notifications.find((n) => n.id === id) || {}).page || 'overview')
       break
     }
     case 'close-drawer':
@@ -535,9 +617,58 @@ document.addEventListener('click', function (e) {
     case 'open-connect':
       openConnect()
       break
+    case 'open-manual-model':
+      openManualModel()
+      break
     case 'open-discovery':
       openDiscovery()
       break
+    case 'manual-model-submit': {
+      const d = ui.manualModel
+      if (!d || d.busy) break
+      const providerId = document.getElementById('manualModelProvider')?.value || d.providerId
+      const preset = D.catalog.find((p) => p.id === providerId)
+      const modelId = String(document.getElementById('manualModelId')?.value || d.modelId || '').trim()
+      const capacityClass = document.getElementById('manualModelCapacity')?.value || d.capacityClass || 'free'
+      if (!modelId) { d.error = 'Enter the exact model ID from the provider.'; paint({ focus: '#manualModelId' }); break }
+      const payload = { model_id: modelId, capacity_class: capacityClass }
+      const displayName = String(document.getElementById('manualModelDisplayName')?.value || d.displayName || '').trim()
+      const apiKey = String(document.getElementById('manualModelApiKey')?.value || d.apiKey || '').trim()
+      const accountId = String(document.getElementById('manualModelAccountId')?.value || d.accountId || '').trim()
+      const baseUrl = String(document.getElementById('manualModelBaseUrl')?.value || d.baseUrl || '').trim()
+      const providerName = String(document.getElementById('manualModelProviderName')?.value || d.providerName || '').trim()
+      const contextLimit = String(document.getElementById('manualModelContextLimit')?.value || d.contextLimit || '').trim()
+      const quotaTokens = String(document.getElementById('manualModelQuotaTokens')?.value || d.quotaTokens || '').trim()
+      const addAnyway = !!document.getElementById('manualModelAddAnyway')?.checked
+      if (displayName) payload.display_name = displayName
+      if (apiKey) payload.api_key = apiKey
+      if (addAnyway) payload.add_anyway = true
+      if (contextLimit) payload.context_limit = Number(contextLimit)
+      if (quotaTokens) payload.quota_tokens = Number(quotaTokens)
+      if (providerId === 'custom') {
+        payload.provider_name = providerName
+        payload.base_url = baseUrl
+      } else {
+        payload.preset_id = providerId
+        if (providerId === 'cloudflare') payload.account_id = accountId
+        else if (preset && preset.account_specific) payload.base_url = baseUrl
+      }
+      Object.assign(d, { providerId, modelId, capacityClass, displayName, apiKey, accountId, baseUrl, providerName, contextLimit, quotaTokens, addAnyway, busy: true, error: '' })
+      paint()
+      hubPost('/api/models/manual', payload).then((result) => {
+        const addedId = result.model && result.model.id ? result.model.id : providerId + '/' + modelId
+        ui.modal = null
+        ui.manualModel = null
+        toast('Model added', addedId + ' was added. The provider remains disconnected until you connect it.', 'ok')
+        paint()
+        window.setTimeout(() => window.location.reload(), 650)
+      }).catch((error) => {
+        d.busy = false
+        d.error = error.message || 'The model could not be added.'
+        paint()
+      })
+      break
+    }
     case 'open-eval':
       openEval()
       break
@@ -546,6 +677,9 @@ document.addEventListener('click', function (e) {
       break
     case 'open-guide':
       openGuide()
+      break
+    case 'open-tour':
+      if (window.NikaOnboarding) window.NikaOnboarding.open()
       break
     case 'open-about':
       openAbout()
@@ -655,6 +789,38 @@ document.addEventListener('click', function (e) {
     case 'disconnect-provider':
       disconnectProvider(el.dataset.id)
       break
+    case 'terms-approve':
+      setProviderTerms(el.dataset.id, true)
+      break
+    case 'terms-withdraw':
+      withdrawProviderTerms(el.dataset.id)
+      break
+    case 'terms-reconfirm-dismiss':
+      ui.termsReconfirmDismissed = true
+      paint()
+      break
+    case 'terms-reconfirm': {
+      const listed = ((state.termsReconfirmation && state.termsReconfirmation.providers) || [])
+        .map((x) => x.id)
+      if (!listed.length || ui.termsReconfirmBusy) break
+      ui.termsReconfirmBusy = true
+      paint()
+      hubPost('/api/providers/terms/reconfirm', { provider_ids: listed, approved_internal: true })
+        .then((r) => {
+          ui.termsReconfirmBusy = false
+          ;(r.terms || []).forEach((t) => applyTermsResult(t.provider_id, t))
+          if (r.reconfirmation) state.termsReconfirmation = r.reconfirmation
+          toast('Data terms re-confirmed',
+            listed.length + ' provider(s) may now receive internal material.', 'ok')
+          paint()
+        })
+        .catch((e) => {
+          ui.termsReconfirmBusy = false
+          toast('Not approved', e.message, 'err')
+          paint()
+        })
+      break
+    }
 
     /* models */
     case 'sort-model': {
@@ -1105,6 +1271,13 @@ document.addEventListener('click', function (e) {
     }
     /* Interface preferences only: every record on screen belongs to the Hub, so
        this file carries none of them. */
+    case 'diagnostics-bundle': {
+      hubGet('/api/diagnostics/bundle').then((bundle) => {
+        downloadFile('nika-diagnostics.json', JSON.stringify(bundle, null, 2), 'application/json')
+        toast('Diagnostic bundle generated', 'nika-diagnostics.json — secrets scrubbed. Share it for support.', 'ok')
+      }).catch((err) => toast('Diagnostic bundle failed', err.message, 'err'))
+      break
+    }
     case 'export-state': {
       const payload = {
         kind: 'nika-hub-interface-preferences',
@@ -1219,12 +1392,26 @@ document.addEventListener('click', function (e) {
         break
       }
       c.error = ''
-      /* No key is checked here: the Hub verifies the key in one call when the
-         provider is added, and that answer is what this page reports. */
-      const installed = new Set(state.models.filter((m) => m.provider === c.providerId).map((m) => m.name))
-      c.selected = connectCandidates().filter((m) => !installed.has(m.name)).map((m) => m.name)
-      c.step = 3
+      /* The Hub verifies the key with a real request and reads the provider's
+         own model list; that answer is the catalogue the next step shows. */
+      c.busy = true
       paint()
+      hubPost('/api/connect/' + encodeURIComponent(c.providerId), { api_key: c.key.trim(), ...(c.providerId === 'cloudflare' ? { account_id: c.accountId.trim() } : {}) })
+        .then((r) => {
+          const models = Array.isArray(r.models) ? r.models : []
+          ui.connect.models = models
+          /* Only a pending entry can be added, and it is added by its proposal id. */
+          ui.connect.selected = models.filter((m) => m.state === 'pending' && m.proposal_id).map((m) => m.proposal_id)
+          ui.connect.busy = false
+          ui.connect.step = 3
+          paint()
+        })
+        .catch((e) => {
+          if (!ui.connect) return
+          ui.connect.busy = false
+          ui.connect.error = e.message
+          paint({ focus: '#connectKey' })
+        })
       break
     }
     case 'connect-toggle-model': {
@@ -1237,20 +1424,25 @@ document.addEventListener('click', function (e) {
     }
     case 'connect-select-new': {
       const c = ui.connect
-      const installed = new Set(state.models.filter((m) => m.provider === c.providerId).map((m) => m.name))
-      const newNames = connectCandidates().filter((m) => !installed.has(m.name)).map((m) => m.name)
-      const pool = newNames.length ? newNames : connectCandidates().map((m) => m.name)
+      const pool = (c.models || []).filter((m) => m.state === 'pending' && m.proposal_id).map((m) => m.proposal_id)
       c.selected = c.selected.length === pool.length ? [] : pool
       paint()
       break
     }
     case 'connect-finish': {
       const c = ui.connect
-      if (!c || !c.providerId || !c.selected.length) break
-      ui.modal = null
-      addProviderFromConnect(c.providerId, c.selected.slice())
-      ui.connect = null
-      paint()
+      if (!c || !c.selected.length) break
+      /* The Hub owns the write: the selected proposals become approved models
+         in one call, and the page is rebuilt from the Hub's own list. */
+      hubPost('/api/proposals/bulk', { action: 'add', ids: c.selected.slice() })
+        .then((r) => {
+          const done = Number(r.done) || 0
+          ui.modal = null
+          ui.connect = null
+          toast('Models added', done + ' model' + (done === 1 ? '' : 's') + ' approved · reloading from the Hub…', 'ok')
+          window.setTimeout(() => location.reload(), 900)
+        })
+        .catch((e) => toast('Models not added', e.message, 'err'))
       break
     }
 
@@ -1411,6 +1603,24 @@ document.addEventListener('input', function (e) {
     paint({ focus: '#connectSearch' })
   } else if (id === 'connectKey' && ui.connect) {
     ui.connect.key = el.value
+  } else if (id === 'connectAccountId' && ui.connect) {
+    ui.connect.accountId = el.value
+  } else if (ui.manualModel && id === 'manualModelId') {
+    ui.manualModel.modelId = el.value
+  } else if (ui.manualModel && id === 'manualModelDisplayName') {
+    ui.manualModel.displayName = el.value
+  } else if (ui.manualModel && id === 'manualModelApiKey') {
+    ui.manualModel.apiKey = el.value
+  } else if (ui.manualModel && id === 'manualModelAccountId') {
+    ui.manualModel.accountId = el.value
+  } else if (ui.manualModel && id === 'manualModelBaseUrl') {
+    ui.manualModel.baseUrl = el.value
+  } else if (ui.manualModel && id === 'manualModelProviderName') {
+    ui.manualModel.providerName = el.value
+  } else if (ui.manualModel && id === 'manualModelContextLimit') {
+    ui.manualModel.contextLimit = el.value
+  } else if (ui.manualModel && id === 'manualModelQuotaTokens') {
+    ui.manualModel.quotaTokens = el.value
   } else if (id === 'budgetLimit' && ui.budgetDraft) {
     ui.budgetDraft.limit = el.value
   } else if (id === 'calcIn') {
@@ -1446,6 +1656,16 @@ document.addEventListener('change', function (e) {
   if (el.id === 'modelProvider') {
     ui.modelsProvider = el.value
     paint()
+  } else if (el.id === 'playgroundModel') {
+    ui.playgroundModel = el.value
+    paint()
+  } else if (el.id === 'manualModelProvider' && ui.manualModel) {
+    ui.manualModel.providerId = el.value
+    paint()
+  } else if (el.id === 'manualModelCapacity' && ui.manualModel) {
+    ui.manualModel.capacityClass = el.value
+  } else if (el.id === 'manualModelAddAnyway' && ui.manualModel) {
+    ui.manualModel.addAnyway = !!el.checked
   } else if (el.id === 'activityProvider') {
     ui.activityProvider = el.value
     paint()
@@ -1657,6 +1877,68 @@ function syncFromLocation() {
   paint({ top: true })
 }
 
+/* ------------------------------------------------------------ update alert --
+   The Hub owns the feed and notification records. The redesigned console
+   retries after local sign-in, on focus, and every six hours. */
+window.__nikaUpdateInfo = window.__nikaUpdateInfo || { status: 'checking', message: 'Checking for updates…', progress: null };
+let updateCheckSucceeded = false;
+let updateCheckTimer = null;
+let updateRetryTimer = null;
+let updateProgressTimer = null;
+function refreshUpdateNotifications() {
+  return hubGet('/api/notifications').then((list) => {
+    state.notifications = (list.notifications || []).map((n) => ({ id:String(n.id), kind:n.kind||'info', title:n.title||'', desc:n.desc||'', page:n.page||'', read:!!n.read }));
+  });
+}
+function checkForUpdate(manual) {
+  const info = window.__nikaUpdateInfo;
+  if (info.checking) return Promise.resolve(null);
+  info.checking = true;
+  if (manual) { info.status='checking'; info.message='Checking the official release feed…'; paint(); }
+  return hubGet('/api/update/check').then((j) => {
+    updateCheckSucceeded = true; Object.assign(info,j,{checking:false});
+    const statusEl=document.getElementById('updateStatusText'); if(statusEl)statusEl.textContent=info.message||info.status;
+    return refreshUpdateNotifications().then(() => { if (manual || state.page==='settings' || ui.popover==='bell') paint(); });
+  }).catch((e) => {
+    info.checking=false; info.status='check_failed'; info.message=e.message || 'Update check unavailable until the owner session is ready.';
+    const statusEl=document.getElementById('updateStatusText'); if(statusEl)statusEl.textContent=info.message;
+    if (manual) { paint(); toast('Update check failed',info.message,'err'); }
+    return null;
+  });
+}
+function scheduleUpdateChecks() {
+  if (updateCheckTimer) clearInterval(updateCheckTimer);
+  updateCheckTimer=setInterval(() => checkForUpdate(false),21600000);
+  window.addEventListener('focus',() => { if (!updateCheckSucceeded) checkForUpdate(false); });
+  document.addEventListener('visibilitychange',() => { if (!document.hidden && !updateCheckSucceeded) checkForUpdate(false); });
+  if (updateRetryTimer) clearInterval(updateRetryTimer);
+  updateRetryTimer=setInterval(() => { if (updateCheckSucceeded) clearInterval(updateRetryTimer); else checkForUpdate(false); },30000);
+}
+function pollUpdateProgress() {
+  if (updateProgressTimer) clearInterval(updateProgressTimer);
+  updateProgressTimer=setInterval(() => hubGet('/api/update/progress').then((p) => {
+    window.__nikaUpdateInfo.progress=p; const el=document.getElementById('updateProgressText');
+    if (el) el.textContent=p.message || p.phase || 'Working…';
+    const statusEl=document.getElementById('updateStatusText'); if(statusEl)statusEl.textContent=p.message||p.phase||'Working…';
+    if (p.phase==='error' || p.phase==='idle' || p.phase==='complete') clearInterval(updateProgressTimer);
+  }).catch(() => {}),900);
+}
+function applyHubUpdate() {
+  ui.popover=null; window.__nikaUpdateInfo.progress={phase:'checking',percent:0,message:'Checking update feed…'}; paint(); pollUpdateProgress();
+  hubPost('/api/update/apply',{}).then((r) => {
+    window.__nikaUpdateInfo.progress={phase:r.launched?'installing':'complete',percent:100,message:r.message||'Update downloaded and verified.'};
+    paint(); toast(r.launched?'Update installer launched':'Update downloaded and verified',r.message||'Your Hub data is preserved.','ok');
+  }).catch((e) => { window.__nikaUpdateInfo.progress={phase:'error',percent:0,message:e.message}; paint(); toast('Update not installed',e.message,'err'); });
+}
+function dismissHubUpdate(version) {
+  if (!version) return;
+  hubPost('/api/update/dismiss',{version}).then(() => {
+    state.notifications=state.notifications.filter((n) => !(n.kind==='update_available' && String(n.title).endsWith(version)));
+    window.__nikaUpdateInfo.dismissed_version=version; ui.popover=null; paint();
+    toast('Update dismissed','You can check again from Settings → General.','info');
+  }).catch((e) => toast('Update not dismissed',e.message,'err'));
+}
+
 function boot() {
   state = loadState()
   state.page = pageFromHash()
@@ -1677,6 +1959,67 @@ function boot() {
   window.addEventListener('popstate', syncFromLocation)
   window.addEventListener('hashchange', syncFromLocation)
   paint({ top: true })
+  checkForUpdate(false)
+  scheduleUpdateChecks()
 }
+
+/* ------------------------------------------------------------ sidebar size --
+   The sidebar boundary is draggable, the handle takes the arrow keys, and a
+   double-click restores the default width. The width is the owner's preference,
+   so it is saved to the Hub's settings — localStorage alone would not survive a
+   different browser profile — and mirrored locally for the next paint. */
+function saveSidebarWidth(w) {
+  state.sidebarW = clampSidebarWidth(w)
+  persist()
+  applyTheme()
+  hubPost('/api/settings', { sidebar_width: state.sidebarW }).catch(function () {})
+}
+
+let sidebarDrag = null
+
+document.addEventListener('pointerdown', function (e) {
+  const handle = e.target && e.target.closest ? e.target.closest('.sb-resizer') : null
+  if (!handle || state.collapsed) return
+  e.preventDefault()
+  const shell = document.querySelector('.app-shell')
+  if (shell) shell.classList.add('resizing')
+  sidebarDrag = { x: e.clientX, w: state.sidebarW }
+  if (handle.setPointerCapture) {
+    try { handle.setPointerCapture(e.pointerId) } catch (err) {}
+  }
+}, true)
+
+document.addEventListener('pointermove', function (e) {
+  if (!sidebarDrag) return
+  const next = clampSidebarWidth(sidebarDrag.w + (e.clientX - sidebarDrag.x))
+  if (next === state.sidebarW) return
+  state.sidebarW = next
+  document.documentElement.style.setProperty('--sb', next + 'px')
+})
+
+document.addEventListener('pointerup', function () {
+  if (!sidebarDrag) return
+  sidebarDrag = null
+  const shell = document.querySelector('.app-shell')
+  if (shell) shell.classList.remove('resizing')
+  saveSidebarWidth(state.sidebarW)
+})
+
+document.addEventListener('dblclick', function (e) {
+  const handle = e.target && e.target.closest ? e.target.closest('.sb-resizer') : null
+  if (!handle || state.collapsed) return
+  saveSidebarWidth(SIDEBAR_DEFAULT)
+})
+
+document.addEventListener('keydown', function (e) {
+  if (!e.target || !e.target.classList || !e.target.classList.contains('sb-resizer')) return
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    e.preventDefault()
+    saveSidebarWidth(state.sidebarW + (e.key === 'ArrowRight' ? 16 : -16))
+  } else if (e.key === 'Home') {
+    e.preventDefault()
+    saveSidebarWidth(SIDEBAR_DEFAULT)
+  }
+})
 
 boot()

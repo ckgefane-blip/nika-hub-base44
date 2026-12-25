@@ -23,8 +23,9 @@ const b64 = (p) => fs.readFileSync(path.join(DIR, p)).toString('base64');
 let cache = null;
 function parts() {
   if (cache) return cache;
-  /* the design system first, then the old console's palette and type over it */
-  let css = read('hub.css') + '\n' + read('legacy-theme.css');
+  /* the design system first, then the old console's palette and type over it,
+     then the first-run tour (its own surface, so it reads in either theme) */
+  let css = read('hub.css') + '\n' + read('legacy-theme.css') + '\n' + read('onboarding.css');
   /* the stylesheet points at /fonts/*.woff2; inline them as the design build does */
   for (const f of fs.readdirSync(path.join(DIR, 'fonts')).filter((f) => f.endsWith('.woff2'))) {
     css = css.split(`url('/fonts/${f}')`).join(`url('data:font/woff2;base64,${b64('fonts/' + f)}')`);
@@ -45,8 +46,9 @@ function parts() {
     icons: read('icons.json'),
     i18n: read('i18n-ru.json'),
     logos: JSON.stringify(logos),
-    /* the bridge is appended after the app so it can wrap what the app exposes */
-    app: app + '\n;\n' + read('bridge.js'),
+    /* the bridge is appended after the app so it can wrap what the app exposes,
+       then the local account controls and the first-run tour */
+    app: app + '\n;\n' + read('bridge.js') + '\n;\n' + read('onboarding.js'),
     brandLight: b64('brand/nika-hub-light.png'),
     brandDark: b64('brand/nika-hub-dark.png'),
   };
@@ -56,12 +58,22 @@ function parts() {
 /* JSON placed inside a <script> block must never contain a literal close tag. */
 const inlineJson = (v) => JSON.stringify(v).replace(/<\/script/gi, '<\\/script');
 
-function render(db, port, setting) {
+function render(db, port, setting, extra) {
   const p = parts();
   const data = require('./redesign-data').buildHubData(db, port, setting);
+  const x = extra || {};
+  /* The signed-in owner is the account menu's real subject — not a placeholder. */
+  if (x.owner) {
+    data.profile = Object.assign({}, data.profile, {
+      name: x.owner.display_name || x.owner.username || 'Owner',
+      role: 'This machine · local account',
+    });
+  }
+  const onboarding = x.onboarding || { completed: true };
   return p.template
     .replace('/*__CSS__*/', () => p.css)
     .replace('/*__DATA__*/', () => inlineJson(data))
+    .replace('/*__ONBOARDING__*/', () => inlineJson(onboarding))
     .replace('/*__ICONS__*/', () => p.icons)
     .replace('/*__I18N__*/', () => p.i18n)
     .replace('/*__LOGOS__*/', () => p.logos)
