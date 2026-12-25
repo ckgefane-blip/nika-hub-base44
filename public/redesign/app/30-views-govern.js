@@ -505,6 +505,9 @@ function viewSettings() {
 
   if (ui.settingsSection === 'general') {
     body = `
+      <div class="setting-section"><div class="setting-head"><div class="setting-title">Diagnostics</div><div class="setting-desc">Generate a support bundle with scrubbed secrets: provider and data-terms state, model counts, defaults and recent blocked-request eligibility. No keys, tokens or request bodies.</div></div>
+        <div class="setting-row"><div><div class="setting-row-label">Diagnostic bundle</div><div class="setting-row-desc">Download nika-diagnostics.json to share for support. Build marker: rc84-diagnostics-2.</div></div><div class="setting-row-control"><button type="button" class="btn btn-sm btn-primary" data-act="diagnostics-bundle">${icon('download',13)} Generate diagnostic bundle</button></div></div>
+      </div>
       <div class="setting-section"><div class="setting-head"><div class="setting-title">Gateway identity</div><div class="setting-desc">How this gateway is named on this machine.</div></div>
         ${settingRow('Gateway name', 'Shown in the workspace switcher and logs.', `<input class="input" aria-label="Gateway name" data-setting="gatewayName" value="${esc(draft.gatewayName)}">`)}
         ${settingRow('Local port', 'Clients send requests to the gateway on this port.', `<input class="input num mono" aria-label="Local port" inputmode="numeric" data-setting="port" value="${esc(draft.port)}">`)}
@@ -522,7 +525,8 @@ function viewSettings() {
         <div class="setting-row"><div><div class="setting-row-label">Installed version</div><div class="setting-row-desc">${esc((window.__nikaUpdateInfo && window.__nikaUpdateInfo.current) || 'Checking…')}</div></div><div class="setting-row-control"><span class="chip">${esc((window.__nikaUpdateInfo && window.__nikaUpdateInfo.latest) || '—')}</span></div></div>
         <div class="setting-row"><div><div class="setting-row-label">Update status</div><div class="setting-row-desc" id="updateStatusText">${esc((window.__nikaUpdateInfo && window.__nikaUpdateInfo.message) || 'Not checked yet.')}</div></div><div class="setting-row-control"><button type="button" class="btn btn-sm" data-act="update-check">${icon('refresh',13)} Check for updates</button></div></div>
         <div class="setting-row"><div><div class="setting-row-label">Install available update</div><div class="setting-row-desc" id="updateProgressText">${esc((window.__nikaUpdateInfo && window.__nikaUpdateInfo.progress && window.__nikaUpdateInfo.progress.message) || 'No update installation in progress.')}</div></div><div class="setting-row-control"><button type="button" class="btn btn-sm btn-primary" data-act="update-apply"${window.__nikaUpdateInfo && window.__nikaUpdateInfo.status === 'update_available' ? '' : ' disabled'}>Update now</button></div></div>
-      </div>`
+      </div>
+`
   } else if (ui.settingsSection === 'routing') {
     body = `<div class="setting-section"><div class="setting-head"><div class="setting-title">Request handling</div><div class="setting-desc">Timeouts, retries and streaming for every route.</div></div>
       ${settingRow('Request timeout', 'Seconds before a provider attempt is abandoned.', `<input class="input num mono" type="number" min="5" max="300" aria-label="Request timeout in seconds" data-setting="timeout" value="${draft.timeout}"><span class="help">sec</span>`)}

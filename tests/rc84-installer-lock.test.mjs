@@ -69,7 +69,7 @@ t('backup deleted only AFTER exe/asar, Uninstall.exe, marker, registration read-
   assert.equal((section.match(/RMDir \/r \/REBOOTOK "\$BackupDir"/g)||[]).length,1);
 });
 t('finalisation failure restores backup + prior registration, keeps backup on rename failure',()=>{
-  const fin=section.slice(section.indexOf('finalise_failed:'));
+  const fin=section.slice(section.indexOf('\n  finalise_failed:'));
   assert.ok(fin.includes('Rename "$INSTDIR" "$FailedDir"'));
   assert.ok(fin.includes('Rename "$BackupDir" "$INSTDIR"'));
   assert.ok(fin.includes('preserved at $BackupDir'));
@@ -225,6 +225,125 @@ t('SIM same-name process filter: only install-dir paths selected',()=>{
     {pid:7,path:null}]).map(p=>p.pid);
   assert.deepEqual(got,[1,2]);
   assert.ok(ps.includes("TrimEnd('\\') + '\\'")); // trailing slash defeats prefix trick
+});
+/* ---- rc.84 audit fixes: crash recovery, registration, PID, uninstall ---- */
+t('crash recovery in .onInit before install-location adoption',()=>{
+  const oninit=nsi.slice(nsi.indexOf('Function .onInit'),nsi.indexOf('Function StrContains'));
+  assert.ok(nsi.includes('Function RecoverInterruptedSwap'));
+  assert.ok(oninit.indexOf('Call RecoverInterruptedSwap')>-1);
+  assert.ok(oninit.indexOf('Call RecoverInterruptedSwap')<oninit.indexOf('repair_none:'));
+  const rec=nsi.slice(nsi.indexOf('Function RecoverInterruptedSwap'),nsi.indexOf('Function .onInit'));
+  assert.ok(rec.includes('"$RecoverDir.nika-backup-*"'));
+  assert.ok(rec.includes('"$R5\\$R6\\.nika-ai-hub-install"'));
+  assert.ok(rec.includes('"$R5\\$R6\\${EXENAME}"'));
+  assert.ok(rec.includes('Rename "$BackupDir" "$RecoverDir"'));
+  assert.ok(!rec.includes('RMDir /r "$BackupDir"')); // never destroy only backup
+  assert.ok(rec.includes('preserved at $BackupDir'));
+  // stale staging: content-validated, no install marker, one sibling
+  assert.ok(rec.includes('Push "NIKA Hub staging"'));
+  assert.ok(rec.includes('IfFileExists "$R5\\$R6\\.nika-ai-hub-install" staging_next'));
+});
+t('full registration capture/restore incl. language',()=>{
+  for(const v of ['$OldRegName','$OldRegPublisher','$OldRegComments','$OldRegIcon',
+    '$OldRegUninstall','$OldRegQuietUninstall','$OldRegUrl','$OldRegSize',
+    '$OldRegLocation','$OldRegDate','$OldRegNoModify','$OldRegNoRepair','$OldLang']){
+    assert.ok((section.match(new RegExp(v.replace('$','\\$'),'g'))||[]).length>=2,v);}
+  const fin=section.slice(section.indexOf('\n  finalise_failed:'));
+  assert.ok(fin.includes('"EstimatedSize" $OldRegSize'));
+  assert.ok(fin.includes('"InstallDate" "$OldRegDate"'));
+});
+t('language critical-verified; shortcuts non-critical reported, before backup delete',()=>{
+  const del=section.indexOf('RMDir /r /REBOOTOK "$BackupDir"');
+  assert.ok(section.indexOf('installer language could not be saved')<del);
+  assert.ok(section.indexOf('Warning (non-critical)')<del);
+  assert.ok(section.includes('NON-CRITICAL'));
+});
+t('PID re-verified at kill time; uninstaller marker before close',()=>{
+  assert.ok(ps.includes('function Test-StillHub'));
+  assert.ok(ps.includes('if (Test-StillHub $p.ProcessId)'));
+  const uninit=nsi.slice(nsi.indexOf('Function un.onInit'),nsi.indexOf('!macro BrandProgressArea'));
+  assert.ok(uninit.indexOf('.nika-ai-hub-install')<uninit.indexOf('Call un.CloseHubWithRetry'));
+  const un=nsi.slice(nsi.indexOf('Section "Uninstall"'));
+  assert.ok(un.indexOf('un_marker_ok:')<un.indexOf('Call un.CloseHubWithRetry'));
+});
+/* Simulation of RecoverInterruptedSwap: interrupted between renames. */
+function recover(w,opts={}){
+  const log=[];
+  const complete=fs.existsSync(path.join(w.inst,'.nika-ai-hub-install'))
+    &&fs.existsSync(path.join(w.inst,'NIKA AI HUB.exe'));
+  if(complete)return{ok:true,log:['complete']};
+  const parent=path.dirname(w.inst),base=path.basename(w.inst);
+  const backups=fs.readdirSync(parent).filter(n=>n.startsWith(base+'.nika-backup-'))
+    .map(n=>path.join(parent,n))
+    .filter(p=>fs.existsSync(path.join(p,'.nika-ai-hub-install'))
+      &&fs.existsSync(path.join(p,'NIKA AI HUB.exe')));
+  if(!backups.length)return{ok:true,log:['fresh']};
+  const backup=backups[0];
+  if(opts.locked){log.push('abort-backup-preserved');return{ok:false,log,backup};}
+  let aside=null;
+  if(fs.existsSync(w.inst)){aside=w.inst+'.nika-failed-recovery-1';
+    fs.renameSync(w.inst,aside);log.push('incomplete-aside');}
+  try{ if(opts.restoreFails)throw new Error('rename');
+    fs.renameSync(backup,w.inst);log.push('restored');
+  }catch{ if(aside)fs.renameSync(aside,w.inst);
+    log.push('abort-backup-preserved');return{ok:false,log,backup};}
+  fs.rmSync(path.join(w.inst,'.nika-backup'),{force:true});
+  if(aside)fs.rmSync(aside,{recursive:true});
+  // validated stale staging cleanup
+  for(const n of fs.readdirSync(parent).filter(n=>n.startsWith(base+'.nika-staging-'))){
+    const p=path.join(parent,n),m=path.join(p,'.nika-staging');
+    if(fs.existsSync(m)&&!fs.existsSync(path.join(p,'.nika-ai-hub-install'))
+      &&fs.readFileSync(m,'utf8').includes('NIKA Hub staging')){
+      fs.rmSync(p,{recursive:true});log.push('staging-cleaned');break;}}
+  return{ok:true,log};
+}
+function interruptedWorld(incomplete){
+  const w=makeWorld();
+  const backup=w.inst+'.nika-backup-111-222';
+  fs.renameSync(w.inst,backup); // crash after first rename
+  if(incomplete){fs.mkdirSync(w.inst);fs.writeFileSync(path.join(w.inst,'partial.txt'),'PARTIAL');}
+  return{w,backup};
+}
+t('SIM crash between renames: missing install restored from backup',()=>{
+  const{w}=interruptedWorld(false);const r=recover(w);
+  assert.ok(r.ok&&r.log.includes('restored'));assert.equal(exe(w),'OLD-EXE');
+  assert.ok(dataOk(w));
+});
+t('SIM crash with incomplete folder: aside, restore, partial removed',()=>{
+  const{w}=interruptedWorld(true);const r=recover(w);
+  assert.ok(r.ok);assert.equal(exe(w),'OLD-EXE');
+  assert.ok(!fs.existsSync(path.join(w.inst,'partial.txt')));assert.ok(dataOk(w));
+});
+t('SIM locked/restore-failure: abort, only backup preserved untouched',()=>{
+  for(const o of [{locked:true},{restoreFails:true}]){
+    const{w,backup}=interruptedWorld(true);const r=recover(w,o);
+    assert.ok(!r.ok);assert.ok(fs.existsSync(path.join(backup,'NIKA AI HUB.exe')));
+    assert.equal(fs.readFileSync(path.join(backup,'NIKA AI HUB.exe'),'utf8'),'OLD-EXE');}
+});
+t('SIM invalid backup ignored; validated staging cleaned, planted kept',()=>{
+  const{w,backup}=interruptedWorld(false);
+  fs.rmSync(path.join(backup,'.nika-ai-hub-install')); // invalid: no marker
+  let r=recover(w);assert.ok(r.log.includes('fresh'));
+  assert.ok(fs.existsSync(backup)); // never destroyed
+  const w2=interruptedWorld(false).w;
+  const good=w2.inst+'.nika-staging-1',bad=w2.inst+'.nika-staging-2';
+  fs.mkdirSync(good);fs.writeFileSync(path.join(good,'.nika-staging'),'NIKA Hub staging 1.0.0-rc.84 x');
+  fs.mkdirSync(bad);fs.writeFileSync(path.join(bad,'.nika-staging'),'planted');
+  fs.writeFileSync(path.join(bad,'keep.txt'),'KEEP');
+  r=recover(w2);assert.ok(r.ok&&r.log.includes('staging-cleaned'));
+  assert.ok(!fs.existsSync(good));
+  assert.equal(fs.readFileSync(path.join(bad,'keep.txt'),'utf8'),'KEEP');
+});
+t('cwd leaves staging/install before rename (owner acceptance defect)',()=>{
+  const extract=section.indexOf('SetOutPath "$StageDir"');
+  const leave=section.indexOf('SetOutPath "$R8"',extract);
+  const swap=section.indexOf('Rename "$StageDir" "$INSTDIR"');
+  assert.ok(extract>=0&&leave>extract&&swap>leave);
+  const fin=section.indexOf('\n  finalise_failed:');
+  assert.ok(section.indexOf('SetOutPath "$R8"',fin)<section.indexOf('Rename "$INSTDIR" "$FailedDir"',fin));
+  assert.ok(section.includes('swap_stage_retry'));
+  assert.ok(section.includes('GetLastError'));
+  assert.ok(section.includes('could not restore the previous folder automatically'));
 });
 console.log(`\nrc84-installer-lock: ${pass} PASS, ${fail} FAIL`);
 process.exit(fail?1:0);

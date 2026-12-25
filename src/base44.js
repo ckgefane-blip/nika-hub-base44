@@ -53,9 +53,10 @@ function liveData(db, port, setting) {
   const set = k => { try { const v = setting(k); return v === undefined ? null : v; } catch { return null; } };
   const setJson = (k, dflt) => { try { const v = JSON.parse(set(k) || 'null'); return v == null ? dflt : v; } catch { return dflt; } };
   const num = v => (v === null || v === undefined || v === '' || isNaN(+v)) ? null : +v;
-  let H = null, getKeyUrl = null;
+  let H = null, getKeyUrl = null, GW = null;
   try { H = require('./hero'); } catch { H = null; }
   try { getKeyUrl = require('./catalog').getKeyUrl; } catch { getKeyUrl = null; }
+  try { GW = require('./gateway'); } catch { GW = null; }
 
   const ceiling = num(set('paid_ceiling_usd')) || 0;
   const modelHealth = setJson('model_health', {});
@@ -144,9 +145,10 @@ function liveData(db, port, setting) {
       capacity: cap && cap.total > 0 ? Math.max(0, Math.min(100, Math.round(cap.remaining / cap.total * 100))) : null,
       capacityLabel: cap && cap.total > 0 ? Math.round(cap.remaining / cap.total * 100) + '%' : 'Unknown',
       terms: (() => { try { const t = q('SELECT * FROM hub_provider_terms WHERE provider_id=?', p.id)[0];
-        return t ? { approved: !!t.approved_internal, approvedAt: t.approved_at, approvedBy: t.approved_by, notes: t.notes }
-          : { approved: false, approvedAt: null, approvedBy: null, notes: 'Not approved — public material only' }; }
-        catch { return { approved: false, approvedAt: null, approvedBy: null, notes: 'Not approved — public material only' }; } })(),
+        return t ? { approved: !!t.approved_internal, approvedAt: t.approved_at, approvedBy: t.approved_by, notes: t.notes,
+            needsReconfirm: t.terms_class === 'needs_reconfirm' }
+          : { approved: false, approvedAt: null, approvedBy: null, needsReconfirm: false, notes: 'Not approved — public material only' }; }
+        catch { return { approved: false, approvedAt: null, approvedBy: null, needsReconfirm: false, notes: 'Not approved — public material only' }; } })(),
       get termsApproved() { return this.terms.approved; },
       termsClass: (() => { try { const t = q('SELECT terms_class FROM hub_provider_terms WHERE provider_id=?', p.id)[0];
         return t ? t.terms_class : 'unknown'; } catch { return 'unknown'; } })(),
@@ -219,6 +221,10 @@ function liveData(db, port, setting) {
         privacy: modelPrivacy[m.id] || caps.privacy ||
           (m.capacity_class === 'local' ? 'confidential' : 'internal'),
         capacityClass: m.capacity_class || null,
+        effectiveCapacityClass: GW ? GW.effectiveClass(m) : (m.capacity_class || 'paid'),
+        chatCapable: H ? (H.modalitiesOf(m).includes('chat') && !H.chatIncompatible(m)) : true,
+        termsApproved: !!(prov && prov.termsApproved),
+        providerEnabled: !!(prov && prov.enabled),
         health: h.status || 'unknown', healthProof: h.proof || null, healthCheckedAt: h.last_checked || null,
         apiKeySet: m.capacity_class === 'local' ? true : !!(prov && prov.apiKeySet),
         apiKeyHint: prov && prov.keyHint ? prov.keyHint : null,
@@ -387,7 +393,7 @@ function liveData(db, port, setting) {
         note: failing ? 'Last request failed (' + (lr.status || 'error') + ')' +
             (lr.error ? ': ' + String(lr.error).slice(0, 180) : '') +
             (/terms|TERMS_NOT_APPROVED|provider_terms/.test(String(lr.error||''))
-              ? ' — approve a provider for internal material under Providers → Manage, then retry.' : '')
+              ? ' — approve a provider for internal material in Providers → select the provider → Configuration → Data terms → Approve for internal material, then retry.' : '')
           : connected ? 'Connected — last real request succeeded on ' + bootCtx.version +
             (lr && lr.upstream_model ? ' via ' + (lr.provider || '') + '/' + lr.upstream_model : '') + '.'
           : (lr && assess.stale) ? CS.staleNote(lr, assess, bootCtx) +
@@ -477,6 +483,8 @@ function liveData(db, port, setting) {
         : e.status),
     requested: 'auto:free-first', actual: e.model_id,
     provider: e.provider || '', capacityClass: e.capacity_class || null,
+    score: e.score !== undefined ? e.score : null,
+    freeRank: e.free_rank || null,
     health: e.health || 'unknown', latency: e.latency_ms !== undefined ? e.latency_ms : null
   }));
   const tierOrderSetting = setJson('routing_tier_order', null);
@@ -619,7 +627,7 @@ function liveData(db, port, setting) {
   const unapproved = providers.filter(p=>p.apiKeySet && !p.termsApproved).map(p=>p.name);
   if (unapproved.length && providers.some(p=>p.apiKeySet))
     healthReasons.push({ code:'terms_unapproved',
-      label: 'Internal material is blocked from ' + unapproved.length + ' provider(s) you have not approved for data terms (' + unapproved.join(', ') + '). Approve under Manage on each provider, or send as public.',
+      label: 'Internal material is blocked from ' + unapproved.length + ' provider(s) you have not approved for data terms (' + unapproved.join(', ') + '). Approve each one in Providers → select the provider → Configuration → Data terms → Approve for internal material, or send as public.',
       action:'providers', actionLabel:'Review terms' });
   if (!providers.length || !models.length) healthReasons.push({ code:'setup',
     label: !providers.length ? 'No provider connected yet.' : 'No approved model yet — Add a model from a connected provider.',

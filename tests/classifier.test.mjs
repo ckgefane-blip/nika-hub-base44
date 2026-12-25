@@ -136,6 +136,27 @@ await t('boilerplate schema stays internal, genuine value restricted',
     assert.equal(cls({ system: 'api_key: ' + PW + '99',
       user: 'hi' }).classification, 'restricted');
   });
+await t('claude system-reminder email stays internal, genuine email confidential',
+  () => {
+    // Claude Desktop injects account/git context into user messages.
+    const injected = '<system-reminder>\nThe user email is ' +
+      'owner@example.com. Git user.email owner@example.com.\n' +
+      '</system-reminder>\nHello';
+    const r = cls({ user: injected });
+    assert.equal(r.classification, 'internal', JSON.stringify(r.findings));
+    assert.ok(!r.findings.some(f => f.rule_id === 'pii.email'));
+    // Genuine user-typed email outside a reminder still raises.
+    assert.equal(cls({ user: 'contact owner@example.com' }).classification,
+      'confidential');
+    assert.equal(cls({ user: injected + '\ncontact other@example.com' })
+      .classification, 'confidential');
+    // Secrets inside a reminder still raise to restricted.
+    assert.equal(cls({ user: '<system-reminder>api_key: ' + PW + '99' +
+      '</system-reminder> hi' }).classification, 'restricted');
+    // Tool outputs are genuine data: reminder wrapping does not exempt.
+    assert.equal(cls({ tool_outputs: [injected] }).classification,
+      'confidential');
+  });
 await t('explicit/unrecognised still fail closed', () => {
   assert.equal(cls({ user: 'Hello' }, 'confidential').classification,
     'confidential');

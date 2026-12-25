@@ -68,8 +68,32 @@ function providerDrawerHtml() {
         <div class="kv"><label>Plan</label><b data-s="font-size:var(--fs-body)">${esc(p.quotaLabel)}</b><span>${p.quotaUsed == null ? 'allowance not measured' : p.quotaUsed + '% of allowance used'}</span></div>
         <div class="kv"><label>Key page</label><b class="small">${cat.keyUrl ? esc(cat.keyUrl) : '—'}</b><span>${cat.keyUrl ? 'Where this provider issues keys' : 'No key page recorded'}</span></div>
       </div>
-      <div><div class="drawer-section-title"><span>Allowed uses</span></div><div class="row wrap" data-s="gap:6px;margin-top:8px">${pill('ok', 'Standard traffic')}${p.status === 'connected' ? pill('muted', 'Failover approved', false) : ''}${pill('muted', 'Confidential · local only', false)}</div>
-        <div class="drawer-section-sub" data-s="margin-top:8px">Confidential material is never sent to a hosted provider. Routing refuses it unless a local route is available.</div></div>
+      ${(() => {
+        const t = p.terms || { approved: !!p.termsApproved }
+        const approvedCloud = state.settings && state.settings.confidentialRouting === 'approved_cloud'
+        const termsPill = t.approved
+          ? pill('ok', 'Data terms approved for internal material')
+          : t.needsReconfirm
+            ? pill('warn', 'Data terms · re-confirm needed — endpoint changed')
+            : pill('warn', 'Data terms not approved · public material only')
+        const confPill = approvedCloud && t.approved
+          ? pill('muted', 'Confidential · approved cloud allowed', false)
+          : pill('muted', 'Confidential · local only', false)
+        const busy = ui.termsBusy === p.id
+        return `<div><div class="drawer-section-title"><span>Allowed uses</span></div><div class="row wrap" data-s="gap:6px;margin-top:8px">${termsPill}${p.status === 'connected' ? pill('muted', 'Failover approved', false) : ''}${confPill}</div>
+        <div class="drawer-section-sub" data-s="margin-top:8px">${approvedCloud
+          ? 'Confidential material may use a local model or a provider you approved for data terms; restricted material is always local only.'
+          : 'Confidential and restricted material is never sent to a hosted provider. Routing refuses it unless a local route is available.'}</div></div>
+      <div><div class="drawer-section-title"><span>Data terms</span></div>
+        <div class="drawer-section-sub" data-s="margin-top:6px">${t.approved
+          ? 'You approved this provider for internal material' + (t.approvedAt ? ' on ' + esc(String(t.approvedAt).slice(0, 10)) : '') + '. Internal requests may use it; public requests always may.'
+          : t.needsReconfirm
+            ? 'This provider\'s endpoint (base URL) changed, so its earlier approval was suspended. It receives public material only until you re-confirm.'
+            : 'Not approved. This provider receives public material only; internal requests are refused until you approve it.'}${t.notes ? ' ' + esc(t.notes) : ''}</div>
+        <div class="row wrap" data-s="gap:8px;margin-top:10px">${t.approved
+          ? `<button type="button" class="btn btn-sm btn-danger" data-act="terms-withdraw" data-id="${p.id}"${busy ? ' disabled' : ''}>${icon('shield', 13)} ${busy ? 'Withdrawing…' : 'Withdraw approval'}</button>`
+          : `<button type="button" class="btn btn-sm btn-primary" data-act="terms-approve" data-id="${p.id}"${busy ? ' disabled' : ''}>${icon('checkCircle', 13)} ${busy ? 'Approving…' : 'Approve for internal material'}</button>`}</div></div>`
+      })()}
       <hr class="divider">
       <div><div class="drawer-section-title" data-s="color:var(--danger)"><span>Disconnect</span></div>
         <div class="drawer-section-sub">Removes this provider from active routing. Its models stay in the list but cannot be reached until you reconnect.</div>

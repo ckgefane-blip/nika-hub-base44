@@ -44,20 +44,39 @@ if ($procs.Count -eq 0) { exit 0 }
 #     starts one. Older builds ignore the flag; steps 1b/2 then apply.
 try { Start-Process -FilePath (Join-Path $InstallDir $ExeName) -ArgumentList '--quit-for-update' -WindowStyle Hidden } catch {}
 if (Wait-Gone 8) { exit 0 }
+# Re-verify a PID still belongs to an install-dir executable immediately
+# before acting on it (PID-reuse race: the enumerated process may have
+# exited and its PID been recycled by an unrelated program).
+function Test-StillHub([int]$ProcessId) {
+  try {
+    $now = Get-CimInstance Win32_Process -Filter "ProcessId=$ProcessId" -ErrorAction Stop
+  } catch { return $false }
+  if (-not $now -or -not $now.ExecutablePath) { return $false }
+  if ($now.ProcessId -eq $PID -or $now.ProcessId -eq $ExcludePid) { return $false }
+  $path = [IO.Path]::GetFullPath($now.ExecutablePath)
+  if (-not $path.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+  if ($setupFull -and $path -ieq $setupFull) { return $false }
+  return $true
+}
 # 1b) WM_CLOSE to main-exe windows (tray app may intercept; step 2 exists).
 foreach ($p in (Get-HubProcesses)) {
-  if ($p.Name -ieq $ExeName) {
+  if ($p.Name -ieq $ExeName -and (Test-StillHub $p.ProcessId)) {
     $gp = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue
-    if ($gp) { [void]$gp.CloseMainWindow() }
+    if ($gp -and $gp.Path -and ([IO.Path]::GetFullPath($gp.Path)).StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) {
+      [void]$gp.CloseMainWindow()
+    }
   }
 }
 if (Wait-Gone 3) { exit 0 }
 
 # 2) Force only the verified install-dir PIDs, youngest first (helpers
-#    before the main process), then verify they are really gone so the exe
-#    and DLL locks are released before Setup touches any file.
+#    before the main process), re-verifying each PID's executable path at
+#    kill time, then verify they are really gone so the exe and DLL locks
+#    are released before Setup touches any file.
 foreach ($p in (Get-HubProcesses | Sort-Object CreationDate -Descending)) {
-  Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+  if (Test-StillHub $p.ProcessId) {
+    Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+  }
 }
 if (Wait-Gone 15) { exit 0 }
 $left = Get-HubProcesses

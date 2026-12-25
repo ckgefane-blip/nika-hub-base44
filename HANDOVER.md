@@ -888,3 +888,145 @@ No release/feed publication or installer replacement was performed. Continue pro
 - Backup lifecycle (Technical Lead correction): `$BackupDir` is kept until finalisation fully succeeds — exe/app.asar verified in place, `Uninstall.exe` created, install marker created, essential registration written and read back. Any finalisation failure renames the new folder aside, restores the backup and prior registration, then removes the failed folder; if a restore rename fails the backup is kept and its path reported. Backup deleted only after full finalisation. Owner data/credentials/approvals/settings/database live outside `$INSTDIR` and are untouched; no Brain/routing changes.
 - Tests passed locally 2026-12-25: `tests/rc84-installer-lock.test.mjs` 16 PASS (static ordering + executable filesystem simulation: shutdown failure/Retry/Cancel, same-name-outside filter, staging failure, planted-marker folder untouched, locked swap, swap rollback, finalisation failure at uninstaller/marker/registration restoring old install+registration, data intact). Full CI gate: syntax checks OK, `tests/run.mjs` 52/52, `tests/wave8.mjs` 37/37, all 36 `tests/*.test.mjs` suites PASS. makensis compile succeeded with dummy payload + real branding assets (112,918-byte test Setup) — syntax/compile evidence only, not a shippable installer.
 - Limitations / Windows acceptance OUTSTANDING: simulation mirrors NSIS logic, does not execute NSIS/PowerShell on Windows. Not release-ready until real Windows passes: update over running tray Hub (close/install/relaunch, data intact), locked-file Retry, Cancel leaving old version working, finalisation-failure rollback. No release/feed publication made for rc.84.
+
+### RC.84 Brain honesty — prepared 2026-12-25, NOT owner-accepted
+
+- Brain architecture preserved (`src/brain.mjs` + `src/router2.js` + `src/hub2.js` wiring); deterministic routing unchanged. OFF (`brain_enabled=0`) now truly stops: learning recording (`brainOutcome`/`recordOutcome` no-op), supervision cycles (`brainEvent` gated, timer stopped), and adaptive score influence (`brainScores()` returns `{}` when off/paused, so router2 `q` is neutral/undefined; `buildCandidate` also gates on `brainEnabled===false`).
+- Voice honesty: Hub adapter executes only `health-check` (probe started) and `release-stale-lease`; every other Brain action returns `loggedOnly` and voice says logged/recommended, never executed. Mode voice is deferred until mode actions run, so `did` reflects done vs logged vs failed. State flags (backgroundHeld, paidStopped, disabledKeys) only change on executed actions.
+- Learning: failure outcomes are recorded (server attempt catch + Brain diagnosis, deduped by attempt id; 400/422 bad-request and network failures do not penalise a route), so reliability discriminates success vs failure. No per-request answer-quality signal exists, so the score is labelled **reliability score (answer quality not measured)** everywhere (`scoreKind`/`scoreLabel`, router2 `qKind`, Brain card); `qualityScore` is null until real quality samples are supplied.
+- Sensors are real or Unknown: internet is a cached (60s) DNS probe, `null` until measured (never assumed online); cooldown routes from `hub_route_state`/`provider_keys`; free remaining/reset/burn from `capacity_pools` + last-hour `usage_ledger` (unknown burn = unknown forecast). Trust sensors are `null` (not measured), not hardcoded true.
+- Modes are advisory supervision labels only (`mode_effect` in `/api/brain`, Brain card text); a mode never gates or reorders deterministic routing. The only routing influence while ON is the adaptive reliability score.
+- Dormant parts: guardrails **wired** in `hub2.order()` as a post-order assertion filter (can only drop hard-rule violators, advisory mode not used); judge **retired/not wired** (not injected, deterministic rules only); prediction **retired** (`predict()` always unavailable/retired); reflex `decideRoute` pure library only (router2 is the request path). Stated in code comments, `/api/brain` `dormant`, and the redesign Brain card.
+- Redesign Overview gained a Brain card (on/off switch via `POST /api/brain/enabled`, mode, learning success/failure counts, accurate state) fed by `brainStatus` through `redesign-data`.
+- Tests: `tests/rc84-brain.test.mjs` plus existing `tests/brain.test.mjs`/`tests/router2.test.mjs`. Not pushed/published; owner acceptance outstanding.
+
+### rc.84 recovery (terms + Cloudflare + Brain) — 2026-12-25
+
+- PR #5 merged to rc77-installer-branding-2 (merge c7ff841b). Recovery on
+  branch rc84-recovery, same rc.84, no release/feed publication.
+- Terms: approve/withdraw UI in served redesign drawer (Configuration ->
+  Data terms), real state pill, one-screen re-confirmation for Cerebras/
+  OpenRouter/Cloudflare/Google/Mistral/NVIDIA (2026-12-23 provenance, Groq
+  excluded, never silent), single-point gate in candidateStages all
+  modalities/router modes, seeding one-time migration, consent hardening
+  (API validation, reset clears approvals, base_url change suspends).
+- Cloudflare: verify-by-token-type diagnostic only, discovery pagination +
+  task filter (found vs chat counts), errors[] mapping, permission wording
+  (account-resource first, Read OR Write), connect gate = models/search +
+  1-token chat ping. Live token proof still outstanding.
+- Brain: OFF stops learning/supervision/score (deterministic routing
+  continues), voice logged/recommended never claimed executed, failure
+  learning, reliability-labelled score (quality not measured), real
+  sensors, modes advisory, guardrails wired assertion filter, judge/
+  prediction retired, Brain card in redesign.
+- Evidence: 39/39 tests/*.test.mjs suites, run.mjs 52/52, wave8 37/37,
+  rc84 terms 21, brain 9+, cloudflare 6, installer-lock 16. makensis
+  dummy-payload compile OK (195,970-byte test Setup, not shippable).
+  Served-UI screenshot blocked (headless Chrome policy); served page +
+  payload asserted in tests.
+- NOT release-ready: real Windows update over running tray Hub, locked-file
+  Retry, Cancel/rollback, six-provider live retest, Cloudflare live proof,
+  owner acceptance — all outstanding.
+
+### rc.84 installer audit fixes — crash recovery (2026-12-25)
+
+- HIGH fixed: interrupted directory swap (power loss/kill between
+  install->backup and staging->install renames) is now recovered in
+  `.onInit` (`RecoverInterruptedSwap`) before install-location adoption:
+  missing/incomplete install folder + valid `.nika-backup-*` sibling
+  (install marker + exe; `.nika-backup` note not required) is restored by
+  rename, incomplete folder renamed aside first and removed only after
+  restore succeeds. Every failure aborts with the only recoverable backup
+  preserved and its path named; other backups untouched. Validated stale
+  staging cleanup: marker content must match and no install marker present.
+- Full registration capture/restore on finalisation rollback (all uninstall
+  values + installer language), not just version/location/string.
+- Installer language file/registry written AND read back as critical
+  finalisation; shortcuts explicitly non-critical, verified and warned in
+  details log, never rollback a working install.
+- PID-reuse race: close-running-hub.ps1 re-verifies each PID's executable
+  path under the install dir immediately before WM_CLOSE/force.
+- Uninstaller marker check precedes closing any process (un.onInit + section).
+- Evidence: rc84-installer-lock 24 PASS (incl. crash-between-renames,
+  incomplete-folder, locked/restore-failure backup-preserved, invalid-backup,
+  validated-staging simulations); full gate 39/39 tests/*.test.mjs suites
+  (rc72 static slice fixed for capture lines), run.mjs 52/52, wave8 37/37;
+  makensis dummy-payload compile OK (114,031-byte test Setup, not shippable).
+- Limitations: simulations mirror NSIS logic; NSIS/PowerShell not executed
+  on Windows. Recovery scenarios verified in simulation only. Real Windows
+  acceptance OUTSTANDING: update over running tray Hub, locked-file Retry,
+  Cancel, interrupted replacement, rollback. rc.84 unpublished; merged/green
+  is not release approval.
+
+### rc.84 acceptance installer built — evidence levels (2026-12-25)
+
+- Automated tests: 39/39 suites, run.mjs 52/52, wave8 37/37 (prior entry).
+- Simulations: installer-lock 24 PASS incl. interrupted-swap recovery.
+- Real-payload build (NEW, compilation evidence only): local Linux
+  cross-build per docs/WINDOWS-INSTALLER.md from a982a30 (build-only CI
+  workflow triggers only on rc77-installer-branding-2 push / default-branch
+  dispatch, so no CI artifact from rc84-recovery; no release/feed touched).
+  NIKA-AI-HUB-Setup-1.0.0-rc.84.exe, 120,105,731 bytes, SHA-256
+  368e26fe530c7a008553d5c947c763eb2134a264fdb7b6317e88f581be46d44f,
+  PE/version strings 1.0.0-rc.84, payload non-zero (exe packed 79,308,116;
+  app.asar packed 1,075,915, dist 4,554,110). Unsigned.
+  Acceptance copy: Drive portal file 1rAcdn1uH8fFvaXTfaEb4-zXf3ZgeqkZz.
+- Actual Windows acceptance: OUTSTANDING (tray update, locked Retry/Cancel,
+  interrupted swap + Setup relaunch, finalisation rollback, data intact).
+- Live provider verification: OUTSTANDING (six providers separate from
+  Cloudflare; discovery/connection is not chat-path proof).
+- rc.84 unpublished; no merge/publication/feed change until owner acceptance.
+
+### rc.84 acceptance installer REBUILT from 8357d8c (2026-12-25)
+
+- Owner tray-update attempt with a982a30 build failed at swap rename:
+  "Setup could not move the new version into place and roll back. Your
+  previous version and data are untouched; please run setup again."
+  Rollback preserved previous version/data (verified by owner report).
+- Fix 8357d8c: installer leaves staging cwd before swap rename.
+  rc84-installer-lock 25 PASS incl. cwd-leaves-staging assertion.
+- Rebuilt real-payload acceptance installer from 8357d8c, local Linux
+  cross-build (electron-builder --win dir + makensis 3.09), no
+  merge/publication/feed change. NIKA-AI-HUB-Setup-1.0.0-rc.84.exe,
+  120,106,262 bytes, SHA-256
+  9caeeb6d70b37785fff472c2a99f30b69cd367dac85048344c9425f166c2b21b,
+  PE/version strings 1.0.0-rc.84, payload non-zero (exe packed
+  79,308,084; app.asar packed 1,076,344, dist 4,555,579; 87 files).
+  Unsigned. Drive acceptance copy updated in place, anyone-with-link
+  reader: file 1rAcdn1uH8fFvaXTfaEb4-zXf3ZgeqkZz, Drive size verified
+  120,106,262.
+- Actual Windows acceptance: STILL OUTSTANDING — rerun tray update with
+  rebuilt installer; then locked Retry/Cancel, interrupted swap,
+  rollback, data intact, six providers separate from Cloudflare.
+- rc.84 unpublished until owner acceptance.
+
+### rc.84 Claude Desktop pii.email false positive (2026-12-25)
+
+- Owner: terms re-confirmation approved, 1-token claude-hub-auto inference
+  succeeded (1350 ms), but real Claude Desktop request refused:
+  confidential/restricted local-only, raised by pii.email in user message 2.
+- Cause: Claude injects client context (account/git email) into user
+  messages wrapped in <system-reminder> blocks; classifier scanned that
+  boilerplate as user-authored content, raising internal -> confidential,
+  local-only by default (Settings -> Privacy -> Confidential traffic,
+  default "Local only"; "Approved providers" is the owner opt-in).
+- Fix: <system-reminder> blocks in user/assistant messages scan as
+  boilerplate (secrets only, still restricted); genuine user-typed email
+  outside a reminder still raises to confidential; tool outputs unchanged.
+- Evidence: classifier 54 PASS incl. reminder-email internal, genuine
+  email confidential, reminder secret restricted; 39/39 suites,
+  run.mjs 52/52, wave8 37/37.
+- Windows acceptance: owner retest Claude Desktop with rebuilt exe
+  OUTSTANDING. rc.84 unpublished; no merge/feed change. Cloudflare paused.
+- Owner E2E SUCCESS (2026-12-25, installed rc.84 before this classifier
+  fix): Claude Desktop works after owner set Settings -> Privacy ->
+  Confidential traffic = "Approved providers" (approved_cloud; default
+  remains "Local only"). This proves terms approvals + approved-cloud
+  confidential routing + Claude gateway path end to end. It does NOT by
+  itself prove the system-reminder classifier fix or release readiness;
+  with the fix, ordinary Claude metadata should route as internal even
+  under Local only, while genuine confidential email content remains
+  confidential (local-only unless owner keeps Approved providers).
+  Remaining Windows acceptance: rebuilt-exe tray install, Claude retest
+  under Local only, locked Retry/Cancel, interrupted swap, rollback,
+  six-provider chat retest. No merge/publication/feed change.

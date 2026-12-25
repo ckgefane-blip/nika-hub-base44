@@ -191,6 +191,59 @@ function confirmAction(opts) {
   paint()
 }
 
+/* Data-terms consent: only these explicit owner clicks write it. State is
+   updated from the Hub's response, never assumed. */
+function applyTermsResult(id, terms) {
+  const p = state.providers.find((x) => x.id === id)
+  if (p && terms) {
+    p.terms = {
+      approved: !!terms.approved_internal,
+      approvedAt: terms.approved_at || null,
+      approvedBy: terms.approved_by || null,
+      notes: terms.notes || '',
+      termsClass: terms.terms_class || 'unknown',
+      needsReconfirm: terms.terms_class === 'needs_reconfirm',
+      allowedClasses: terms.approved_internal ? ['public', 'internal'] : ['public'],
+    }
+    p.termsApproved = !!terms.approved_internal
+  }
+  if (state.termsReconfirmation && terms && terms.approved_internal) {
+    state.termsReconfirmation.providers = (state.termsReconfirmation.providers || [])
+      .filter((x) => x.id !== id)
+    state.termsReconfirmation.show = state.termsReconfirmation.providers.length > 0
+  }
+}
+function setProviderTerms(id, approved) {
+  if (ui.termsBusy) return
+  ui.termsBusy = id
+  paint()
+  hubPost('/api/providers/' + encodeURIComponent(id) + '/terms', { approved_internal: approved })
+    .then((r) => {
+      ui.termsBusy = null
+      applyTermsResult(id, r.terms)
+      if (r.reconfirmation) state.termsReconfirmation = r.reconfirmation
+      toast(approved ? 'Data terms approved' : 'Approval withdrawn',
+        providerName(id) + (approved
+          ? ' may now receive internal material.'
+          : ' now receives public material only.'), approved ? 'ok' : 'info')
+      paint()
+    })
+    .catch((e) => {
+      ui.termsBusy = null
+      toast('Data terms not changed', e.message, 'err')
+      paint()
+    })
+}
+function withdrawProviderTerms(id) {
+  confirmAction({
+    title: 'Withdraw data-terms approval for ' + providerName(id) + '?',
+    body: 'Internal requests will no longer use this provider; it will receive public material only until you approve it again in Configuration → Data terms.',
+    confirmLabel: 'Withdraw approval',
+    danger: true,
+    action: () => setProviderTerms(id, false),
+  })
+}
+
 function disconnectProvider(id) {
   const p = state.providers.find((x) => x.id === id)
   if (!p) return
@@ -411,6 +464,31 @@ document.addEventListener('click', function (e) {
     case 'go':
       go(el.dataset.page)
       break
+    case 'playground-pick': {
+      const ta = document.getElementById('playgroundPrompt')
+      if (ta) ui.playgroundPrompt = ta.value
+      ui.playgroundModel = el.dataset.model
+      paint()
+      break
+    }
+    case 'playground-send': {
+      const sel = document.getElementById('playgroundModel')
+      const ta = document.getElementById('playgroundPrompt')
+      ui.playgroundModel = sel ? sel.value : ui.playgroundModel
+      ui.playgroundPrompt = ta ? ta.value : ui.playgroundPrompt
+      ui.playgroundBusy = true
+      ui.playgroundResult = null
+      paint()
+      const started = Date.now()
+      hubFetch('POST', '/api/playground/chat', { model: ui.playgroundModel, stream: false, classification: 'internal', messages: [{ role: 'user', content: ui.playgroundPrompt }] })
+        .then((j) => {
+          const text = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || JSON.stringify(j)
+          ui.playgroundResult = { ok: true, text: String(text), meta: (j.model || ui.playgroundModel) + ' · ' + (Date.now() - started) + ' ms' }
+        })
+        .catch((e) => { ui.playgroundResult = { ok: false, text: e.message, meta: ui.playgroundModel + ' · ' + (Date.now() - started) + ' ms' } })
+        .finally(() => { ui.playgroundBusy = false; paint() })
+      break
+    }
     case 'toggle-collapse':
       state.collapsed = !state.collapsed
       paint()
@@ -492,7 +570,8 @@ document.addEventListener('click', function (e) {
       } else if (id === 'n1') go('reliability')
       else if (id === 'n4') go('access')
       else if ((state.notifications.find((n) => n.id === id) || {}).kind === 'update_available') applyHubUpdate()
-      else go('overview')
+      else if (['free_model_available','model_awaiting_approval'].includes((state.notifications.find((n) => n.id === id) || {}).kind)) openDiscovery()
+      else go((state.notifications.find((n) => n.id === id) || {}).page || 'overview')
       break
     }
     case 'close-drawer':
@@ -710,6 +789,38 @@ document.addEventListener('click', function (e) {
     case 'disconnect-provider':
       disconnectProvider(el.dataset.id)
       break
+    case 'terms-approve':
+      setProviderTerms(el.dataset.id, true)
+      break
+    case 'terms-withdraw':
+      withdrawProviderTerms(el.dataset.id)
+      break
+    case 'terms-reconfirm-dismiss':
+      ui.termsReconfirmDismissed = true
+      paint()
+      break
+    case 'terms-reconfirm': {
+      const listed = ((state.termsReconfirmation && state.termsReconfirmation.providers) || [])
+        .map((x) => x.id)
+      if (!listed.length || ui.termsReconfirmBusy) break
+      ui.termsReconfirmBusy = true
+      paint()
+      hubPost('/api/providers/terms/reconfirm', { provider_ids: listed, approved_internal: true })
+        .then((r) => {
+          ui.termsReconfirmBusy = false
+          ;(r.terms || []).forEach((t) => applyTermsResult(t.provider_id, t))
+          if (r.reconfirmation) state.termsReconfirmation = r.reconfirmation
+          toast('Data terms re-confirmed',
+            listed.length + ' provider(s) may now receive internal material.', 'ok')
+          paint()
+        })
+        .catch((e) => {
+          ui.termsReconfirmBusy = false
+          toast('Not approved', e.message, 'err')
+          paint()
+        })
+      break
+    }
 
     /* models */
     case 'sort-model': {
@@ -1160,6 +1271,13 @@ document.addEventListener('click', function (e) {
     }
     /* Interface preferences only: every record on screen belongs to the Hub, so
        this file carries none of them. */
+    case 'diagnostics-bundle': {
+      hubGet('/api/diagnostics/bundle').then((bundle) => {
+        downloadFile('nika-diagnostics.json', JSON.stringify(bundle, null, 2), 'application/json')
+        toast('Diagnostic bundle generated', 'nika-diagnostics.json — secrets scrubbed. Share it for support.', 'ok')
+      }).catch((err) => toast('Diagnostic bundle failed', err.message, 'err'))
+      break
+    }
     case 'export-state': {
       const payload = {
         kind: 'nika-hub-interface-preferences',
@@ -1537,6 +1655,9 @@ document.addEventListener('change', function (e) {
   if (!el) return
   if (el.id === 'modelProvider') {
     ui.modelsProvider = el.value
+    paint()
+  } else if (el.id === 'playgroundModel') {
+    ui.playgroundModel = el.value
     paint()
   } else if (el.id === 'manualModelProvider' && ui.manualModel) {
     ui.manualModel.providerId = el.value
