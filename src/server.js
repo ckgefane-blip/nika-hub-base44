@@ -2007,7 +2007,7 @@ const SETTINGS_ALLOWLIST=new Set(['paid_ceiling_usd','default_classification','l
  'routing_tier_order','advanced_routing','routing_profile','routing_exhausted','routing_features',
  'routing_retries','density','failover_on429','failover_on5xx','failover_onTimeout',
  'gateway_name','default_provider','default_model','request_timeout_s','log_level',
- 'activity_retention','auto_retry','stream_responses','require_local_key','task_rules','chain_disabled',
+ 'activity_retention','auto_retry','stream_responses','require_local_key','task_rules','chain_disabled','auto_lock_seconds',
  'sidebar_width']);
 route('POST','/api/settings',async(req,res)=>{const b=await body(req);
  const unknownKeys=Object.keys(b).filter(k=>!k.startsWith('confirm_')&&!SETTINGS_ALLOWLIST.has(k));
@@ -2043,6 +2043,8 @@ route('POST','/api/settings',async(req,res)=>{const b=await body(req);
   return err(res,400,'invalid_value','external_routing_paused must be 0 or 1.');
  if(b.confidential_routing!==undefined&&!CONFIDENTIAL_POLICIES.includes(String(b.confidential_routing)))
   return err(res,400,'invalid_value','confidential_routing must be local_only or approved_cloud. Nothing was saved.');
+ if(b.auto_lock_seconds!==undefined&&(!/^\d+$/.test(String(b.auto_lock_seconds))||(+b.auto_lock_seconds!==0&&(+b.auto_lock_seconds<15||+b.auto_lock_seconds>86400))))
+  return err(res,400,'invalid_auto_lock','auto_lock_seconds must be 0 (off) or 15 to 86400 seconds. Nothing was saved.');
  for(const[k,v]of Object.entries(b)){if(k.startsWith('confirm_'))continue;
   db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run(k,String(v));}
  audit('owner','settings',JSON.stringify(Object.keys(b)));
@@ -3730,6 +3732,8 @@ function loopbackHost(header){
  if(process.env.BASE44_PREVIEW_MODE!=='1')return false;
  const suffix=String(process.env.BASE44_PUBLIC_HOST_SUFFIX||'').toLowerCase();
  return !!suffix&&host==='3000-'+suffix;}
+function autoLockSeconds(){const v=parseInt(setting('auto_lock_seconds'),10);return Number.isFinite(v)&&v>=15?v:0;}
+function ownerSession(req){return LOCAL_AUTH.currentSession(db,req,autoLockSeconds());}
 function adminGate(req,res,u){
  // Loopback Host only (DNS-rebinding defence) + same-origin Origin/
  // Referer when present (CSRF) + console token or 'admin'-scoped token.
@@ -3743,7 +3747,7 @@ function adminGate(req,res,u){
  /* rc.77: a local owner session is the normal owner credential. The console
     token below stays valid for the desktop shell and the owner's own scripts
     (it never leaves this machine either). */
- if(LOCAL_AUTH.currentSession(db,req))return true;
+ if(ownerSession(req))return true;
  if(timingEq(req.headers['x-nika-console-token'],CONSOLE_TOKEN))return true;
  const cookieTok=(String(req.headers.cookie||'').match(/(?:^|;\s*)nika_console=([^;]+)/)||[])[1];
  if(cookieTok&&timingEq(decodeURIComponent(cookieTok),CONSOLE_TOKEN))return true;
@@ -3783,7 +3787,7 @@ route('POST','/api/onboarding/complete',async(req,res)=>{
 async function handleAuth(req,res,u){
  const p=u.pathname;
  if(p==='/api/auth/status'&&req.method==='GET'){
-  send(res,200,LOCAL_AUTH.status(db,req));return true;}
+  send(res,200,{...LOCAL_AUTH.status(db,req),auto_lock_seconds:autoLockSeconds()});return true;}
  if(p==='/api/auth/setup'&&req.method==='POST'){
   const b=await body(req);
   const r=LOCAL_AUTH.createOwner(db,{username:b.username,password:b.password,display_name:b.display_name});
@@ -3854,6 +3858,10 @@ async function handleAuth(req,res,u){
   if(!r.ok){audit('owner','auth.recovery_failed','owner',r.code);err(res,401,r.code,r.message);return true;}
   audit('owner','auth.recovery_reset',r.account.username,'password reset via local recovery code; providers/data preserved');
   send(res,200,{ok:true,username:r.account.username},{'Set-Cookie':LOCAL_AUTH.cookieHeader(r.token,LOCAL_AUTH.SESSION_MS)});return true;}
+ if(p==='/api/auth/activity'&&req.method==='POST'){
+  if(!ownerSession(req)){err(res,401,'session_locked','Session locked after inactivity. Sign in again.');return true;}
+  LOCAL_AUTH.touchSession(db,req);
+  send(res,200,{ok:true,auto_lock_seconds:autoLockSeconds()});return true;}
  if(p==='/api/auth/logout'&&req.method==='POST'){
   const s=LOCAL_AUTH.currentSession(db,req);
   LOCAL_AUTH.logout(db,req);
@@ -3887,7 +3895,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,'http://
   /* rc.77: no local session -> the branded splash and the owner sign-in.
      The console document (with its records) is never sent to a signed-out
      request, and no console cookie is handed out either. */
-  const authSession=LOCAL_AUTH.currentSession(db,req);
+  const authSession=ownerSession(req);
   if(!authSession){
    const authNonce=crypto.randomBytes(16).toString('base64');
    const authCsp=W5.HEADERS['Content-Security-Policy'].replace("script-src 'self'","script-src 'self' 'nonce-"+authNonce+"'").replace("style-src 'self'","style-src 'self' 'nonce-"+authNonce+"'");

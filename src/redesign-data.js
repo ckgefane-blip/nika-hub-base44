@@ -594,6 +594,7 @@ function buildHubData(db, port, setting) {
     streaming: !!liveSettings.stream,
     logPrompts: !!liveSettings.logPrompts,
     confidentialRouting: str(liveSettings.confidentialRouting) === 'approved_cloud' ? 'approved_cloud' : 'local_only',
+    autoLockSeconds: num(liveSettings.autoLockSeconds) || 0,
     requireKey: !!liveSettings.requireKey,
     retention: str(liveSettings.retention) || 'Unknown',
     telemetry: !!liveSettings.telemetry,

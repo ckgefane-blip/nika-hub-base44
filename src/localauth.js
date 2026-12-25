@@ -108,11 +108,19 @@ function sessionToken(req) {
   return m ? decodeURIComponent(m[1]) : '';
 }
 
-function currentSession(db, req) {
+function currentSession(db, req, idleSeconds) {
   const token = sessionToken(req);
   if (!token) return null;
   const row = db.prepare('SELECT * FROM local_sessions WHERE token_hash=?').get(hashToken(token));
   if (!row) return null;
+  /* rc.92 auto-lock: owner-set idle limit. last_seen_at moves only on real
+     user activity (POST /api/auth/activity), never on API polling, so an
+     idle console locks even while background requests keep running. */
+  const idle = Number(idleSeconds) || 0;
+  if (idle > 0 && row.last_seen_at && Date.now() - Date.parse(row.last_seen_at) > idle * 1000) {
+    db.prepare('DELETE FROM local_sessions WHERE token_hash=?').run(row.token_hash);
+    return null;
+  }
   if (Date.parse(row.expires_at) < Date.now()) {
     db.prepare('DELETE FROM local_sessions WHERE token_hash=?').run(row.token_hash);
     return null;
@@ -282,7 +290,7 @@ function clearLockOnce(db, marker) {
 function requestRecovery(db, dataDir) {
   const account = owner(db);
   if (!account) return { ok:false, code:'no_owner', message:'No owner account exists yet.' };
-  const code = crypto.randomBytes(9).toString('base64url').replace(/[^A-Za-z0-9]/g,'').slice(0,12).toUpperCase();
+  let code=''; while(code.length<12) code+=crypto.randomBytes(9).toString('base64url').replace(/[^A-Za-z0-9]/g,'').toUpperCase(); code=code.slice(0,12);
   const expires = Date.now() + 15*60*1000;
   const up = db.prepare('INSERT OR REPLACE INTO settings(k,v) VALUES(?,?)');
   up.run('auth_recovery_hash', hashToken(code));
@@ -335,5 +343,12 @@ module.exports = {
   COOKIE, SESSION_MS, MIN_PASSWORD, MAX_FAILS,
   ensureSchema, hasOwner, owner, status, createOwner, login, logout, changePassword,
   currentSession, sessionToken, cookieHeader, clearCookieHeader, biometricLogin,
+  touchSession(db, req) {
+    const s = currentSession(db, req);
+    if (!s) return false;
+    db.prepare('UPDATE local_sessions SET last_seen_at=? WHERE token_hash=?')
+      .run(new Date().toISOString(), s.row.token_hash);
+    return true;
+  },
   onboardingDone, setOnboarding, lockedFor, clearLockOnce, requestRecovery, resetWithRecovery, normUser,
 };
