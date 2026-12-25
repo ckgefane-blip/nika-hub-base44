@@ -1080,3 +1080,19 @@ separation can be undertaken deliberately.
   `NIKA Hub Auto · <active model>` in /v1/models display_name, routing
   queue (auto_display_name/active_model), attribution, Overview map and
   Live queue panel, realtime poll 15s. Protocol model field unchanged.
+
+### rc.96 update notice + approval panel + responsiveness (2026-12-25)
+- Update-available notice auto-vanishes once that version installed.
+- Providers top panel: Approve providers for internal material, per-provider.
+- Health batches yield, Models capped 100+Show more, polls guarded,
+  resize save debounced, fetch timeouts, renderer watchdog.
+
+### rc.97 gateway utility process (2026-12-25)
+- Owner approved after rc.96 still showed Windows "(Not Responding)".
+- Root cause: gateway server + synchronous SQLite ran in Electron main.
+- Gateway now runs in Electron utilityProcess (src/server-process.js,
+  child-process fallback); main only window/tray/menu + HTTP.
+- Watchdog: main heartbeat /healthz 5s, 3 fails -> Wait/Restart gateway
+  dialog from unblocked main; restart kills + reforks gateway process.
+- Overview paint coalesced via requestAnimationFrame (one render/frame).
+- Test rc97-utility: child boot, healthz, kill PASS.
