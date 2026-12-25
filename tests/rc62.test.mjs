@@ -23,6 +23,8 @@ const upstream = http.createServer((req, res) => {
     const send = (code, obj) => { res.writeHead(code,
       { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
     calls.push(j.model);
+    if (String(j.model).startsWith('groqbad'))
+      return send(500, { error: { message: 'Groq upstream internal error' } });
     if (String(j.model).startsWith('nvbad'))
       return send(403, { error: { message: 'Forbidden: model not entitled' } });
     if (String(j.model).startsWith('rl'))
@@ -52,6 +54,9 @@ const up = `http://127.0.0.1:${upstream.address().port}/v1`;
     .run(id, pid, upId, upId, q, q, q, modality, now);
   prov('nvidia'); key('nvidia');
   model('nvidia/nvbad1', 'nvidia', 'nvbad1', 99);
+  model('nvidia/nvbad2', 'nvidia', 'nvbad2', 1);
+  prov('groq'); key('groq');
+  model('groq/groqbad', 'groq', 'groqbad', 100);
   prov('google'); key('google');
   for (let i = 1; i <= 8; i++) model('google/rl' + i, 'google', 'rl' + i, 98);
   model('google/lyria-3', 'google', 'lyria-3', 97, 'audio');
@@ -67,7 +72,7 @@ const up = `http://127.0.0.1:${upstream.address().port}/v1`;
   set.run('watch_catalog', '0'); set.run('watch_provider_models', '0');
   set.run('watch_official_pages', '0'); set.run('health_probe_interval_min', '0');
   HUB2.ensureSchema(db);
-  for (const p of ['nvidia', 'google', 'particle'])
+  for (const p of ['nvidia', 'google', 'particle', 'groq'])
     HUB2.approveTerms(db, p, true, 'owner');
   db.close();
 }
@@ -108,9 +113,15 @@ await t('Auto walks past NVIDIA 403 + eight 429s to gpt-oss', async () => {
   calls = [];
   const r = await call('/v1/messages', msg('claude-hub-auto'));
   assert.equal(r.status, 200, r.text + ' calls=' + JSON.stringify(calls));
+  assert.ok(calls.includes('groqbad'), 'Groq 500 attempted: '+JSON.stringify(calls));
   assert.ok(calls.includes('nvbad1'), 'nvbad attempted: '+JSON.stringify(calls));
   assert.ok(calls.includes('gpt-oss-120b'), 'reached good model');
   assert.ok(!calls.includes('lyria-3'), 'lyria never in Auto');
+});
+await t('generic NVIDIA 403 is not misreported as bad credentials', async () => {
+  const r = await call('/v1/messages', msg('nvidia/nvbad2'));
+  assert.equal(r.status, 502, r.text);
+  assert.equal(r.j.error.code, 'provider_failure', JSON.stringify(r.j));
 });
 await t('403 pair-block persists: NVIDIA model leaves picker', async () => {
   const db = openDb(path.join(data, 'nika.db'));

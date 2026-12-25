@@ -763,7 +763,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
    return {m,j,latency:Date.now()-t0};}
   catch(e){C.banditUpdate(db,m.id,false,Date.now()-t0);if(!clientGone&&!e.model_incompatible&&e.status!==429)W.circuitRecord(db,m.provider_id,false,{threshold:+setting('circuit_threshold')||3,cooldownMs:+setting('circuit_cooldown_ms')||60000});
    if(!clientGone){failedAttempts.push({model_id:m.id,provider:m.provider_id,
-     status:e.status||null,quota_exhausted:!!e.quota_exhausted,
+     status:e.status||null,auth_error:!!e.auth_error,quota_exhausted:!!e.quota_exhausted,
      model_incompatible:!!e.model_incompatible,error:String(e.message).slice(0,200),
      circuit_open:W.circuitOpen(db,m.provider_id)});
     // Provider says quota/billing is exhausted: mark the pool exhausted so
@@ -792,7 +792,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
      modelId:m.id,keyId:e.key_id||null});}
    lastKeyErr=e;
    // Next key for same model on auth/quota/rate-limit; else next model.
-   if(ki+1<keys.length&&!clientGone&&(e.auth_error||e.quota_exhausted||e.status===429))continue;
+   if(ki+1<keys.length&&!clientGone&&(e.auth_error||e.quota_exhausted||e.status===403||e.status===429))continue;
    if(leases.length){HUB2.settle(db,leases,clientGone?'cancelled':'failure');leases=[];}
    throw e;}}
   if(leases.length)HUB2.settle(db,leases,'failure');
@@ -861,7 +861,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
    try{res.write(`event: ${format==='messages'?'error':'nika.error'}\ndata: ${JSON.stringify({type:'error',error:{type:'api_error',code:'stream_interrupted',message:String(lastErr?.message||'Stream interrupted after output began; no model switch was made.')}})}\n\n`);
    res.write('data: [DONE]\n\n');}catch{}
    return res.end();}
-  const authFails=failedAttempts.filter(f=>f.status===401||f.status===403);
+  const authFails=failedAttempts.filter(f=>f.auth_error);
   if(failedAttempts.length&&authFails.length===failedAttempts.length){
    const provs=[...new Set(authFails.map(f=>f.provider))].join(', ');
    return ierr(res,502,'provider_auth_failed',

@@ -697,3 +697,10 @@ Baseline branch head: `0f84ae66a73beecbab1472d84ec87f461c2f49b0`. Partial implem
 | Provider reliability | Earlier commits `47be3e1` and `0f84ae6` narrowed provider-wide 403 classification and added scheduled/auth-retry update checks. | Full provider failover acceptance suite remains outstanding. |
 
 No release/feed publication or installer replacement was performed. Continue provider/model reliability audit, regression tests, full updater route/UI checks, and a complete handover before owner testing.
+
+### Session 2026-12-25 — provider 403 classification and failover regression coverage
+
+- Inference attempt traces now retain the explicit `auth_error` classification. The terminal `provider_auth_failed` response is returned only when attempts were actually classified as credential-auth failures, not merely because an upstream returned HTTP 403.
+- A generic 403 can also rotate to another stored key before moving to the next model. Explicit invalid/expired credential responses still rotate keys and skip the affected provider for that request.
+- Extended `tests/rc62.test.mjs` with a Groq-style 500 failover case and a regression asserting that a generic NVIDIA model-entitlement 403 is reported as a provider failure, not a credential failure.
+- These changes are committed but the regression suite has not yet been executed in this environment. No release/feed publication occurred.
