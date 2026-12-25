@@ -829,3 +829,14 @@ No release/feed publication or installer replacement was performed. Continue pro
 - No changes to `main`; no tag force-push or history rewrite.
 
 - Follow-up validation: build/regression run `51720677610` completed the full application regression suite successfully, including the new bell-to-popup assertion. Its installer steps were cancelled by the subsequent source/workflow push before compilation; the dedicated RC.82 release rebuild `51720869381` is now running from commit `9081046851cbccdd317a0fec79ef0929c2c82826` and will replace both RC.82 assets, then verify the stable latest-release manifest URL.
+
+
+### RC.82 corrected updater release published — 2026-12-25
+
+- The corrected source, including the bell notification direct action to the existing `applyHubUpdate()` popup installer flow, passed the complete application regression suite and was packaged successfully.
+- Release workflow `51720869381` completed successfully, including installer compilation, manifest generation from the real installer, GitHub release publication, and the workflow's published-feed verification step.
+- Published release: `v1.0.0-rc.82` — https://github.com/ckgefane-blip/nika-hub-base44/releases/tag/v1.0.0-rc.82
+- Corrected Windows installer: `NIKA-AI-HUB-Setup-1.0.0-rc.82.exe`, 120,103,258 bytes, SHA-256 `8fec6eec605ce0ca7144d72dedf359e2e33e30edfbf845566e9d995d2a45e3f1`.
+- Release update manifest uploaded as `update-manifest.json`; the GitHub latest release API now resolves to RC.82. Release workflow's final step `Prove the published feed answers` passed.
+- Owner testing remains required for the real installed-app bell → popup → download/install → automatic relaunch sequence, Cloudflare account credentials/inference, and Claude Desktop → Hub → Auto model response. Do not claim those owner-machine acceptance tests are completed.
+- `main` remains untouched.
