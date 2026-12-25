@@ -625,6 +625,11 @@ went stale behind the console. This session replaces that filter with an ignore 
 | Application change | **none in this commit** — the workflow file and this document only |
 | Run (workflow-file push) | `51704861442` → **success**, event `push`, commit `01770ec`, 01:51:49Z → 01:54:38Z |
 | Artifact | `nika-ai-hub-windows-installer-1.0.0-rc.81` — 120,101,280 bytes, digest `sha256:17f26ac7…c829`, expires 2027-01-24 |
+| Run (application-source push) | `51705673613` → **success**, event `push`, commit `d7a578a`, 01:58:29Z → 02:01:12Z — an ordinary source push now builds, which the old filter never did |
+| Artifact (that run) | `nika-ai-hub-windows-installer-1.0.0-rc.81` — 120,101,324 bytes, digest `sha256:2bd00396…145f`, expires 2027-01-24 |
+| Source-change test | the only application-source edit is one comment line in `electron/installer.nsi` (build trigger note); no version, behaviour or payload path changed, so the rebuilt installer is the same rc.81 application |
+| Docs-only push | commit `0bea544` (`HANDOVER.md` only) → **no run created**: `gh run list` still showed `51704861442` as the newest run, so a documentary push spends no build |
+| Published release / feed | **untouched** — no release, tag, asset, `update-manifest.json` or `release-windows-installer` run; the workflow stays build-only |
 
 ---
 
