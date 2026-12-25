@@ -1,7 +1,7 @@
 'use strict';
 // NIKA Hub desktop shell: single instance, tray, menu, window state,
 // honest update check (no silent self-update; owner installs releases).
-const {app,BrowserWindow,Tray,Menu,nativeImage,shell,dialog,session,clipboard}=require('electron');
+const {app,BrowserWindow,Tray,Menu,nativeImage,shell,dialog,session,clipboard,utilityProcess}=require('electron');
 const {buildMenuTemplate}=require('./menu');
 const path=require('path'),fs=require('fs');
 const APP_VERSION=(()=>{try{return require('../package.json').version}catch{return app.getVersion()}})();
@@ -33,6 +33,42 @@ else{
  function saveState(){if(!win||win.isDestroyed())return;const b=win.getBounds();
   if(saveStateTimer)clearTimeout(saveStateTimer);
   saveStateTimer=setTimeout(()=>{fs.writeFile(stateFile(),JSON.stringify(b),()=>{});},400);} // rc.96: resize/move flood must not sync-block main
+
+ /* rc.97: gateway in utility process; main only window/tray/menu. */
+ let gatewayProc=null,gatewayReady=null;
+ function startGateway(port){
+  if(gatewayReady)return gatewayReady;
+  gatewayReady=new Promise((resolve,reject)=>{
+   const entry=path.join(__dirname,'..','src','server-process.js');
+   const env={...process.env,PORT:String(port||process.env.PORT||8317)};
+   let proc=null;
+   try{proc=utilityProcess.fork(entry,[],{env,serviceName:'NIKA Hub Gateway',stdio:'pipe'});}
+   catch(e){console.log('utilityProcess fork failed, child fallback',e.message);
+    proc=require('child_process').fork(entry,[],{env:{...env,ELECTRON_RUN_AS_NODE:'1'},execPath:process.execPath,stdio:'pipe'});}
+   gatewayProc=proc;
+   let settled=false;
+   const timer=setTimeout(()=>{if(!settled){settled=true;reject(new Error('Gateway did not answer within 30 seconds'));}},30000);
+   const onMsg=(msg)=>{const d=msg&&msg.data?msg.data:msg;if(!d)return;
+    if(d.type==='booted'){try{proc.postMessage?proc.postMessage({type:'start',port:+env.PORT}):proc.send({type:'start',port:+env.PORT});}catch(e){if(!settled){settled=true;clearTimeout(timer);reject(e);}}}
+    if(d.type==='ready'&&!settled){settled=true;clearTimeout(timer);resolve(d.info);}
+    if(d.type==='error'&&!settled){settled=true;clearTimeout(timer);reject(new Error(d.message||'Gateway failed to start'));}};
+   if(proc.on)proc.on('message',onMsg);
+   if(proc.stdout)proc.stdout.on('data',d=>console.log('[gateway]',String(d).trim()));
+   if(proc.stderr)proc.stderr.on('data',d=>console.log('[gateway]',String(d).trim()));
+   proc.on('exit',(code)=>{console.log('gateway process exited',code);
+    if(gatewayProc===proc){gatewayProc=null;gatewayReady=null;}
+    if(!settled){settled=true;clearTimeout(timer);reject(new Error('Gateway process exited ('+code+')'));}});
+  });
+  gatewayReady.catch(()=>{gatewayReady=null;});
+  return gatewayReady;}
+ async function restartGatewayProcess(){
+  const port=+new URL(URL).port;
+  if(gatewayProc){try{gatewayProc.kill();}catch{}}
+  gatewayProc=null;gatewayReady=null;
+  await new Promise(r=>setTimeout(r,400));
+  const info=await startGateway(port);
+  if(info&&info.url)URL=info.url.replace('127.0.0.1','localhost');
+  return info;}
  function createWindow(){const st=loadState();
   win=new BrowserWindow({width:st.width||1400,height:st.height||900,x:st.x,y:st.y,
    title:'NIKA Hub v'+APP_VERSION,icon:ICON_PATH,autoHideMenuBar:false,
@@ -178,7 +214,7 @@ else{
       detail:'In-progress requests may fail. Your data, keys and settings are preserved.',
       buttons:['Cancel','Restart'],defaultId:0,cancelId:0});
      if(r.response!==1)return;}
-    await api('/api/restart','POST',{});
+    await restartGatewayProcess();
     notice('Restart Gateway','Gateway restarting — the window reloads in a few seconds.');
     setTimeout(()=>{if(win)win.webContents.reloadIgnoringCache();refreshMenu();},2500);
    }catch(e){failNotice('Restart Gateway failed',e);}},
@@ -268,7 +304,7 @@ else{
   process.env.NIKA_DATA=process.env.NIKA_DATA||path.join(app.getPath('userData'),'data');
   fs.mkdirSync(process.env.NIKA_DATA,{recursive:true});
   let info=null;
-  try{info=await require('../src/server').start(+process.env.PORT);} // resilient: dynamic fallback port
+  try{info=await startGateway(+process.env.PORT);} // rc.97 utility process, resilient fallback port
   catch(e){await dialog.showMessageBox({type:'error',title:'NIKA Hub could not start',
     message:'NIKA Hub could not start its local gateway.',
     detail:'Reason: '+e.message+'\n\nClose the program using the port, then start NIKA Hub again. Your data is safe.',
@@ -293,13 +329,25 @@ else{
    tray.on('click',()=>{win&&win.isVisible()?win.hide():openConsole();});}catch(e){console.log('Tray unavailable:',e.message);}
   await refreshMenu();
   checkUpdates(false);
-  let healthFails=0,restarting=false;
-  setInterval(async ()=>{ if(quitting||restarting)return;
-   try{const r=await fetch(URL.replace('localhost','127.0.0.1')+'/healthz',{signal:AbortSignal.timeout(5000)});if(r.ok){healthFails=0;return;}throw new Error('health');}
-   catch(e){healthFails++;if(healthFails>=3){restarting=true;healthFails=0;
-    try{const i2=await require('../src/server').start(+new URL(URL).port);if(i2&&i2.url)URL=i2.url.replace('127.0.0.1','localhost');}catch(e2){console.log('restart',e2.message);}
-    restarting=false;}}},15000);
+  /* rc.97 watchdog: main-process heartbeat, independent of renderer.
+     Gateway blocked in its own process -> dialog from unblocked main. */
+  let healthFails=0,watchdogShown=false,restarting=false;
+  const heartbeat=setInterval(async ()=>{ if(quitting||restarting||watchdogShown)return;
+   try{const r=await fetch(URL.replace('localhost','127.0.0.1')+'/healthz',{signal:AbortSignal.timeout(3000)});if(r.ok){healthFails=0;return;}throw new Error('health');}
+   catch(e){healthFails++;
+    if(healthFails>=3){watchdogShown=true;healthFails=0;
+     try{const r=await dialog.showMessageBox(win,{type:'warning',title:'NIKA Hub gateway is not responding',
+      message:'The gateway is taking a long time to respond.',
+      detail:'Your data, keys and settings are safe. Wait, or restart the gateway — the window stays open and clients reconnect automatically.',
+      buttons:['Wait','Restart gateway'],defaultId:0,cancelId:0});
+      if(r.response===1){restarting=true;
+       try{await restartGatewayProcess();
+        if(win&&!win.isDestroyed())win.webContents.reloadIgnoringCache();}
+       catch(e2){console.log('gateway restart',e2.message);}
+       restarting=false;}
+     }catch{} watchdogShown=false;}}},5000);
+  if(heartbeat.unref)heartbeat.unref();
  });
- app.on('before-quit',()=>{quitting=true;saveState();});
+ app.on('before-quit',()=>{quitting=true;saveState();if(gatewayProc){try{gatewayProc.kill();}catch{}}});
  app.on('window-all-closed',()=>{});
 }

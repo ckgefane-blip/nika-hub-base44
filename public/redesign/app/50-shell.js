@@ -200,7 +200,15 @@ function topbarHtml() {
   </header>`
 }
 
+let paintQueued=false,paintOpts=null
 function paint(opts) {
+  /* rc.97: coalesce paint bursts into one render per frame. */
+  paintOpts={...(paintOpts||{}),...(opts||{})}
+  if (paintQueued) return
+  paintQueued=true
+  requestAnimationFrame(()=>{paintQueued=false;const o=paintOpts;paintOpts=null;paintNow(o)})
+}
+function paintNow(opts) {
   const o = opts || {}
   const prevScroll = window.scrollY
   const prevDrawer = document.querySelector('.drawer-body')
