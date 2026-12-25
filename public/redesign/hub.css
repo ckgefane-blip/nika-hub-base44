@@ -1695,7 +1695,7 @@ p {
 
 .kpi-strip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(150px, 1fr));
   margin-bottom: 16px;
   overflow: hidden;
 }
@@ -1727,12 +1727,12 @@ p {
   letter-spacing: 0.01em;
   line-height: 1.4;
   color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .kpi-value {
-  font-size: var(--fs-heading);
+  font-size: clamp(20px, 2.4vw, var(--fs-heading));
+  overflow-wrap: anywhere;
+  word-break: break-word;
   font-weight: 800;
   letter-spacing: -0.02em;
   line-height: 1.15;
@@ -1747,6 +1747,7 @@ p {
   margin-left: 3px;
 }
 .kpi-meta {
+  overflow-wrap: anywhere;
   font-size: var(--fs-caption);
   color: var(--muted);
   margin-top: 2px;

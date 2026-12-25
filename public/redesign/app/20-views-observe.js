@@ -372,7 +372,7 @@ function viewReliability() {
     { label: 'Refused or failed', value: stat.failed == null ? null : share(stat.failed), count: stat.failed == null ? null : fmtNumber(stat.failed), tone: 'err' },
   ]
     .map(
-      (row) => `<div><div class="row-between" data-s="margin-bottom:6px"><span class="cell-main">${row.label}</span><span class="cell-mono">${row.count == null ? '—' : row.count} · ${row.value == null ? '—' : row.value + '%'}</span></div><div class="meter${row.tone === 'ok' ? '' : ' ' + row.tone}"><i data-s="width:${row.value == null ? 0 : Math.min(100, row.value)}%"></i></div></div>`,
+      (row) => `<div><div class="row-between" data-s="margin-bottom:6px"><span class="cell-main">${row.label}</span><span class="cell-mono">${row.count == null ? '—' : row.count} · ${row.value == null ? '—' : row.value.toFixed(1) + '%'}</span></div><div class="meter${row.tone === 'ok' ? '' : ' ' + row.tone}"><i data-s="width:${row.value == null ? 0 : Math.min(100, row.value)}%"></i></div></div>`,
     )
     .join('')
   const incidents = D.incidents
