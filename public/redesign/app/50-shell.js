@@ -111,11 +111,16 @@ function sidebarHtml() {
     `${offline} not connected`,
     `${state.models.length} models`,
   ].join(' · ')
+  const attentionParts = []
+  if (limited) attentionParts.push(`${limited} rate limited`)
+  if (pending) attentionParts.push(`${pending} not verified`)
+  if (offline) attentionParts.push(`${offline} not connected`)
+  const attentionLabel = attentionCount ? `${attentionCount} configured provider${attentionCount === 1 ? '' : 's'} need${attentionCount === 1 ? 's' : ''} attention${attentionParts.length ? ` (${attentionParts.join(', ')})` : ''}` : ''
   const nav = NAV_GROUPS.map((g) => {
     const open = Boolean(state.groups[g.id])
     const items = g.items
       .map(
-        (it) => `<button type="button" class="nav-link tip tip-right${state.page === it.page ? ' active' : ''}" data-tip="${esc(it.label)}" data-act="go" data-page="${it.page}"${state.page === it.page ? ' aria-current="page"' : ''}>${icon(it.icon, 17)}<span>${esc(it.label)}</span>${it.badge === 'providers' && attentionCount > 0 ? `<span class="nav-badge warn">${attentionCount}</span>` : ''}</button>`,
+        (it) => { const tip = it.badge === 'providers' && attentionCount > 0 ? `${it.label} — ${attentionLabel}` : it.label; return `<button type="button" class="nav-link tip tip-right${state.page === it.page ? ' active' : ''}" data-tip="${esc(tip)}" title="${esc(tip)}" aria-label="${esc(tip)}" data-act="go" data-page="${it.page}"${state.page === it.page ? ' aria-current="page"' : ''}>${icon(it.icon, 17)}<span>${esc(it.label)}</span>${it.badge === 'providers' && attentionCount > 0 ? `<span class="nav-badge warn" title="${esc(attentionLabel)}" aria-label="${esc(attentionLabel)}">${attentionCount}</span>` : ''}</button>` },
       )
       .join('')
     return `<div class="nav-group${open ? ' open' : ''}">
