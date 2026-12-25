@@ -840,3 +840,15 @@ No release/feed publication or installer replacement was performed. Continue pro
 - Release update manifest uploaded as `update-manifest.json`; the GitHub latest release API now resolves to RC.82. Release workflow's final step `Prove the published feed answers` passed.
 - Owner testing remains required for the real installed-app bell → popup → download/install → automatic relaunch sequence, Cloudflare account credentials/inference, and Claude Desktop → Hub → Auto model response. Do not claim those owner-machine acceptance tests are completed.
 - `main` remains untouched.
+
+
+### Session 2026-12-25 — Cloudflare token verification and permission diagnostics
+
+- Owner reported that Cloudflare Workers AI still rejected the credential in RC.82 with the generic “provider rejected this key” message.
+- Inspection found the Cloudflare connection path classified every HTTP 401/403 from the Workers AI model catalogue as an invalid key. This concealed the distinction between an invalid/expired token and a valid token that lacks access to the selected account or Workers AI permissions.
+- Updated `testAndDiscover()` to call Cloudflare's official `GET /user/tokens/verify` endpoint first and require an active token before testing the account-scoped Workers AI model catalogue.
+- If token verification succeeds but the account/model catalogue returns 401/403, the failure is now classified as an account-scope/permission failure and reports Cloudflare's actual error code/message. The guidance identifies the Account ID/token account match and the documented Workers AI Read + Edit permissions.
+- Invalid/expired tokens remain classified separately as authentication failures. No rejected replacement key is stored or enabled, and an existing working provider connection remains preserved.
+- Extended Wave 8 mock coverage for valid-token verification, permission-denied response, invalid-token response, successful Cloudflare connection, and preservation of disconnected state after a failed candidate.
+- Official Cloudflare references: Verify Token API; Workers AI Model Search API; Workers AI REST setup guide.
+- This change improves the app's diagnosis and safe connection flow. It does not claim that the owner's live Cloudflare token has been accepted; the rebuilt app must still be tested against the actual account.
