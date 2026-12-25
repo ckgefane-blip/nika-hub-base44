@@ -1133,3 +1133,6 @@ separation can be undertaken deliberately.
   1 FAIL remains). Baseline 91fee6a: 107 files 44 PASS/61 FAIL/2 TIMEOUT.
 - Release test gate: docs/STAGE1-PROPOSED-RELEASE-TEST-GATE.diff only.
 - Stage 2 (verified shortlist) NOT started; needs separate approval.
+
+## rc.100 — On green / Off red standard rule (owner, 2026-12-26)
+- Every switch/toggle/checkbox and On/Off label: On = green, Off = red, across redesign + legacy surfaces. Billing is now a real switch with coloured ON/OFF.

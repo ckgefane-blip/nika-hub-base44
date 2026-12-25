@@ -225,7 +225,7 @@ function viewAccess() {
         <td class="cell-mono" data-s="text-align:right;color:var(--ink);font-weight:600">${b.spent == null ? '—' : fmtUsd(b.spent)}</td>
         <td class="cell-mono" data-s="text-align:right">${fmtUsd(b.budget)}</td>
         <td><div class="row" data-s="gap:8px"><div data-s="flex:1"><div class="meter${tone === 'ok' ? '' : ' ' + tone}"><i data-s="width:${used}%"></i></div></div><span class="cell-mono" data-s="min-width:34px;text-align:right">${b.spent == null ? '—' : Math.round(used) + '%'}</span></div></td>
-        <td><span class="row" data-s="gap:7px">${switchBtn(b.paused === false, 'toggle-budget-paid', `data-id="${b.id}"`, (b.paused ? 'Enable' : 'Pause') + ' paid routes for ' + b.name)}<span class="cell-sub" data-s="margin-top:0">${b.paused ? 'Paused' : b.paused === false ? 'Active' : 'Not set'}</span></span></td></tr>`
+        <td><span class="row" data-s="gap:7px">${switchBtn(b.paused === false, 'toggle-budget-paid', `data-id="${b.id}"`, (b.paused ? 'Enable' : 'Pause') + ' paid routes for ' + b.name)}<span class="cell-sub ${b.paused ? 'onoff-off' : b.paused === false ? 'onoff-on' : ''}" data-s="margin-top:0">${b.paused ? 'Paused' : b.paused === false ? 'Active' : 'Not set'}</span></span></td></tr>`
     })
     .join('')
   const summary = `<section class="panel" aria-label="Monthly budget summary">
@@ -423,7 +423,7 @@ function viewSecurity() {
       <div class="kpi"><span class="kpi-label">Provider key references</span><div class="kpi-value">${connectedProviders}</div><div class="kpi-meta">all masked · none copied out</div></div>
       <div class="kpi"><span class="kpi-label">Models with a reference</span><div class="kpi-value">${keyedModels}</div><div class="kpi-meta">resolved through a connected provider</div></div>
       <div class="kpi"><span class="kpi-label">Models without one</span><div class="kpi-value">${unkeyedModels}</div><div class="kpi-meta">${unkeyedModels ? 'their provider is not connected' : 'every model resolves through a connected provider'}</div></div>
-      <div class="kpi"><span class="kpi-label">Prompt logging</span><div class="kpi-value">${state.settings.logPrompts ? 'On' : 'Off'}</div><div class="kpi-meta">configured in Settings → Privacy</div></div>
+      <div class="kpi"><span class="kpi-label">Prompt logging</span><div class="kpi-value ${state.settings.logPrompts ? 'onoff-on' : 'onoff-off'}">${state.settings.logPrompts ? 'On' : 'Off'}</div><div class="kpi-meta">configured in Settings → Privacy</div></div>
     </div>
     <div class="two-col" data-s="margin-bottom:16px">
       <section class="panel" aria-label="Privacy labels">
@@ -437,7 +437,7 @@ function viewSecurity() {
           <div class="callout accent">${icon('shieldCheck', 16)}<span><b>Keys stay in the vault.</b> Provider keys are shown only as a masked reference and are never copied into the activity log, exports or notifications.</span></div>
           <div class="setting-row" data-s="padding-top:2px"><div><div class="setting-row-label">Require a client token</div><div class="setting-row-desc">Clients must present a token before the gateway accepts requests.</div></div>${pill(state.settings.requireKey ? 'ok' : 'warn', state.settings.requireKey ? 'Required' : 'Not required')}</div>
           <div class="setting-row"><div><div class="setting-row-label">Confidential traffic</div><div class="setting-row-desc">${state.settings.confidentialRouting === 'approved_cloud' ? 'Confidential material may use the providers you approved. Credentials still stay local-only.' : 'Confidential material stays local-only and fails closed when no local model can answer.'}</div></div>${pill(state.settings.confidentialRouting === 'approved_cloud' ? 'warn' : 'ok', state.settings.confidentialRouting === 'approved_cloud' ? 'Approved providers' : 'Local only')}</div>
-          <div class="setting-row"><div><div class="setting-row-label">Telemetry</div><div class="setting-row-desc">The Hub sends no usage anywhere. Telemetry stays off and cannot be enabled.</div></div>${pill('muted', 'Always off')}</div>
+          <div class="setting-row"><div><div class="setting-row-label">Telemetry</div><div class="setting-row-desc">The Hub sends no usage anywhere. Telemetry stays off and cannot be enabled.</div></div>${pill('err', 'Always off')}</div>
         </div>
       </section>
     </div>
@@ -547,7 +547,7 @@ function viewSettings() {
       ${settingRow('Confidential traffic', 'Confidential material (personal, financial, health) is local-only and fails closed without a local model. Allowing it sends that material to the providers you approved; credentials (restricted) always stay local.', segHtml(draft.confidentialRouting === 'approved_cloud' ? 'approved_cloud' : 'local_only', [{ value: 'local_only', label: 'Local only' }, { value: 'approved_cloud', label: 'Approved providers' }], 'setting-seg', 'Confidential traffic', 'confidentialRouting'))}
       ${settingRow('Activity retention', 'How long request records are kept on this machine.', `<select class="select" aria-label="Activity retention" data-setting="retention">${['7 days', '30 days', '90 days', 'Until deleted'].map((o) => `<option value="${o}"${draft.retention === o ? ' selected' : ''}>${o}</option>`).join('')}</select>`)}
       ${settingRow('Auto-lock after inactivity', 'Close the owner account session when there is no activity for this long. 0 = off. You get a warning before it locks; password or Windows Hello unlocks.', `<input class="input num mono" type="number" min="0" aria-label="Auto-lock value" data-setting="autoLockValue" value="${draft.autoLockValue}"><select class="select" aria-label="Auto-lock unit" data-setting="autoLockUnit">${[['seconds','seconds'],['minutes','minutes']].map(([v,l])=>`<option value="${v}"${draft.autoLockUnit===v?' selected':''}>${l}</option>`).join('')}</select>`)}
-      ${settingRow('Telemetry', 'This build never contacts a network. Telemetry stays off and cannot be enabled.', pill('muted', 'Always off'))}
+      ${settingRow('Telemetry', 'This build never contacts a network. Telemetry stays off and cannot be enabled.', pill('err', 'Always off'))}
     </div>`
   } else if (ui.settingsSection === 'appearance') {
     body = `<div class="setting-section"><div class="setting-head"><div class="setting-title">Appearance</div><div class="setting-desc">Theme preference applies immediately and is remembered in this browser.</div></div>

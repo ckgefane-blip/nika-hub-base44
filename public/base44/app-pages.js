@@ -433,7 +433,7 @@
     }).join('');
     return pageHead('Activity log','Every request the gateway handled, newest first.',
         '<div class="input-wrap"><span class="ic">'+icon('search',15)+'</span><input class="input search-input" data-act="asearch" placeholder="Search model or path" value="'+esc(state.filters.activity.q)+'"></div>'+
-        '<button class="btn" data-act="toggle-live">'+icon('zap',16)+'<span>'+(ui.live?'Live on':'Live off')+'</span></button>')+
+        '<button class="btn" data-act="toggle-live">'+icon('zap',16)+'<span class="'+(ui.live?'onoff-on':'onoff-off')+'">'+(ui.live?'Live on':'Live off')+'</span></button>')+
       '<div class="banner" style="background:var(--surface-2);border-color:var(--line);color:var(--muted)">'+icon('info',16)+
         '<div><b>Asked for</b> is the name the client sent; <b>the model under it</b> is what actually answered. Press <b>Why?</b> on a row to see how a name was resolved.</div></div>'+
       '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">'+
