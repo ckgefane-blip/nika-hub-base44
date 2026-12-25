@@ -1030,3 +1030,41 @@ No release/feed publication or installer replacement was performed. Continue pro
   Remaining Windows acceptance: rebuilt-exe tray install, Claude retest
   under Local only, locked Retry/Cancel, interrupted swap, rollback,
   six-provider chat retest. No merge/publication/feed change.
+
+### Future repository structure — owner decision (2026-12-25, FUTURE PLAN, NO ACTION NOW)
+
+Owner-established agreed future direction:
+
+- **`nika-hub`** — Production application.
+- **`nika-hub-base44-`** — Development and project repository (canonical workspace).
+  (Current canonical development repository is `ckgefane-blip/nika-hub-base44`;
+  the trailing-hyphen name above is recorded exactly as the owner wrote it.)
+
+Intention: separate the actual NIKA Hub desktop application — the complete
+source and essential build files required to build, test, package and release
+the Windows EXE — from the wider development workspace.
+
+- Keep `nika-hub-base44-` as the canonical development repository, retaining
+  all existing Base44 material, research, documentation, specifications,
+  handovers and development history.
+- The future `nika-hub` production repository should contain only the clean,
+  production-ready application and everything necessary to build, test,
+  package and release it.
+- This must be a deliberate production-source separation, not simply copying
+  the installer or deleting files indiscriminately. Preserve reproducible
+  builds, versioning and release traceability between both repositories.
+
+**This is a future plan, not an instruction to act now.** Do not create,
+migrate, rename, delete or restructure either repository. Keep the existing
+development and release workflow unchanged while we stabilise and complete
+the current milestone. Once that milestone is complete and accepted, the
+separation can be undertaken deliberately.
+
+### rc.94 gentle section branding (2026-12-25)
+
+- Owner confirmed the rc.93 in-App (bell) update worked on his PC.
+- Page sections branded gently/mildly across the board (hub.css): soft teal
+  wash fading across panel headers, small teal brand bar beside panel/section
+  titles, quiet accent line atop panels/KPI strips, short teal rule under
+  page titles. Theme tokens only — light and dark both in brand, no layout
+  or behaviour change.
