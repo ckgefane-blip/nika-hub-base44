@@ -112,6 +112,7 @@ jobs:
           # without downloading the 120 MB artifact.
           echo "::notice title=build-info.txt::$(tr '\n' '|' < release/build-info.txt)"
           echo "::notice title=uploaded files::$(cd release && ls -1 "NIKA-AI-HUB-Setup-$VERSION.exe" "NIKA-AI-HUB-Setup-$VERSION.exe.sha256" build-info.txt | tr '\n' ' ')"
+          echo "::notice title=checksum file::$(cat "release/NIKA-AI-HUB-Setup-$VERSION.exe.sha256")"
 
       - name: Upload the installer, checksum and build info
         uses: actions/upload-artifact@v4
