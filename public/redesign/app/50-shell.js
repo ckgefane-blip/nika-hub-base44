@@ -6,6 +6,8 @@ function viewForPage() {
       return viewProviders()
     case 'models':
       return viewModels()
+    case 'playground':
+      return viewPlayground()
     case 'routing':
       return viewRouting()
     case 'traffic':

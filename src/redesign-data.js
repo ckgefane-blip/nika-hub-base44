@@ -219,6 +219,7 @@ function buildHubData(db, port, setting) {
   const modelsOut = models.map((m) => {
     const u = usageOf(m);
     return {
+      id: str(m.id),
       name: str(m.name),
       provider: str(m.provider),
       context: num(m.context),

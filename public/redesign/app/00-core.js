@@ -12,6 +12,7 @@ const PAGE_META = {
   overview: { title: 'Overview', eyebrow: 'Workspace' },
   providers: { title: 'Providers', eyebrow: 'Gateway' },
   models: { title: 'Models', eyebrow: 'Gateway' },
+  playground: { title: 'Playground', eyebrow: 'Gateway' },
   routing: { title: 'Routing', eyebrow: 'Gateway' },
   traffic: { title: 'Live traffic', eyebrow: 'Observe' },
   insights: { title: 'Insights', eyebrow: 'Observe' },
@@ -33,6 +34,7 @@ const NAV_GROUPS = [
     items: [
       { page: 'providers', label: 'Providers', icon: 'plug', badge: 'providers' },
       { page: 'models', label: 'Models', icon: 'layers' },
+      { page: 'playground', label: 'Playground', icon: 'flask' },
       { page: 'routing', label: 'Routing', icon: 'branch' },
     ],
   },
@@ -465,6 +467,10 @@ const ui = {
      first paint; null means the Hub has not stated it yet. */
   policy: { on429: null, on5xx: null, timeout: null },
   testerQuery: '',
+  playgroundModel: '',
+  playgroundPrompt: 'Hello',
+  playgroundBusy: false,
+  playgroundResult: null,
   testerResult: null,
   connect: null,
   discoverySel: [],

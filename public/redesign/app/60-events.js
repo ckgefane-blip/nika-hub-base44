@@ -464,6 +464,24 @@ document.addEventListener('click', function (e) {
     case 'go':
       go(el.dataset.page)
       break
+    case 'playground-send': {
+      const sel = document.getElementById('playgroundModel')
+      const ta = document.getElementById('playgroundPrompt')
+      ui.playgroundModel = sel ? sel.value : ui.playgroundModel
+      ui.playgroundPrompt = ta ? ta.value : ui.playgroundPrompt
+      ui.playgroundBusy = true
+      ui.playgroundResult = null
+      paint()
+      const started = Date.now()
+      hubFetch('POST', '/api/playground/chat', { model: ui.playgroundModel, stream: false, classification: 'internal', messages: [{ role: 'user', content: ui.playgroundPrompt }] })
+        .then((j) => {
+          const text = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || JSON.stringify(j)
+          ui.playgroundResult = { ok: true, text: String(text), meta: (j.model || ui.playgroundModel) + ' · ' + (Date.now() - started) + ' ms' }
+        })
+        .catch((e) => { ui.playgroundResult = { ok: false, text: e.message, meta: ui.playgroundModel + ' · ' + (Date.now() - started) + ' ms' } })
+        .finally(() => { ui.playgroundBusy = false; paint() })
+      break
+    }
     case 'toggle-collapse':
       state.collapsed = !state.collapsed
       paint()

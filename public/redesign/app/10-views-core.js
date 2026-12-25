@@ -493,6 +493,26 @@ function viewModels() {
   </div>`
 }
 
+/* ------------------------------------------------------------- playground -- */
+
+function viewPlayground() {
+  const byProvider = {}
+  for (const m of state.models) (byProvider[m.provider] = byProvider[m.provider] || []).push(m)
+  const providerIds = Object.keys(byProvider).sort((a, b) => providerName(a).localeCompare(providerName(b)))
+  if (!ui.playgroundModel) ui.playgroundModel = 'auto:free-first'
+  const opts = ['<option value="auto:free-first"' + (ui.playgroundModel === 'auto:free-first' ? ' selected' : '') + '>Auto · Free first</option>']
+    .concat(providerIds.map((pid) => '<optgroup label="' + esc(providerName(pid)) + '">' + byProvider[pid].map((m) => '<option value="' + esc(m.id || m.name) + '"' + (ui.playgroundModel === (m.id || m.name) ? ' selected' : '') + '>' + esc(providerName(pid)) + ' — ' + esc(m.name) + '</option>').join('') + '</optgroup>')).join('')
+  const r = ui.playgroundResult
+  const result = r ? '<section class="panel" aria-label="Playground result"><div class="panel-head"><h2>' + (r.ok ? 'Reply' : 'Request refused / failed') + '</h2><span class="sim-note">' + esc(r.meta || '') + '</span></div><div data-s="padding:16px;white-space:pre-wrap;word-break:break-word">' + esc(r.text) + '</div></section>' : ''
+  return '<div class="page"><div class="page-head"><div><div class="page-eyebrow">Gateway</div><h1 class="page-title">Playground</h1>' +
+    '<p class="page-sub">Send a real chat through Hub routing. Pick one exact model per provider to test that provider, or Auto.</p></div></div>' +
+    '<section class="panel" aria-label="Playground chat"><div data-s="padding:16px;display:grid;gap:12px">' +
+    '<label>Model<select class="select" id="playgroundModel" aria-label="Playground model">' + opts + '</select></label>' +
+    '<label>Message<textarea class="input" id="playgroundPrompt" rows="4" aria-label="Playground message">' + esc(ui.playgroundPrompt) + '</textarea></label>' +
+    '<div><button type="button" class="btn btn-primary" data-act="playground-send"' + (ui.playgroundBusy ? ' disabled' : '') + '>' + (ui.playgroundBusy ? 'Sending…' : 'Send') + '</button></div>' +
+    '</div></section>' + result + '</div>'
+}
+
 /* ---------------------------------------------------------------- routing -- */
 
 function condDescription(cond) {
