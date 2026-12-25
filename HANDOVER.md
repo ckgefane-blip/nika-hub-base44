@@ -741,3 +741,8 @@ No release/feed publication or installer replacement was performed. Continue pro
 - Bumped the package and NSIS installer metadata to `1.0.0-rc.82` so the repaired build can be installed over the owner's existing rc.81 test installation.
 - Updated the release-consistency/version assertions across the test suites. Historical rc.81 fixtures remain where they intentionally represent the prior installed/request version.
 - This is a build-only candidate. The release feed remains unchanged and no GitHub Release/tag was published.
+
+### CI regression correction — isolate the generic 403 test
+
+- The first full test pass reached `tests/rc62.test.mjs` and correctly showed the new 403 case was being pre-empted by the same provider's cooldown after the preceding Auto failover test. The test now uses a separate, fresh mock provider for the direct 403 assertion so it tests the intended terminal error classification rather than cooldown eligibility.
+- The earlier suites through `rc61` passed in that run; the full run stopped at this one test and has not yet completed.

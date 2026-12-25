@@ -54,7 +54,8 @@ const up = `http://127.0.0.1:${upstream.address().port}/v1`;
     .run(id, pid, upId, upId, q, q, q, modality, now);
   prov('nvidia'); key('nvidia');
   model('nvidia/nvbad1', 'nvidia', 'nvbad1', 99);
-  model('nvidia/nvbad2', 'nvidia', 'nvbad2', 1);
+  prov('nvidia-denied'); key('nvidia-denied');
+  model('nvidia-denied/nvbad2', 'nvidia-denied', 'nvbad2', 0);
   prov('groq'); key('groq');
   model('groq/groqbad', 'groq', 'groqbad', 100);
   prov('google'); key('google');
@@ -72,7 +73,7 @@ const up = `http://127.0.0.1:${upstream.address().port}/v1`;
   set.run('watch_catalog', '0'); set.run('watch_provider_models', '0');
   set.run('watch_official_pages', '0'); set.run('health_probe_interval_min', '0');
   HUB2.ensureSchema(db);
-  for (const p of ['nvidia', 'google', 'particle', 'groq'])
+  for (const p of ['nvidia', 'nvidia-denied', 'google', 'particle', 'groq'])
     HUB2.approveTerms(db, p, true, 'owner');
   db.close();
 }
@@ -119,7 +120,7 @@ await t('Auto walks past NVIDIA 403 + eight 429s to gpt-oss', async () => {
   assert.ok(!calls.includes('lyria-3'), 'lyria never in Auto');
 });
 await t('generic NVIDIA 403 is not misreported as bad credentials', async () => {
-  const r = await call('/v1/messages', msg('nvidia/nvbad2'));
+  const r = await call('/v1/messages', msg('nvidia-denied/nvbad2'));
   assert.equal(r.status, 502, r.text);
   assert.equal(r.j.error.code, 'provider_failure', JSON.stringify(r.j));
 });
