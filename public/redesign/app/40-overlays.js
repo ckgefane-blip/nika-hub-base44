@@ -93,6 +93,18 @@ function providerDrawerHtml() {
   </aside>`
 }
 
+/* A model is verified only when a real request through it was answered. A
+   stored key, a provider listing or a successful health probe is not a
+   connection: those leave the model Connection pending. */
+function modelVerify(m) {
+  const health = m.health || 'unknown'
+  if (health === 'green' && m.healthProof === 'inference')
+    return { label: 'Verified', note: 'A real request was answered by this model' }
+  if (health === 'red') return { label: 'Failing', note: 'The last request through it failed' }
+  if (health === 'yellow') return { label: 'Connection pending', note: 'Listed by the provider — no request has answered yet' }
+  return { label: 'Connection pending', note: 'No request has answered through it yet' }
+}
+
 function modelDrawerHtml() {
   const m = state.models.find((x) => x.name === ui.drawer.name)
   if (!m) return `${drawerScrim()}<aside class="drawer" role="dialog" aria-modal="true" aria-label="Model details"><div class="drawer-head"><div class="drawer-title">Model not found</div>${closeBtn('close-drawer', 'Close')}</div><div class="drawer-body"><div class="empty-d">This model is not in the gateway list.</div></div></aside>`
@@ -120,6 +132,7 @@ function modelDrawerHtml() {
         <div class="kv"><label>Output price</label><b>${priceText(m.priceOut)}</b><span>per million tokens</span></div>
         <div class="kv"><label>p50 latency</label><b>${m.latency != null ? m.latency + ' ms' : '—'}</b><span>${provider && provider.status === 'rate_limited' ? 'Provider is rate limiting' : 'Last measured'}</span></div>
         <div class="kv"><label>Context window</label><b>${contextText(m.context)}</b><span>${m.context == null ? 'not recorded' : fmtNumber(m.context) + ' tokens'}</span></div>
+        <div class="kv"><label>Verification</label><b data-s="font-size:var(--fs-body)">${modelVerify(m).label}</b><span>${modelVerify(m).note}</span></div>
       </div>
       <div><div class="drawer-section-title"><span>Routing</span><button type="button" class="link-btn" data-act="go" data-page="routing">All rules ${icon('arrowUpRight', 12)}</button></div>${routing}</div>
       <div><div class="drawer-section-title"><span>Reachable through</span></div><div class="row wrap" data-s="gap:6px;margin-top:8px"><button type="button" class="btn btn-sm" data-act="open-provider" data-id="${m.provider}">${pm(m.provider, 'sm')} ${esc(providerName(m.provider))}</button>${provider ? statusPill(provider.status) : ''}</div>

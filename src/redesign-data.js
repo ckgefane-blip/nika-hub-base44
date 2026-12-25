@@ -207,6 +207,10 @@ function buildHubData(db, port, setting) {
       tokens: u ? num(u.tokens) : 0,
       cost: u ? num(u.cost) : 0,
       aliases: aliasesFor(m.name),
+      /* Model-level verification travels with the model: only a real request
+         that succeeded sets proof 'inference' (see hero.js healthStatus). */
+      health: str(m.health) || 'unknown',
+      healthProof: m.healthProof ? str(m.healthProof) : null,
       privacy: m.privacy === null || m.privacy === undefined ? null : str(m.privacy),
     };
   });

@@ -16,13 +16,14 @@ a file size or a hash may be stated.
 | --- | --- |
 | Repository | `ckgefane-blip/nika-hub-base44` (GitHub is the only source of truth) |
 | Development branch | `rc77-installer-branding-2` |
-| Branch head this handover was written against | `e98e72e005fcdefdf5cdd20ef71b19829d706334` — *Refactor provider model selection and sidebar layout* |
+| Branch head this handover was written against | the head of `rc77-installer-branding-2` that contains this file; its parent is `adb61b40e9ac2b0ac166cb2dfc70c9537c336b15` — *Update release tracking policy and artifact records in HANDOVER.md* |
 | Application version | `1.0.0-rc.79` (`package.json`, `electron/installer.nsi`) |
 | Published release | `v1.0.0-rc.79` (2026-12-24 21:58Z), preceded by `v1.0.0-rc.78` and `v1.0.0-rc.77` |
 | Next release | **rc.80** — rc.79 is already published and can never be re-issued |
 
 This handover ships in the same commit as the work it describes, so the resume point
-is **the head of `rc77-installer-branding-2`**, and its parent is `e98e72e`.
+is **the head of `rc77-installer-branding-2`**, and its parent is `adb61b4` (the
+rc.79 handover that recorded the published artifact).
 
 **Never treat a Base44 sandbox, a cached snapshot or a local workspace as
 authoritative.** Fetch, compare, then work.
@@ -140,21 +141,34 @@ distribution channel.
   `update-manifest.json` from the latest release.
 - Universal pagination: one shared page control (`public/redesign/app/55-pagination.js`)
   for every table and record list, 10 records per page.
+- Model-level verification in the console: the model drawer reads the health record
+  and shows Verified only when a real request was answered (`health: green`,
+  `proof: inference`), otherwise Connection pending or Failing.
 
 ### Incomplete
 
-- The Add provider → choose models step was rebuilt this session (see §6) but has not
-  been driven end to end against a real provider key.
-- Sidebar width is remembered by the Hub, but the width chosen in the desktop build
-  has not been checked on real Windows.
+- The Add provider → choose models step is now driven end to end in the sandbox
+  against a real HTTP upstream (§6): the provider's own catalogue, selection, bulk
+  add, the pending → verified rule, a rejected key and a duplicate re-connect all
+  behave correctly. It is still **not** exercised with a vendor key, and an upstream
+  5xx was not run: no provider credential exists in the development environment.
+- Sidebar width is remembered by the Hub and was re-verified in the sandbox at both
+  width limits, across a reload, in light and dark, and in the narrow-window drawer.
+  The desktop build has still not been checked on real Windows.
+- A model's own verification state is now shown in the model drawer (§6). It is not
+  a column in the Models table.
 
 ### Known regressions and defects
 
 - **Add provider showed an empty catalogue and a misleading duplicate notice.** The
   "choose models" step was built from the Hub's already-approved models instead of
   the provider's own answer, so a fresh provider listed nothing and the console said
-  every model was already in the list. Corrected this session (§6); the server
-  contract is now covered by a test.
+  every model was already in the list. Corrected in the rc.79 session; re-verified
+  end to end in the sandbox, including the duplicate re-connect (§6).
+- **A model's verification was invisible.** The connect dialog promised that selected
+  models stay "Connection pending" until a real request succeeds, but nothing in the
+  console showed that state per model. The model drawer now carries a Verification
+  row (§6), driven by the health record the router already uses.
 - The Windows installer is **unsigned** — SmartScreen warns.
 - The NSIS progress bar still uses the system accent colour under a themed Windows.
 - `CSP unsafe-inline` remediation remains deferred.
@@ -206,6 +220,10 @@ and the branch to work on**; rc.75/rc.76 are closed lines and must not be merged
   splash, sign-in page, tour and console dark theme (`56-style-apply.js`,
   `hub.css`, `legacy-theme.css`); create-account option on the sign-in form;
   `tests/rc79.test.mjs`, `tests/rc79-brand.test.mjs`.
+- **rc.80 (in preparation, not published)** — the provider/model connection flow and
+  the sidebar were driven end to end in the sandbox (§6); the model drawer now shows
+  a model's own verification state. No version bump: rc.80 waits for the two
+  owner-machine checks in §5.
 
 ### Recovered Muse references
 
@@ -226,15 +244,19 @@ substituted; the discovery regression was in the console, not in that handler.
 
 ## 5. Outstanding work
 
-1. **Add provider / Add model** — verify the rebuilt flow against a real provider key
-   (a fresh provider must list its own catalogue, and only then offer to add models).
-2. **Sidebar** — the status block is gone and the width is adjustable and remembered;
-   confirm the feel on real Windows in both themes.
-3. **Installer and updater** — rc.79's published size and SHA-256 are now verified
-   against the manifest and the file itself (§2). The artifact is still unsigned and
-   the installed behaviour on real Windows is still unverified; that needs a Windows
-   machine.
-4. **rc.80** — only after 1–3 are verified.
+Everything that can be checked in this environment has been checked (§6). What is
+left needs an owner credential or an owner machine:
+
+1. **Provider flow with a vendor key** — repeat the §6 run with a real key from a real
+   provider (Groq's free tier is the cheapest way to do it): the provider's own
+   catalogue must list, only the chosen models must be added, and the provider must
+   read Connected only after the request the Hub sends during Connect.
+2. **Sidebar on Windows** — drag the handle in the installed app in both themes,
+   reload and restart, and confirm the width returns; check the narrow-window drawer.
+3. **Installer on Windows** — install, launch, upgrade over rc.79 and repair, and
+   confirm `%APPDATA%\NIKA AI HUB\data` (`nika.db`, `vault.key`) survives all three.
+   The installer is unsigned, so SmartScreen warns.
+4. **rc.80** — publish only after 1–3 pass, and read the workflow note in §7 first.
 5. Deferred: `CSP unsafe-inline` remediation.
 
 ---
@@ -246,47 +268,55 @@ with the source bind-mounted; `docker compose … up` then `http://localhost:300
 
 | Check | Result |
 | --- | --- |
-| `node tests/run.mjs` | **52 passed, 0 failed** (baseline before the changes: also 52/0) |
-| `node tests/provider-connection-lifecycle.test.mjs` | **20 passed, 0 failed**, including the new catalogue test |
-| Console renders, no console errors | passed |
-| Sidebar footer status block removed | passed — no `.gw-card`, no injected "Getting started" row; the footer holds only the Settings gear |
-| Sidebar drag | passed — dragged 280 → 360 px; `/api/settings` stored `sidebar_width: 360` |
-| Width remembered across a restart | passed — a fresh load restored 360 px from the Hub's settings |
-| Collapse / expand retained | passed — 64 px collapsed, back to the chosen 360 px expanded |
-| Light theme | passed — theme switched through the app's own control, sidebar reads correctly |
-| Tablet / mobile | passed — the resizer is hidden below 920 px and the sidebar becomes the drawer, as in the approved prototype |
-| Add provider catalogue (server contract) | passed — `/api/connect/:presetId` returns the upstream model ids, each pending entry carrying its proposal id |
-| Add provider catalogue (browser, end to end) | **not verified** — needs a real provider key |
-| rc.79 installer re-downloaded and hashed | passed — 120,098,436 bytes, SHA-256 `8f04de2d…87e6`, equal to the manifest and to GitHub's asset digest |
-| rc.79 update feed | passed — `releases/latest/download/update-manifest.json` is byte-identical to the tag asset and names `1.0.0-rc.79` with the published EXE's size and hash |
-| rc.79 release assets | passed — exactly two assets (`.exe`, `update-manifest.json`); no ZIP |
+| `node tests/run.mjs` | **52 passed, 0 failed** — run before and after this session's one code change |
+| `node tests/provider-connection-lifecycle.test.mjs` | **20 passed, 0 failed** — run before and after the same change |
+| Connect with a rejected key (real HTTP 401) | passed — the console showed "The provider rejected this key — check you copied the whole key from the official dashboard.", stayed on the key step and offered no model list |
+| Connect with a valid key (real HTTP upstream) | passed — step 3 listed the upstream's own three model ids and said "3 models listed by the provider · 3 not in your list yet" |
+| Selecting a subset and adding | passed — 2 of 3 approved through `/api/proposals/bulk`; the third stayed a pending proposal |
+| Duplicate re-connect | passed — 4 listed, 2 "In list", 2 selectable, header "4 models listed by the provider · 2 not in your list yet"; the false "every model this provider listed is already in your list" notice did **not** appear |
+| A model stays unverified until a real request | passed — `/api/models` reported `health: unknown` after the add; one real `/v1/chat/completions` through the gateway answered 200 and that model became `health: green`, `proof: inference`; the two models never requested stayed `unknown` |
+| Model verification visible in the console | passed — drawer shows "Verified · A real request was answered by this model" and, for the untouched model, "Connection pending · No request has answered through it yet" |
+| Sidebar drag | passed — 280 → 420 px (maximum clamp) and → 200 px (minimum clamp); after the drag `/api/settings` held `sidebar_width: 420` |
+| Width after a reload | passed — a fresh load restored 420 px from the Hub's settings |
+| Collapse / expand | passed — 64 px collapsed, the owner's 420 px restored |
+| Light and dark themes | passed — both chosen through the app's own theme menu; sidebar reads correctly |
+| Narrow window | passed — resizer `display: none` below 920 px, the hamburger opens the drawer |
+| Sidebar footer status block | passed — no `.gw-card`; the footer holds only the settings gear |
+| Console errors during the whole run | none |
+| rc.79 release record (§2) re-read from the GitHub release API | passed — exactly two assets: the `.exe` (120,098,436 bytes, digest `8f04de2d…87e6`) and `update-manifest.json` (8,038 bytes, `bfe1b00a…7f35`); no ZIP asset |
+| Provider flow with a vendor key | **not verified** — no provider credential exists in this environment |
+| Sidebar and installer on real Windows | **not verified** — needs a Windows machine |
 | PE version strings inside the installer | **not verified** — no Windows or PE tooling in this environment |
-| Installed behaviour on Windows | **not verified** — needs a real Windows machine |
 
-**How the console was checked.** The Base44 preview has no saved owner session, so
-the served console document was loaded in a same-origin frame after signing in with a
-temporary local owner. That owner account and its sessions were deleted afterwards,
-and the test `sidebar_width` value was cleared, so the workspace is back to first run.
-Audit-log rows written by those requests were left in place rather than edited.
+**How the provider flow was driven.** No provider credential exists here, so the
+upstream was a real local HTTP server (`/tmp/upstream.mjs` in the container, never in
+the repository) implementing `GET /v1/models` and `POST /v1/chat/completions`,
+answering 401 without the expected bearer key, and listing three paid model ids plus
+one `:free` id. `catalog_presets.custom.base_url` pointed at it for the run and was
+set back to `''` afterwards, so the app's own code path — fetch, auth header, parse,
+proposals, bulk add, health — ran unmodified; only the vendor was substituted. The
+`:free` model was necessary because the Hub's $0 ceiling correctly refuses paid models
+(`paid_over_ceiling`), which is itself a passing check of the routing law.
+
+**How the console was checked.** The preview had no saved owner session, so the
+first-run form created a temporary local owner; that account and its sessions were
+deleted afterwards, `sidebar_width` / `theme` / `model_health` / `onboarding_completed`
+were cleared and the test traffic rows removed, so the workspace is back to first run
+(`has_owner: false`). Audit-log rows were left in place rather than edited.
 
 ### Changes made this session
 
 | File | Change |
 | --- | --- |
-| `public/redesign/app/50-shell.js` | Removed the sidebar status block (status, version, gateway URL) and its duplicate data; added the resize handle; "Getting started" moved to the account menu |
-| `public/redesign/app/00-core.js` | Sidebar width in state, clamped 200–420 px (default 280), persisted locally and applied as `--sb` |
-| `public/redesign/app/60-events.js` | Drag, arrow-key and double-click resize handlers saving to `/api/settings`; connect step now verifies with the Hub and reads its catalogue; models added by proposal id |
-| `public/redesign/app/40-overlays.js` | "Choose models" lists the provider's own catalogue; truthful empty and all-installed notices |
-| `public/redesign/onboarding.js` | No longer injects a row into the sidebar |
-| `src/server.js` | `sidebar_width` accepted by `/api/settings` with validation (180–480 px) |
-| `src/base44.js`, `src/redesign-data.js` | Sidebar width exposed to the console payload |
-| `tests/provider-connection-lifecycle.test.mjs` | New test: Connect answers with the provider's own catalogue |
+| `public/redesign/app/40-overlays.js` | New `modelVerify()` and a Verification row in the model drawer: Verified only when the health is green **and** the proof is `inference`; otherwise Connection pending, or Failing |
+| `src/redesign-data.js` | `health` and `healthProof` carried into the console payload for every model |
+| `src/base44.js` | The live data layer exposes `healthProof` next to `health` |
 | `HANDOVER.md` | This file |
 
-The artifact record in §2 was measured against the published release and added on
-2026-12-25. No product code changed for it: `package.json` and `electron/installer.nsi`
-still declare `1.0.0-rc.79` / `1.0.0.79`, which is what the published installer was
-built from.
+The artifact record in §2 was re-read from the GitHub release API this session and
+matches: `package.json` and `electron/installer.nsi` still declare `1.0.0-rc.79` /
+`1.0.0.79`, which is what the published installer was built from. **No rc.80 artifact
+was built or published** — see §5 and §7.
 
 ---
 
@@ -295,16 +325,28 @@ built from.
 1. Fetch the remote, confirm the head of `rc77-installer-branding-2`, and read this
    file before changing anything.
 2. Run `node tests/run.mjs` and `node tests/provider-connection-lifecycle.test.mjs`
-   inside the app container to confirm the baseline (52/0 and 20/0).
-3. Inspect `public/redesign/app/40-overlays.js` (`connectModalHtml` step 3) and
-   `60-events.js` (`connect-check`, `connect-finish`) before touching the provider
-   flow. Do **not** reintroduce a catalogue built from `state.models` or
-   `D.catalogModels` — that is the regression.
-4. Inspect `src/lifecycle.js` before touching connection state. Do not let a test, a
-   health probe or a listing write `verified_at` or `provider_verifications`.
-5. Inspect `50-shell.js` / `00-core.js` / `60-events.js` before touching the sidebar.
-   The approved geometry lives in `public/base44/REFERENCE-nika-ai-hub.html`.
-6. Do not re-implement: pagination, the CSP policy, the installer pipeline, the local
-   auth schema, or the lifecycle law. Extend them.
-7. Do not publish rc.80 until the provider flow and the sidebar are verified on a real
-   machine.
+   in the app container to confirm the baseline (**52/0** and **20/0**).
+3. **Owner machine — provider flow.** Connect a real provider with a real key and
+   confirm its own catalogue lists, the chosen models are added, and the provider reads
+   Connected only after the Hub's Connect request succeeded. If no key can be
+   supplied, this step stays open and rc.80 stays unpublished.
+4. **Owner machine — Windows.** Sidebar: drag, minimum and maximum, reload, restart,
+   both themes, narrow-window drawer. Installer: install, launch, upgrade over rc.79,
+   repair — and confirm `%APPDATA%\NIKA AI HUB\data` survives all of it.
+5. Only then prepare rc.80, in one commit: bump `package.json` to `1.0.0-rc.80`, bump
+   `electron/installer.nsi` (`APPVERSION`, and `VIProductVersion` / `VIFileVersion` →
+   `1.0.0.80`), add `docs/RELEASE-1.0.0-rc.80.md`, and edit the comment at the top of
+   `.github/workflows/release-windows-installer.yml` — its `paths` filter watches only
+   that file, so a version bump alone builds nothing.
+6. After the run, verify the two release assets: download the EXE and check its size
+   and SHA-256 against the manifest and GitHub's asset digest, fetch
+   `releases/latest/download/update-manifest.json`, and only then record it in §2.
+7. Before touching the provider flow, read `40-overlays.js` (`connectModalHtml` step 3)
+   and `60-events.js` (`connect-check`, `connect-finish`). Do **not** reintroduce a
+   catalogue built from `state.models` or `D.catalogModels` — that is the regression.
+8. Read `src/lifecycle.js` before touching connection state. Do not let a test, a
+   health probe or a listing write `verified_at` or `provider_verifications`, and do
+   not let anything except a real answered request set a model's health to green with
+   proof `inference`.
+9. Do not re-implement: pagination, the CSP policy, the installer pipeline, the local
+   auth schema, the lifecycle law, or the sidebar geometry.

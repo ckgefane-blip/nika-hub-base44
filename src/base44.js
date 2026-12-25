@@ -219,7 +219,7 @@ function liveData(db, port, setting) {
         privacy: modelPrivacy[m.id] || caps.privacy ||
           (m.capacity_class === 'local' ? 'confidential' : 'internal'),
         capacityClass: m.capacity_class || null,
-        health: h.status || 'unknown', healthCheckedAt: h.last_checked || null,
+        health: h.status || 'unknown', healthProof: h.proof || null, healthCheckedAt: h.last_checked || null,
         apiKeySet: m.capacity_class === 'local' ? true : !!(prov && prov.apiKeySet),
         apiKeyHint: prov && prov.keyHint ? prov.keyHint : null,
         baseUrl: prov ? prov.baseUrl : '',
