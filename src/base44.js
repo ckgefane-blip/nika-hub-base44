@@ -140,6 +140,8 @@ function liveData(db, port, setting) {
       canConnect: life ? !!life.can_connect : false,
       canDisconnect: life ? !!life.can_disconnect : false,
       hasCredentials: life ? !!life.has_credentials : keys > 0,
+      billingOn: (()=>{try{return JSON.parse(db.prepare("SELECT v FROM settings WHERE k='provider_billing'").get()?.v||'{}')[p.id]?.on===true}catch{return false}})(),
+      billingConfirmedNoBilling: (()=>{try{return JSON.parse(db.prepare("SELECT v FROM settings WHERE k='provider_billing'").get()?.v||'{}')[p.id]?.confirmed_no_billing===true}catch{return false}})(),
       pendingModels: (one('SELECT COUNT(*) c FROM discovery_proposals WHERE provider=? AND status=?', p.id, 'pending')||{}).c || 0,
       latency: latByProvider[p.id] !== undefined ? latByProvider[p.id] : null,
       capacity: cap && cap.total > 0 ? Math.max(0, Math.min(100, Math.round(cap.remaining / cap.total * 100))) : null,

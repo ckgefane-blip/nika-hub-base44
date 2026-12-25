@@ -133,7 +133,6 @@ function viewOverview() {
       <button type="button" class="kpi" data-act="go" data-page="usage"><span class="kpi-label">Spend today</span><div class="kpi-value">${fmtUsd(totalCost)}</div><div class="kpi-meta">${stat.budget ? (stat.budget > 0 ? Math.round((totalCost / stat.budget) * 100) + '% of the ' + fmtUsd(stat.budget) + ' monthly budget' : 'paid routes locked at a $0 ceiling') : 'no monthly budget set'}</div><span class="kpi-arrow">${icon('arrowUpRight', 14)}</span></button>
       <button type="button" class="kpi" data-act="go" data-page="traffic"><span class="kpi-label">Median latency</span><div class="kpi-value">${stat.p50 == null ? '—' : fmtNumber(stat.p50) + '<small>ms</small>'}</div><div class="kpi-meta">${stat.p50 == null ? 'nothing measured yet' : 'measured by the Hub today'}</div><span class="kpi-arrow">${icon('arrowUpRight', 14)}</span></button>
     </div>
-    ${brainCardHtml()}
     <div class="two-col overview-cols" data-s="margin-bottom:16px">
       <section class="panel" aria-label="Gateway map">
         ${panelHead('Gateway map', 'Clients, the gateway and the providers it routes to', `<div class="legend"><span>${dot('ok')} Connected</span><span>${dot('warn')} Limited</span></div>`, 'click a provider')}
@@ -184,6 +183,7 @@ function viewOverview() {
           <button type="button" class="link-btn" data-act="go" data-page="reliability">Reliability ${icon('arrowRight', 12)}</button></div>
       </section>
     </div>
+    ${brainCardHtml()}
   </div>`
 }
 
@@ -315,6 +315,16 @@ function termsApprovePanelHtml() {
   </section>`
 }
 
+function billingPanelHtml(){
+ const rows=(state.providers||[]).filter(p=>p.hasCredentials).map(p=>`<div class="row wrap" data-s="gap:8px;align-items:center;justify-content:space-between;margin-top:10px">
+  <span><b>${esc(providerName(p.id))}</b> <span class="help">Billing ${p.billingOn?'ON':'OFF'}${p.billingConfirmedNoBilling?' · no-billing confirmed':''}</span></span>
+  <span><button type="button" class="btn btn-sm" data-act="billing-toggle" data-id="${esc(p.id)}" data-on="${p.billingOn?'0':'1'}">${p.billingOn?'Turn billing OFF':'Turn billing ON'}</button>
+  <button type="button" class="btn btn-sm" data-act="billing-confirm" data-id="${esc(p.id)}">${p.billingConfirmedNoBilling?'Withdraw no-billing confirmation':'Confirm no billing on this account'}</button></span></div>`).join('')
+ if(!rows)return ''
+ return `<section class="panel" aria-label="Provider billing switches" data-s="margin-bottom:16px"><div class="panel-pad">
+  <div class="drawer-section-title"><span>Billing switches — you decide, never auto</span></div>
+  <div class="drawer-section-sub" data-s="margin-top:6px">Default OFF. OFF blocks Paid/Limited/Unknown traffic for that provider. Turning ON still respects your paid ceiling. Confirm no-billing only after checking the provider console; it resets on key change.</div>${rows}</div></section>`}
+
 function viewProviders() {
   const connected = state.providers.filter((p) => p.status === 'connected').length
   const detected = state.detectedProviders || []
@@ -374,6 +384,7 @@ function viewProviders() {
       <button type="button" class="btn btn-primary" data-act="open-connect">${icon('plus', 15)} Add provider</button></div></div>
     ${termsReconfirmHtml()}
     ${termsApprovePanelHtml()}
+    ${billingPanelHtml()}
     <div class="filter-bar">
       <div class="input-icon">${icon('search', 15)}<input class="input" id="providerSearch" placeholder="Search providers…" aria-label="Search providers" value="${esc(ui.providersQuery)}"></div>
       <div class="filter-chips" role="group" aria-label="Filter providers">

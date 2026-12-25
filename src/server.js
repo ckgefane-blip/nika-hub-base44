@@ -1,7 +1,7 @@
 'use strict';
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {openDb,id,now,seedDefaults,TABLES}=require('./db');const {seedCatalog,getKeyUrl,searchTerms}=require('./catalog');
-const C=require('./core');const GW=require('./gateway');const D=require('./discovery');const W=require('./wave4');const W5=require('./wave5');const AC=require('./autoclients');const PORTLIB=require('./port');const H=require('./hero');const B44=require('./base44');const REDESIGN=require('./redesign');const P567=require('./phase567');const HUB2=require('./hub2');const LIFE=require('./lifecycle');const CF=require('./cloudflare');
+const C=require('./core');const GW=require('./gateway');const D=require('./discovery');const W=require('./wave4');const W5=require('./wave5');const AC=require('./autoclients');const PORTLIB=require('./port');const H=require('./hero');const B44=require('./base44');const REDESIGN=require('./redesign');const P567=require('./phase567');const HUB2=require('./hub2');const S1=require('./stage1');const LIFE=require('./lifecycle');const CF=require('./cloudflare');
 const LOCAL_AUTH=require('./localauth');const WEBAUTHN=require('./webauthn');const AUTHPAGE=require('./authpage');
 const APP_VERSION=(()=>{try{return require('../package.json').version}catch{return 'Unknown'}})();
 const CS=require('./clientstatus');const PIN=require('./pinned');
@@ -126,9 +126,11 @@ function classificationDetailFor(client,declared,text,headerVal){
   floor_applied:floored!==cls,findings};}
 function classificationFor(client,declared,text,headerVal){
  return classificationDetailFor(client,declared,text,headerVal).classification;}
-function paidSpentUsd(){return db.prepare(
- // ALL positive cost counts toward the ceiling, incl. limited-time.
- "SELECT COALESCE(SUM(cost_usd),0)s FROM usage_ledger WHERE cost_usd>0").get().s;}
+function paidSpentUsd(){const ym=new Date().toISOString().slice(0,7);
+ return db.prepare("SELECT COALESCE(SUM(cost_usd),0)s FROM usage_ledger WHERE cost_usd>0 AND substr(at,1,7)=?").get(ym).s;}
+function billingSettings(){try{return JSON.parse(setting('provider_billing')||'{}')}catch{return{}}}
+function setBilling(provider,v){const all=billingSettings();all[provider]={on:v.on===true,confirmed_no_billing:v.confirmed_no_billing===true,updated_at:now()};
+ db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('provider_billing',JSON.stringify(all));return all;}
 const paidReservations=new Map(); // id -> {amount,expires_at} mirror of DB rows
 function reservedUsd(){const t=Date.now();
  for(const[k,v]of paidReservations)if(v.expires_at<=t)paidReservations.delete(k);
@@ -136,20 +138,14 @@ function reservedUsd(){const t=Date.now();
   return db.prepare('SELECT COALESCE(SUM(amount),0)s FROM paid_reservations').get().s;}
  catch{return [...paidReservations.values()].reduce((a,v)=>a+v.amount,0);}}
 function isPaidish(model){const cls=GW.effectiveClass(model);
- // Unified with router2 canBill (hub2.buildCandidate): only provably-free
- // (free/local, or limited_time_paid with known $0 prices) cannot bill.
- // Limited/unknown-price models can bill -> PAID_OFF at $0 ceiling, so
- // candidateStages, exact reasons and router2 can never disagree.
- if(cls==='free'||cls==='local')return false;
- const priceKnown=model.price_in!==null&&model.price_in!==undefined||model.price_out!==null&&model.price_out!==undefined;
- return !(cls==='limited_time_paid'&&priceKnown&&(model.price_in||0)===0&&(model.price_out||0)===0);
-}function paidAllowed(model,estIn=0,estOut=0){
- if(!isPaidish(model))return true;
- const ceiling=+setting('paid_ceiling_usd')||0;
- if(ceiling<=0)return false;
+ return !(cls==='free'||cls==='local');}
+function paidAllowed(model,estIn=0,estOut=0,opts={}){
+ const cat=GW.effectiveClass(model);
+ if(cat==='free'||cat==='local')return true;
  const est=GW.costUsd(model,estIn,estOut);
- if(est===null)return false; // unknown price: fail closed at any ceiling
- return paidSpentUsd()+reservedUsd()+est<=ceiling;}
+ return S1.billingAllowed(model,{category:cat,billing:billingSettings(),
+  ceiling:+setting('paid_ceiling_usd')||0,spent:paidSpentUsd(),reserved:reservedUsd(),
+  est,manual:!!opts.manual,confirmed:!!opts.confirmed,warned:!!opts.warned}).ok;}
 // Simple estimate reservation (in-memory + DB) so concurrent paid calls
 // cannot each pass the ceiling check against the same unspent balance.
 function reservePaid(cands,estIn=0,estOut=0){
@@ -499,21 +495,17 @@ function activeAutoModel(){
   if(a)return a.upstream_id||a.display_name||a.model_id;}catch{}
  return null;}
 function discoveryEligible(client){
- const ov=H.modelOverrides(db);const circuits=W.circuits(db);const allow=includeAllowlist();
  let ms=approvedModels().filter(m=>
   H.modalitiesOf(m).includes('chat')&&!H.chatIncompatible(m)
-  &&providerEnabled(m)&&hasUsableKey(m)
-  &&ov[m.id]!=='exclude'&&(!allow||allow.has(m.id))&&!circuits[m.provider_id]?.benched
-  &&!HUB2.routeBlocked(db,m)
-  &&paidAllowed(m,1000,1000));
+  &&providerEnabled(m)&&hasUsableKey(m));
  if(externalPaused())ms=ms.filter(m=>GW.effectiveClass(m)==='local');
- return filterAllowed(ms,client,1000,1000);}
+ return ms;}
 function claudeDiscoveryEntry(m){
  const cls=GW.effectiveClass(m);
- const classLabel={free:'Free',limited_time_paid:'Limited-time paid',paid:'Paid (within ceiling)',local:'Local'}[cls]||cls;
+ const classLabel={free:'Free',limited:'Limited',limited_time_paid:'Limited',paid:'Paid',unknown:'Unknown',local:'Local'}[cls]||cls;
  const entry={...modelEntry(m),
   display_name:m.display_name||m.upstream_id,
-  description:(m.display_name||m.upstream_id)+' via NIKA Hub · '+m.provider_id+' · '+classLabel,
+  description:(m.display_name||m.upstream_id)+' via NIKA Hub · '+m.provider_id+' · '+classLabel+' · '+S1.typeOf(m)+(paidAllowed(m,1000,512,{manual:true,warned:true})?'':' · blocked: billing/ceiling'),category:cls,model_type:S1.typeOf(m),state:H.healthStatus(db,m.id),cooldown_until:H.modelCooldownUntil(db,m.id)?.until||null,billing_on:S1.billingState(billingSettings(),m.provider_id).on,
   type:'model',
   created_at:m.created_at||new Date(0).toISOString(),
   hub_model_id:m.id,claude_alias:claudeAliasFor(m)};
@@ -579,10 +571,10 @@ function candidateStages(reqModel,classification,profile,modality='chat',est={})
   ms=stage(ms,'not_requested_model',m=>m.id===reqModel);
  if(chain){const order=new Map(chain.model_ids.map((mid,i)=>[mid,i]));
   ms=stage(ms,'not_in_chain',m=>order.has(m.id));}
- ms=stage(ms,'paid_over_ceiling',m=>paidAllowed(m,est.tokens_in||0,est.tokens_out||0));
+ ms=stage(ms,'paid_over_ceiling',m=>paidAllowed(m,est.tokens_in||0,est.tokens_out||0,{manual:!!specific&&m.id===specific,confirmed:!!est.confirm_unknown,warned:!!est.warned_unknown}));
  const circuits=W.circuits(db);
  ms=stage(ms,'provider_benched',m=>!circuits[m.provider_id]?.benched);
- const isAuto=!reqModel||reqModel.startsWith('auto:')||!!specific;
+ const isAuto=!reqModel||reqModel.startsWith('auto:')||(specific&&!approvedModels().some(m=>m.id===specific));
  const ov=H.modelOverrides(db);
  if(isAuto)ms=stage(ms,'owner_excluded',m=>ov[m.id]!=='exclude');
  if(isAuto&&!chain){const allow=includeAllowlist();
@@ -593,7 +585,7 @@ function candidateStages(reqModel,classification,profile,modality='chat',est={})
   if(quotaExhausted(m))return 'quota_exhausted';
   if(W.circuitOpen(db,m.provider_id))return 'circuit_open';
   if(modality==='chat'&&isAuto&&H.modelCooldownUntil(db,m.id))return 'model_cooldown';
-  if(isAuto&&H.healthStatus(db,m.id)==='red'&&ov[m.id]!=='include')return 'health_red';
+  if(isAuto&&H.healthStatus(db,m.id)==='red')return 'health_red';
   return null;};
  const softCounts={};
  let primary=hard.filter(m=>{const r=softReason(m);
@@ -641,15 +633,15 @@ function exactIneligibleReason(m,classification){
  if(!HUB2.termsAllows(classification,{local:GW.effectiveClass(m)==='local',
    approved:HUB2.termsOf(db,m.provider_id).approved_internal===1,confidentialRouting:confidentialRouting()}))
   return {code:'provider_terms_not_approved',message:'provider data terms not approved for '+classification+' material'};
- if(!paidAllowed(m,1000,512))return {code:'paid_over_ceiling',message:'paid model blocked by paid ceiling ($'+(+setting('paid_ceiling_usd')||0)+'/month) or unknown price'};
+ if(!paidAllowed(m,1000,512,{manual:true,warned:true}))return {code:'billing_or_ceiling',message:GW.effectiveClass(m)+' model blocked: billing switch OFF (owner decides, never auto), $0 ceiling, or unknown price'};
  const circ=W.circuits(db)[m.provider_id];
  if(circ?.benched)return {code:'provider_benched',message:'provider is benched by owner'};
- if(H.modelOverrides(db)[m.id]==='exclude')return {code:'owner_excluded',message:'excluded by owner routing override'};
+ /* Include/Exclude are Auto-only overrides; manual exact choice is never blocked/hidden by them. */
  if(quotaExhausted(m))return {code:'quota_exhausted',message:'quota exhausted or capacity expired'};
  if(W.circuitOpen(db,m.provider_id))return {code:'circuit_open',message:'provider circuit open after failures'};
  const cd=H.modelCooldownUntil(db,m.id);
  if(cd)return {code:'model_cooldown',message:'model cooling down after rate limit/failure until '+new Date(cd.until).toISOString()};
- if(H.healthStatus(db,m.id)==='red'&&H.modelOverrides(db)[m.id]!=='include')
+ if(H.healthStatus(db,m.id)==='red')
   return {code:'health_red',message:'health red (failing checks): '+(H.healthOf(db,m.id).reason||'unknown')};
  const rs=HUB2.routeState(db,m.id);
  if(rs){
@@ -849,6 +841,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
    response_format:b.response_format,signal:signal||ctrl.signal,
    onFirstByte:t=>{ttftMs=t-t0;},stream:!!b.stream,onDelta:d=>writeDelta(m,d),
    keyRow:keys[ki]||undefined});
+   if(S1.isEmptyResult(GW.normalizeResult(j)))throw Object.assign(new Error('Empty response from provider (200 with no content/tool call)'),{status:502,code:'EMPTY_RESPONSE',retryable:true});
    H.setModelHealth(db,m,{status:'green',proof:'inference',latency_ms:Date.now()-t0,reason:'Live — answered a real request'});
    HUB2.recordSpeed(db,m,ttftMs,Date.now()-t0,'inference');
    HUB2.recordOutcome(db,m,true);
@@ -1111,7 +1104,7 @@ route('GET','/v1/models',(req,res)=>{const client=requireScope(req,res,'models',
   {id:'auto:goal',display_name:'NIKA Hub Goal Auto',description:'NIKA Hub Goal Auto · routes by goal/intent (coding, reasoning, agent, vision, fast, heavy, general) · free first, then limited-time paid, then paid within ceiling',type:'model',capacity_class:'virtual'});
  if(hasLocal)virtual.push({id:'auto:private',display_name:'Auto · Private (local)',description:'Local models only',type:'model',capacity_class:'virtual'});
  virtual.push(...H.listChains(db).map(c=>({id:c.callable,display_name:'Auto · Chain '+c.name,description:'NIKA Hub routing chain',type:'model',capacity_class:'virtual',chain:c.name,model_ids:c.model_ids})));
- const groups={virtual,free:[],limited_time_paid:[],paid:[],local:[]};
+ const groups={virtual,free:[],limited:[],limited_time_paid:[],paid:[],unknown:[],local:[]};
  const data=[...virtual];
  for(const m of eligible){
   const termsRow=HUB2.termsOf(db,m.provider_id);
@@ -1408,6 +1401,21 @@ route('POST','/api/models/health/notifications/seen',async(req,res)=>{
  db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('health_notifications',JSON.stringify(notes));
  send(res,200,{ok:true});});
 route('GET','/api/models/curated',(req,res)=>send(res,200,H.curated(db)));
+route('GET','/api/providers/billing',(req,res)=>send(res,200,{billing:billingSettings(),default:'off',law:'Owner ON/OFF per provider, default OFF, never auto'}));
+route('POST','/api/providers/:id/billing',async(req,res,p)=>{const b=await body(req);
+ const all=setBilling(p.id,{on:b.on===true,confirmed_no_billing:b.confirmed_no_billing===true});
+ audit('owner','provider.billing',p.id,all[p.id].on?'ON':'OFF');send(res,200,{ok:true,provider:p.id,...all[p.id]});});
+route('GET','/api/stage1/reclassify-preview',(req,res)=>send(res,200,{rows:S1.reclassify(approvedModels()),rules:S1.RULES}));
+route('POST','/api/stage1/reclassify-apply',async(req,res)=>{await body(req).catch(()=>({}));
+ const rows=S1.reclassify(approvedModels());let backup=null;
+ try{const dbFile=process.env.NIKA_DB||path.join(process.env.NIKA_DATA||path.join(__dirname,'..','data'),'nika.db');
+  if(fs.existsSync(dbFile)){backup=dbFile+'.pre-stage1-'+Date.now()+'.bak';fs.copyFileSync(dbFile,backup);}}catch(e){return err(res,500,'backup_failed','DB backup failed, migration not applied: '+e.message);}
+ const upd=db.prepare('UPDATE models SET capacity_class=? WHERE id=?');
+ for(const m of approvedModels())upd.run(S1.categoryOf(m),m.id);
+ audit('owner','stage1.reclassify',String(rows.length),backup||'no-db-file');
+ send(res,200,{ok:true,rows,backup,restore:backup?('Stop Hub, replace nika.db with '+backup+', restart Hub.'):'No DB file found; no restore needed.'});});
+route('POST','/api/providers/:id/refresh-flags',async(req,res,p)=>{await body(req).catch(()=>({}));
+ send(res,200,{ok:true,...HUB2.clearRouteFlags(db,p.id,'manual_refresh')});});
 route('POST','/api/models/override',async(req,res)=>{const b=await body(req);
  if(!b.model_id||!['include','exclude','reset'].includes(b.override))
   return err(res,400,'invalid_override','model_id and override include|exclude|reset required');
@@ -1653,7 +1661,7 @@ route('POST','/api/models',async(req,res)=>{const b=await body(req);
   ||H.inferModality((b.upstream_id||b.id)+' '+(b.display_name||''));
  const mcaps={...(b.capabilities||{tools:mmod==='chat',json:true})};
  if(!mcaps.modality&&!mcaps.modalities)mcaps.modality=mmod;
- const mcls=GW.classifyDiscovered(b.provider_id,b.upstream_id||b.id,b,b.capacity_class||'free');
+ const mcls=GW.classifyDiscovered(b.provider_id,b.upstream_id||b.id,b,b.capacity_class||'unknown');
  upsertModel({id:b.id,provider_id:b.provider_id,upstream_id:b.upstream_id||b.id,display_name:b.display_name||b.id,
   capacity_class:mcls.capacity_class,context_limit:b.context_limit||null,capabilities:JSON.stringify(mcaps),
   approved:1,price_in:mcls.price_in,price_out:mcls.price_out,source:'owner',modality:mmod});
@@ -1823,7 +1831,7 @@ function reliabilityPayload(hours){
   const runs=db.prepare(`SELECT COUNT(*)c FROM quality_runs q JOIN models m ON m.id=q.model_id
    WHERE m.provider_id=?`).get(pid).c;
   return {provider:pid,name:nameOf(pid),
-   capacity_class:ms[0]?.capacity_class||provRows.find(p=>p.id===pid)?.kind||'free',
+   capacity_class:ms[0]?.capacity_class||provRows.find(p=>p.id===pid)?.kind||'unknown',
    models:ms.map(m=>({id:m.id,display_name:m.display_name,health:H.healthOf(db,m.id).status})),
    circuit:{state,failures:c.failures||0,opened_at:c.opened_at||null,
     opened_until:c.opened_until?new Date(c.opened_until).toISOString():null,
@@ -2400,7 +2408,7 @@ function insertKey(providerId,b,kid){
  const idv=kid||id();
  db.prepare(`INSERT INTO provider_keys(id,provider_id,label,secret_enc,capacity_class,balance,expires_at,enabled,created_at,model_scope,group_label)
   VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(idv,providerId,b.label||'main',
-  C.enc(vkey,String(b.api_key).trim()),b.capacity_class||'free',
+  C.enc(vkey,String(b.api_key).trim()),b.capacity_class||'unknown',
   b.balance===undefined||b.balance===null||b.balance===''?null:+b.balance,
   b.expires_at||null,b.enabled===false||b.enabled===0?0:1,now(),
   JSON.stringify(P567.cleanScope(b.model_scope)),b.group_label||null);
@@ -2566,7 +2574,7 @@ route('POST','/api/providers/:id/keys/:keyId/rotate',async(req,res,p)=>{const b=
  try{const out=await testAndDiscover(prov,{secret_enc:C.enc(vkey,b.api_key)},old.capacity_class);
   db.prepare('UPDATE provider_keys SET secret_enc=?,last_test_at=?,last_test_ok=1,last_error=NULL,enabled=1,verified_at=? WHERE id=?').run(C.enc(vkey,b.api_key),now(),now(),p.keyId);
   db.prepare('UPDATE providers SET enabled=1 WHERE id=?').run(p.id);
-  audit('owner','key.rotate',p.id);
+  HUB2.clearRouteFlags(db,p.id,'key_change');setBilling(p.id,{on:false,confirmed_no_billing:false});audit('owner','key.rotate',p.id);
   const keyRow=db.prepare('SELECT * FROM provider_keys WHERE id=?').get(p.keyId);
   send(res,200,{ok:true,rotated:true,provider:p.id,key:keyMeta(keyRow),...out,...providerModelsDetail(p.id)});}
  catch(e){audit('owner','key.rotate_failed',p.id,String(e.message).slice(0,200));
@@ -3586,7 +3594,7 @@ route('POST','/api/keys/import',async(req,res)=>{
     keysAdded++;}
    if(b.include_models!==false)for(const m of prov.models||[]){
     if(db.prepare('SELECT id FROM models WHERE id=?').get(m.id))continue;
-    const icls=GW.classifyDiscovered(prov.id,m.upstream_id,m,m.capacity_class||'free');
+    const icls=GW.classifyDiscovered(prov.id,m.upstream_id,m,m.capacity_class||'unknown');
     db.prepare(`INSERT INTO models(id,provider_id,upstream_id,display_name,
      capacity_class,context_limit,capabilities,approved,enabled,price_in,price_out,source,modality,created_at)
      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(m.id,prov.id,m.upstream_id,

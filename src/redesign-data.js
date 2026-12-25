@@ -166,6 +166,8 @@ function buildHubData(db, port, setting) {
       canConnect: !!p.canConnect,
       canDisconnect: !!p.canDisconnect,
       hasCredentials: !!p.hasCredentials,
+      billingOn: !!p.billingOn,
+      billingConfirmedNoBilling: !!p.billingConfirmedNoBilling,
       latency: num(p.latency),
       quotaUsed: num(p.capacity), // percent of the measured allowance, null when unmeasured
       quotaLabel: preset ? preset.subtitle : (str(p.capacityNote) || 'Unknown'),
