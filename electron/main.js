@@ -42,9 +42,9 @@ else{
   win.webContents.on('did-fail-load',(e,code,desc,url,isMain)=>{
    console.log('did-fail-load',code,desc,url);
    if(isMain&&loadRetries<5){loadRetries++;
-    /* rc.89: server binds 127.0.0.1 only; if localhost resolves to ::1
-       first and fails, fall back to 127.0.0.1 instead of looping. */
-    if(loadRetries>=2&&URL.includes('localhost'))URL=URL.replace('localhost','127.0.0.1');
+    /* rc.90: never switch host mid-session. The session cookie is
+       host-only; localhost -> 127.0.0.1 dropped it and sign-in looped.
+       Server now listens on both loopbacks, so retry localhost. */
     setTimeout(()=>{if(win&&!win.isDestroyed())win.loadURL(URL+'/?v='+APP_VERSION);},1000*loadRetries);}});
   win.webContents.on('did-finish-load',()=>{loadRetries=0;});
   win.webContents.on('console-message',(e)=>{try{if(e.level==='error')console.log('page error:',e.message);}catch{}});
