@@ -597,28 +597,37 @@ p {
 }
 .gw-top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 7px;
-  flex-wrap: wrap;
-  row-gap: 0;
   min-width: 0;
 }
+.gw-top .dot {
+  margin-top: 5px;
+}
 .gw-title {
+  flex: 1 1 auto;
   font-size: var(--fs-body);
   font-weight: 600;
   letter-spacing: -0.02em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.25;
   min-width: 0;
 }
 .gw-ver {
-  flex: 1 0 100%;
-  padding-left: 14px;
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
   font-size: var(--fs-caption);
   color: var(--muted);
   font-family: var(--mono);
   white-space: nowrap;
+}
+.gw-detail {
+  margin-top: 6px;
+  font-size: var(--fs-caption);
+  color: var(--muted);
+  line-height: 1.45;
 }
 .gw-url {
   display: flex;

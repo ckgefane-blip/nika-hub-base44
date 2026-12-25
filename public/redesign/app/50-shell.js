@@ -85,6 +85,22 @@ function avatarPopoverHtml() {
 
 function sidebarHtml() {
   const attentionCount = state.providers.filter((p) => p.status !== 'connected').length
+  const connected = state.providers.filter((p) => p.status === 'connected').length
+  const limited = state.providers.filter((p) => p.status === 'rate_limited').length
+  /* "Online" only when a provider is actually connected and answering. */
+  const online = limited === 0 && connected > 0
+  /* The footer card states the same counts the Providers page draws, so the
+     four buckets always add up to the configured total. */
+  const pending = state.providers.filter((p) => p.status === 'connection_pending' || p.status === 'not_verified' || p.status === 'configured').length
+  const offline = Math.max(0, state.providers.length - connected - limited - pending)
+  const gwStats = [
+    `${state.providers.length} configured`,
+    `${connected} connected`,
+    `${limited} rate limited`,
+    `${pending} not verified`,
+    `${offline} not connected`,
+    `${state.models.length} models`,
+  ].join(' · ')
   const nav = NAV_GROUPS.map((g) => {
     const open = Boolean(state.groups[g.id])
     const items = g.items
@@ -110,6 +126,11 @@ function sidebarHtml() {
       ${nav}
     </nav>
     <div class="side-foot">
+      <div class="gw-card" aria-label="Gateway status">
+        <div class="gw-top">${dot(connected === 0 ? '' : online ? 'ok' : 'warn')}<span class="gw-title">${connected === 0 ? 'No provider connected' : online ? 'Gateway online' : 'Limited — Auto working'}</span>${window.__HUB_VERSION__ ? `<span class="gw-ver">v${esc(window.__HUB_VERSION__)}</span>` : ''}</div>
+        <div class="gw-detail">${esc(gwStats)}</div>
+        <div class="gw-url"><span>http://127.0.0.1:${esc(state.settings.port || '8317')}</span><button type="button" aria-label="Copy gateway address" title="Copy gateway address" data-act="copy-gateway">${icon('copy', 13)}</button></div>
+      </div>
       <button type="button" class="side-gear tip tip-right${state.page === 'settings' ? ' active' : ''}" data-tip="Settings" aria-label="Settings" data-act="go" data-page="settings">${icon('gear', 22)}</button>
     </div>
     <div class="sb-resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" tabindex="0" title="Drag to resize · double-click to reset"></div>

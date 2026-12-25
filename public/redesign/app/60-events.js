@@ -468,6 +468,7 @@ document.addEventListener('click', function (e) {
         paint({ top: true })
       } else if (id === 'n1') go('reliability')
       else if (id === 'n4') go('access')
+      else if ((state.notifications.find((n) => n.id === id) || {}).kind === 'update_available') go('settings')
       else go('overview')
       break
     }
@@ -1658,6 +1659,31 @@ function syncFromLocation() {
   paint({ top: true })
 }
 
+/* ------------------------------------------------------------ update alert --
+   The bell only ever shows what the Hub recorded, and the Hub records an
+   "Update available" alert when its own update check finds a newer release.
+   Nothing asked it to check on its own, so the bell could only say it after
+   the owner pressed Check for updates in Settings. This runs that same check
+   once per console load and repaints the bell from the Hub's store. */
+function checkForUpdate() {
+  hubGet('/api/update/check')
+    .then((j) => {
+      if (!j || !j.show_in_bell) return
+      return hubGet('/api/notifications').then((list) => {
+        state.notifications = (list.notifications || []).map((n) => ({
+          id: String(n.id),
+          kind: n.kind || 'info',
+          title: n.title || '',
+          desc: n.desc || '',
+          page: n.page || '',
+          read: !!n.read,
+        }))
+        paint()
+      })
+    })
+    .catch(() => {})
+}
+
 function boot() {
   state = loadState()
   state.page = pageFromHash()
@@ -1678,6 +1704,7 @@ function boot() {
   window.addEventListener('popstate', syncFromLocation)
   window.addEventListener('hashchange', syncFromLocation)
   paint({ top: true })
+  checkForUpdate()
 }
 
 /* ------------------------------------------------------------ sidebar size --

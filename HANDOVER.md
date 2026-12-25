@@ -16,18 +16,19 @@ a file size or a hash may be stated.
 | --- | --- |
 | Repository | `ckgefane-blip/nika-hub-base44` (GitHub is the only source of truth) |
 | Development branch | `rc77-installer-branding-2` |
-| Branch head this handover was written against | the head of `rc77-installer-branding-2` that contains this file; its parent is `08c2993` — *Prepare version 1.0.0-rc.80* |
-| Application version | `1.0.0-rc.80` (`package.json`, `electron/installer.nsi`) — bumped in this commit, not yet released |
+| Branch head this handover was written against | the head of `rc77-installer-branding-2` that contains this file; its parent is `d4167f3` — *Update release version and handover documentation* |
+| Application version | `1.0.0-rc.81` (`package.json`, `electron/installer.nsi`) — bumped in this commit, not yet released |
 | Published release | `v1.0.0-rc.79` (2026-12-24 21:58Z), preceded by `v1.0.0-rc.78` and `v1.0.0-rc.77`. **rc.79 is the current update feed and can never be re-issued** |
-| Next release | **rc.80 — prepared, installer built and delivered for download, publication HELD** (§2). No release, tag or asset exists for it |
+| Next release | **rc.81 — built and delivered for download, publication HELD** (§2). No release, tag or asset exists for it |
 
 This handover ships in the same commit as the work it describes, so the resume point
-is **the head of `rc77-installer-branding-2`**, and its parent is `08c2993` (*Prepare
-version 1.0.0-rc.80*). The commit before that, `682dc6a`, is the previous handover
-(*Update handover documentation*); `8d07123` is the provider-flow and sidebar session;
-`adb61b4` is the rc.79 handover, and `e98e72e` is *its* parent. **None of `682dc6a`,
-`8d07123`, `adb61b4` or `e98e72e` is the branch head** — earlier notes that called one
-of them the head were stale by one to four commits.
+is **the head of `rc77-installer-branding-2`**, and its parent is `d4167f3` (*Update
+release version and handover documentation*). The commit before that, `08c2993`, is the
+rc.80 version bump; `682dc6a` is the previous handover (*Update handover
+documentation*); `8d07123` is the provider-flow and sidebar session; `adb61b4` is the
+rc.79 handover, and `e98e72e` is *its* parent. **None of `d4167f3`, `08c2993`,
+`682dc6a`, `8d07123`, `adb61b4` or `e98e72e` is the branch head** — earlier notes that
+called one of them the head were stale by one to six commits.
 
 **Never treat a Base44 sandbox, a cached snapshot or a local workspace as
 authoritative.** Fetch, compare, then work.
@@ -87,7 +88,40 @@ rc.79 tags point at main `09fb648` (see §1), whose `package.json` says
 `1.0.0-rc.70`, so those archives are **not** the released source. The rc.79 source
 is `4dcceb9` on `rc77-installer-branding-2`.
 
-### rc.80 — built and delivered for download, NOT uploaded, NOT published
+### rc.81 — built and delivered for download, NOT uploaded, NOT published
+
+| | |
+| --- | --- |
+| Status | **built and delivered.** No GitHub Release, no tag, no asset. `releases/latest` still answers `1.0.0-rc.79` and the rc.81 asset URL below answers **404** |
+| Built from | this branch's tree, committed as the head that contains this file (parent `d4167f3`). The only files it packages that changed this session are `public/redesign/app/50-shell.js`, `public/redesign/app/60-events.js` and `public/redesign/hub.css`; the version strings and this document are not part of the payload |
+| Source branch | `rc77-installer-branding-2` |
+| Installer file | `NIKA-AI-HUB-Setup-1.0.0-rc.81.exe` |
+| Exact size | **120,078,292 bytes** (114.5 MiB) — measured on the delivered file |
+| SHA-256 | `02c0ee1d53365161befb2ebbc96f0bfd709f15b55e97c4f6bdfcee1ef9188544` |
+| Payload | 370,824 KiB / 379,551,222 bytes of files (`du -sk` unchanged, so `ESTIMATEDSIZE_KB` stays 370824); `resources/app.asar` carries `1.0.0-rc.81` |
+| Delivered download | a session-scoped https link served from the Base44 sandbox that built it; the owner downloaded from it. Not a release feed, not recorded here — its host embeds a rotating sandbox id |
+| Intended asset URL | https://github.com/ckgefane-blip/nika-hub-base44/releases/download/v1.0.0-rc.81/NIKA-AI-HUB-Setup-1.0.0-rc.81.exe |
+| Artifact location | `release/` in the building sandbox, git-ignored. **Nothing is stored in the repository**; the release workflow rebuilds equivalent bytes from the same commit |
+
+**What rc.81 changes** (both requested by the owner, nothing else touched):
+
+1. **Sidebar footer restored to the reference layout.** Commit `8d07123` had removed the
+   gateway card from `.side-foot`, and the card rc.79 shipped wrapped the version onto its
+   own line under a truncated title (`No provide…`). The card is back with the owner's
+   reference arrangement: status dot and title on the left with the version chip beside
+   them on the same row, the count line under it (`N configured · N connected · N rate
+   limited · N not verified · N not connected · N models`), then the gateway address with
+   its copy button. `.gw-title` wraps instead of clipping, `.gw-ver` is a right-aligned
+   chip, and `.gw-detail` is new. The collapsed rail still shows only the status dot.
+2. **The bell can report an update on its own.** The Hub has always recorded an
+   `update_available` alert when `GET /api/update/check` finds a newer feed version, but
+   nothing ran that check unless the owner pressed *Check for updates* in Settings, so the
+   bell could only ever say "You are all caught up". The console now runs the same check
+   once per load and repaints the bell from the Hub's own notification store. It still
+   shows an update only when the feed's `version` is newer than the installed one — with
+   rc.81 installed against the rc.79 feed it correctly reports nothing.
+
+### rc.80 — built and delivered earlier in this cycle, superseded by rc.81, NOT published
 
 | | |
 | --- | --- |
@@ -484,14 +518,37 @@ version, test or workflow file was touched — `HANDOVER.md` is the only changed
 | Windows install / launch / upgrade | **not verified** — no Windows machine in this environment |
 | `node tests/*` | **not run** — no source or test file changed in this session, and the earlier session's 52/0 and 20/0 baseline describes the same tree |
 
+### Session 2026-12-25 — rc.81: sidebar footer restored, bell wired to the update check, installer delivered
+
+Baseline: `rc77-installer-branding-2` at `d4167f3` (*Update release version and handover
+documentation*), clean tree. Two owner-reported defects fixed, version bumped, installer
+rebuilt and delivered. No other product behaviour changed.
+
+| Check | Result |
+| --- | --- |
+| Footer card — reference layout | **verified** in a temporary render of this tree's own console (fixture providers, page deleted after the capture; the signed-in console was not opened because this sandbox has no owner account): title `Limited — Auto working` and the `v1.0.0-rc.81` chip on the **same row**, title **not clipped** (`scrollWidth` within `clientWidth`), count line complete, card 171 px tall, no horizontal overflow |
+| Footer card — collapsed rail | **verified** in the same render: 36 px, only the status dot visible, title/version/counts hidden |
+| Footer card — reference vs rc.79 | the two defects in the owner's screenshot are gone: the version chip no longer sits on its own line under a truncated title |
+| Bell wiring — request on load | **verified**: the console calls `GET /api/update/check` during boot (observed in the same render; it answered `401` because that page was unauthenticated, which is the correct refusal) |
+| Bell wiring — alert recorded | **covered by the suites**: `tests/rc49.test.mjs` (update dismiss / same version does not repeat in the bell) and `tests/wave8.mjs` (feed saved → `update_available`, semver compared) both pass. Not re-driven end to end against a signed-in console, and the published feed still names `1.0.0-rc.79`, so an installed rc.81 correctly shows no update |
+| `node tests/run.mjs` | **52 passed, 0 failed** (in a `node:24` container on this tree) |
+| Every `tests/*.test.mjs` suite | **all exit 0** (34 files, after the version-assertion bump) |
+| Version bump | `package.json` `1.0.0-rc.81`; `installer.nsi` `APPVERSION "1.0.0-rc.81"`, `VIProductVersion` / `VIFileVersion` `1.0.0.81`; 20 test files `1.0.0-rc.80 → 1.0.0-rc.81` and `1.0.0.80 → 1.0.0.81`; `ESTIMATEDSIZE_KB` left at 370824 (measured `du -sk` unchanged) |
+| Installer build | **built** — the documented Linux route (`node:24`, `nsis` 3.08, `electron@45.8.2`, `electron-builder --win dir`, `makensis`); 120,078,292 bytes, sha256 `02c0ee1d…` (§2) |
+| Delivery | **verified by re-download** — `200`, 120,078,292 bytes, SHA-256 `02c0ee1d…`, `cmp` against the built file **identical** |
+| Windows install / launch | **not verified** — no Windows machine here; the artifact is unsigned |
+| Published release / feed / workflow | **untouched** — no release, tag, asset or `.github/workflows` edit |
+| Temporary capture route | **removed** — the throwaway `GET /__console-check` route used for the layout capture is not in this commit (`src/server.js` is unmodified) |
+
 ---
 
 ## 7. Exact next steps
 
-0. **rc.80 is already prepared and its installer is built** — version bumped everywhere,
-   `docs/RELEASE-1.0.0-rc.80.md` written, installer rebuilt and delivered for download
-   (120,077,367 bytes, `78c3cdd1…`, §2), portable ZIP and update manifest measured in the
-   earlier session. Do not repeat the bump; the only release action left is publishing.
+0. **rc.81 is prepared and its installer is built** — version bumped everywhere, installer
+   rebuilt and delivered for download (120,078,292 bytes, `02c0ee1d…`, §2), sidebar footer
+   and bell wiring fixed. The rc.80 release notes and manifest from the earlier session
+   describe rc.80 and are now one version behind. Do not repeat the bump; the only release
+   action left is publishing.
 1. Fetch the remote, confirm the head of `rc77-installer-branding-2`, and read this
    file before changing anything.
 2. Run `node tests/run.mjs` and `node tests/provider-connection-lifecycle.test.mjs`

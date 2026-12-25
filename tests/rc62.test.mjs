@@ -12,7 +12,7 @@ let pass = 0, fail = 0;
 async function t(n, fn) { try { await fn(); pass++; console.log('PASS', n); }
   catch (e) { fail++; console.log('FAIL', n, '-', e.message); } }
 await t('version rc62', () => assert.equal(JSON.parse(
-  fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, '1.0.0-rc.80'));
+  fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, '1.0.0-rc.81'));
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nika62-'));
 const data = path.join(tmp, 'data'); fs.mkdirSync(data, { recursive: true });
