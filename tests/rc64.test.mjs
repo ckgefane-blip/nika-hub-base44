@@ -2,6 +2,7 @@
 import http from 'node:http'; import fs from 'node:fs'; import os from 'node:os';
 import path from 'node:path'; import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module'; import assert from 'node:assert';
+import { signedInHome } from './local-session.mjs';
 const require = createRequire(import.meta.url);
 const ROOT = path.join(path.dirname(new URL(import.meta.url).pathname), '..');
 const { openDb } = require(path.join(ROOT, 'src/db.js'));
@@ -10,7 +11,7 @@ const HUB2 = require(path.join(ROOT, 'src/hub2.js'));
 const PIN = require(path.join(ROOT, 'src/pinned.js'));
 let pass=0,fail=0;
 async function t(n,fn){try{await fn();pass++;console.log('PASS',n);}catch(e){fail++;console.log('FAIL',n,'-',e.message);}}
-await t('version rc64',()=>assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT,'package.json'),'utf8')).version,'1.0.0-rc.77'));
+await t('version rc64',()=>assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT,'package.json'),'utf8')).version,'1.0.0-rc.84'));
 await t('SSRF private/metadata/numeric blocked, loopback only when allowed',async()=>{
   await assert.rejects(()=>PIN.resolveValidated('http://169.254.169.254/'),/metadata/);
   await assert.rejects(()=>PIN.resolveValidated('http://10.0.0.5/'),/private/);
@@ -52,8 +53,8 @@ const hub=spawn(process.execPath,[path.join(ROOT,'src/server.js')],{env:{...proc
 for(let i=0;i<60;i++){try{const r=await fetch(`http://127.0.0.1:${hubPort}/healthz`);if(r.ok)break;}catch{}await new Promise(r=>setTimeout(r,250));}
 const H={Authorization:'Bearer nika_live_token_123456','Content-Type':'application/json'};
 await t('CSP nonce, no unsafe-inline script, HttpOnly cookie, token absent from HTML',async()=>{
-  const r=await fetch(`http://127.0.0.1:${hubPort}/`);
-  const html=await r.text();const csp=r.headers.get('content-security-policy')||'';
+  const home=await signedInHome(`http://127.0.0.1:${hubPort}`);
+  const r=home.page;const html=home.html;const csp=r.headers.get('content-security-policy')||'';
   assert.ok(csp.includes("'nonce-"),csp);assert.ok(!csp.includes("script-src 'self' 'unsafe-inline'"),csp);
   const cookie=r.headers.get('set-cookie')||'';
   assert.ok(/nika_console=/.test(cookie)&&/HttpOnly/.test(cookie)&&/SameSite=Strict/.test(cookie),cookie);

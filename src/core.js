@@ -160,13 +160,31 @@ function segmentsOf(value){
    content_block_index:value.content_block_index??null}];
  const text=partText(value);
  return text?[{text,message_index:null,content_block_index:null}]:[];}
+// Claude Desktop/Code inject client context (account email, git config,
+// environment) into USER messages wrapped in <system-reminder> blocks.
+// That is client boilerplate, not user-authored content: an email address
+// there must not raise the whole request to confidential/local-only.
+// Secrets inside a reminder still raise to restricted, and a genuine
+// email typed outside any reminder still raises to confidential.
+function splitReminders(text){
+ const reminders=[];let rest='',last=0;
+ const re=/<system-reminder>[\s\S]*?<\/system-reminder>/gi;let m;
+ while((m=re.exec(text))){rest+=text.slice(last,m.index)+'\n';
+  reminders.push(m[0]);last=m.index+m[0].length;}
+ rest+=text.slice(last);
+ return {rest,reminders};}
 function inspectParts(parts={}){
  const findings=[];
  for(const [part,value] of Object.entries(parts||{})){
   for(const seg of segmentsOf(value)){
    if(!seg.text)continue;
-   const found=BOILERPLATE_PARTS.has(part)
-    ?credentialFindings(seg.text):ruleFindings(seg.text);
+   let found;
+   if(BOILERPLATE_PARTS.has(part))found=credentialFindings(seg.text);
+   else if(part==='user'||part==='assistant'){
+    const {rest,reminders}=splitReminders(seg.text);
+    found=[...ruleFindings(rest),
+     ...reminders.flatMap(r=>credentialFindings(r))];}
+   else found=ruleFindings(seg.text);
    for(const f of found)
     findings.push({part,kind:f.kind,level:f.level,rule_id:f.rule_id,
      message_index:seg.message_index,
