@@ -367,7 +367,7 @@ function initState() {
     routing: defaultRouting(),
     brain: clone(D.brain || null),
     customClients: [],
-    modelLists: {},
+    modelLists: Object.fromEntries((D.models || []).filter((m) => m.override).map((m) => [m.id, m.override === 'include'])),
   }
 }
 

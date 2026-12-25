@@ -5,7 +5,7 @@ const handover = fs.readFileSync(new URL('../HANDOVER.md', import.meta.url), 'ut
 const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 let n = 0
 const ok = (c, m) => { assert.ok(c, m); n++ }
-ok(pkg.version === '1.0.0-rc.94', 'version rc.94')
+ok(/^1\.0\.0-rc\.(9[4-9]|\d{3,})$/.test(pkg.version), 'version rc.94+')
 ok(css.includes('gentle section branding'), 'branding block present')
 ok(/\.panel-head\s*\{[^}]*linear-gradient\(90deg, var\(--accent-soft\)/.test(css), 'panel header teal wash')
 ok(/\.panel-title::before\s*\{[^}]*var\(--brand-teal\)/.test(css), 'panel title brand bar')

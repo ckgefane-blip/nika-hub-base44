@@ -546,6 +546,11 @@ function liveData(db, port, setting) {
     exhausted: set('routing_exhausted') || 'stop',
     taskRules: setJson('task_rules', []),
     agents, tiers, queue,
+    autoDisplay: (() => { const a = queueEntries.find(e => e.status === 'active');
+      const name = a ? ((modelById[a.model_id] || {}).name || a.upstream_id || a.display_name || a.model_id) : null;
+      return name ? 'NIKA Hub Auto \u00b7 ' + name : 'NIKA Hub Auto'; })(),
+    activeModel: (() => { const a = queueEntries.find(e => e.status === 'active');
+      return a ? ((modelById[a.model_id] || {}).name || a.upstream_id || a.model_id) : null; })(),
     failover: {
       attempts: Math.min(5, Math.max(1, num(set('max_attempts')) || 3)),
       attemptsReal: num(set('max_attempts')),

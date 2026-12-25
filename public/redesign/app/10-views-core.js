@@ -142,6 +142,7 @@ function viewOverview() {
           <div class="map-col map-clients"><div class="map-col-label">Clients</div>${mapClients}</div>
           <div class="map-center"><div class="map-hub" data-map-hub>
             <div class="map-hub-top"><span class="brand-mark">${brandMark(20)}</span><span class="map-hub-name">NIKA Hub</span></div>
+            <div class="map-hub-sub" data-auto-display>${esc(D.autoDisplay || 'NIKA Hub Auto')}</div>
             <div class="map-hub-sub">${connected.length ? `Auto routing across ${connected.length} healthy provider${connected.length === 1 ? '' : 's'}` : 'No healthy provider yet'}</div>
             <div class="map-hub-metric">${dot('ok', true)}<span><b>${fmtNumber(totalRequests)}</b> routed</span></div>
           </div></div>
@@ -415,17 +416,18 @@ function modelsListsHtml() {
   const list = base.slice().sort((a, b) => a.name.localeCompare(b.name))
   const rows = list
     .map((m) => {
-      const mark = state.modelLists[m.name]
+      const mark = state.modelLists[m.id]
       return `<div class="ml-row${mark === true ? ' inc' : ''}${mark === false ? ' exc' : ''}">
         <span data-s="min-width:0"><span class="ml-name">${esc(m.name)}</span><span class="ml-meta">${esc(providerName(m.provider))} · ${contextText(m.context)} · ${priceText(m.priceIn)} / 1M in</span></span>
         <span class="row" data-s="gap:4px">
-          <button type="button" class="btn btn-xs${mark === true ? ' btn-primary' : ''}" aria-pressed="${mark === true}" data-act="list-inc" data-name="${esc(m.name)}">Include</button>
-          <button type="button" class="btn btn-xs${mark === false ? ' btn-danger' : ''}" aria-pressed="${mark === false}" data-act="list-exc" data-name="${esc(m.name)}">Exclude</button>
+          <button type="button" class="btn btn-xs${mark === true ? ' btn-primary' : ''}" aria-pressed="${mark === true}" data-act="list-inc" data-id="${esc(m.id)}">Include</button>
+          <button type="button" class="btn btn-xs${mark === false ? ' btn-danger' : ''}" aria-pressed="${mark === false}" data-act="list-exc" data-id="${esc(m.id)}">Exclude</button>
+          <button type="button" class="btn btn-xs${mark === undefined ? ' btn-primary' : ''}" aria-pressed="${mark === undefined}" data-act="list-default" data-id="${esc(m.id)}">Default</button>
         </span></div>`
     })
     .join('')
   return `<section class="panel" data-s="margin-bottom:16px" aria-label="Model lists">
-    ${panelHead('Model lists', 'Build the set of models routing may use. Nothing changes until you apply it.', `<span class="row" data-s="gap:8px"><span class="chip">${includedCount} selected</span><button type="button" class="btn btn-sm" data-act="models-lists">Close</button></span>`)}
+    ${panelHead('Model lists — regulate the client model list', 'Include = allowlist: if you Include any model, Claude/client list and NIKA Hub Auto use ONLY Included models. Exclude always hides. Default = normal eligibility (only while no Include list exists). Nothing changes until you Apply.', `<span class="row" data-s="gap:8px"><span class="chip">${includedCount} selected</span><button type="button" class="btn btn-sm" data-act="models-lists">Close</button></span>`)}
     <div class="panel-pad">
       <div class="row wrap" data-s="gap:10px;margin-bottom:12px">
         ${segHtml(ui.listsMode, [{ value: 'recommended', label: 'Recommended' }, { value: 'all', label: 'All' }], 'lists-mode', 'Model list view')}
@@ -433,7 +435,7 @@ function modelsListsHtml() {
       </div>
       <div class="ml-grid">${rows || emptyHtml('layers', 'No models in this view', 'Switch to All to see every model you have.')}</div>
     </div>
-    <div class="panel-foot"><span>Include marks a model as allowed for routing; exclude keeps it out. Untouched models stay as they are.</span>
+    <div class="panel-foot"><span>Apply saves to the Hub immediately; reopen/refresh Claude model picker to see the regulated list. NIKA Hub Auto always stays, showing the active model after its name.</span>
       <span class="row" data-s="gap:8px"><button type="button" class="btn btn-sm" data-act="lists-clear">Clear</button><button type="button" class="btn btn-sm btn-primary" data-act="lists-apply">Apply list</button></span></div>
   </section>`
 }
@@ -758,7 +760,7 @@ function viewRouting() {
         <div class="panel-foot"><span>Retries happen on the same provider first, then the fallback chain on the left.</span></div>
       </section>`
   const queuePanel = `<section class="panel" data-s="margin-top:16px" aria-label="Live queue">
-        ${panelHead('Live queue', 'Requests waiting for a turn', `${pill('muted', ui.queue.length + ' waiting', false)}`)}
+        ${panelHead('Live queue', esc(D.autoDisplay || 'NIKA Hub Auto') + ' — active model first, then failover order', `${pill('muted', ui.queue.length + ' waiting', false)}`)}
         <div id="queueList">${queueHtml()}</div>
       </section>`
 
