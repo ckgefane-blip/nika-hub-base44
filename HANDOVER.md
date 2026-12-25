@@ -776,3 +776,9 @@ No release/feed publication or installer replacement was performed. Continue pro
 - Cloudflare receives a dedicated Account ID field, separate from the API token; the manual Add Model API sends `account_id` to the endpoint builder. Missing IDs now produce a Cloudflare-specific validation message.
 - The modal explicitly states that adding a model does not connect its provider. New providers and unverified keys remain disconnected until the owner explicitly connects them.
 - Refactored the stale Wave 8 smoke test away from the retired legacy page. It now checks the active console, the manual Add Model UI/API (including Cloudflare Account ID), and the current GitHub Releases update feed. Added Wave 8 to the automated build gate.
+
+### Cloudflare Account ID reuse
+
+- The redesigned manual Add Model dialog exposes the Account ID separately and sends it as `account_id`. When an Account ID has already been saved by a prior Cloudflare connection, the field can be left blank and the backend reuses the saved value.
+- Removed client-side validation that forced re-entry even when a saved Account ID existed. Both connect and manual-add routes now return a Cloudflare-specific message if neither a supplied nor saved Account ID is available.
+- The Wave 8 mock exercises the Cloudflare Workers AI model-list endpoint shape rather than falling back to a generic chat ping.

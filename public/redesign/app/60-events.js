@@ -1268,11 +1268,6 @@ document.addEventListener('click', function (e) {
     case 'connect-check': {
       const c = ui.connect
       if (!c) break
-      if (c.providerId === 'cloudflare' && !/^[A-Za-z0-9_-]{8,64}$/.test(String(c.accountId || '').trim())) {
-        c.error = 'Enter the Cloudflare Account ID in its own field. It is not the API token.'
-        paint({ focus: '#connectAccountId' })
-        break
-      }
       if (!c.key || c.key.trim().length < 8) {
         c.error = 'Paste the provider’s API key first — the Hub tests it when the provider is added.'
         paint({ focus: '#connectKey' })

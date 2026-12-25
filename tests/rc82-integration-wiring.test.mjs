@@ -22,7 +22,7 @@ assert.ok(events.includes('21600000'),'console schedules six-hour update checks'
 assert.ok(events.includes("hubPost('/api/update/apply',{})")&&events.includes("hubPost('/api/update/dismiss',{version})"),'console uses update API routes');
 assert.ok(overlays.includes('id="connectAccountId"')&&overlays.includes('Cloudflare Account ID'),'Cloudflare has a dedicated Account ID input');
 assert.ok(events.includes('account_id: c.accountId.trim()')&&events.includes('ui.connect.accountId = el.value'),'Cloudflare Account ID is sent separately from API token');
-assert.ok(events.includes('Enter the Cloudflare Account ID in its own field'),'Cloudflare Account ID is validated before submission');
+assert.ok(!events.includes('Enter the Cloudflare Account ID in its own field'),'saved Cloudflare Account IDs are reusable without forced re-entry');
 assert.ok(server.includes("return 'https://api.cloudflare.com/client/v4/accounts/'+String(cfId).trim()+'/ai/v1'"),'Cloudflare endpoint is built from Account ID');
 assert.ok(server.includes('presetBaseUrl(preset,b.base_url,b.account_id)'),'manual model/additional key endpoints pass Account ID');
 assert.ok(server.includes('auth_error:!!e.auth_error')&&server.includes('failedAttempts.filter(f=>f.auth_error)'),'terminal provider auth error uses explicit classification');
@@ -34,4 +34,4 @@ assert.ok(server.includes("setProgress('error',100,'Verified installer could not
 assert.ok(server.includes("setProgress('error',100,'Update downloaded and verified but installer could not start: '+e.message)"),'installer launch exceptions terminate progress');
 assert.ok(events.includes("p.phase==='complete'"),'progress poller stops on completion');
 assert.ok(server.includes('provider_account_id:cloudflare'),'Cloudflare Account ID persists separately from API token');
-console.log('rc82 wiring: 19 PASS, 0 FAIL');
+console.log('rc82 wiring: 25 PASS, 0 FAIL');

@@ -2320,7 +2320,7 @@ route('POST','/api/connect/:presetId',async(req,res,p)=>{const b=await body(req)
  const preset=db.prepare('SELECT * FROM catalog_presets WHERE id=?').get(p.presetId);
  if(!preset)return err(res,404,'not_found','Unknown preset');
  const baseUrl=presetBaseUrl(preset,b.base_url,b.account_id);
- if(!baseUrl)return err(res,400,'base_url_required',preset.id==='cloudflare'?'Cloudflare needs your Account ID plus an API token — paste the Account ID from the Cloudflare dashboard.':'This provider gives each account its own endpoint — paste the base URL from your provider dashboard.');
+ if(!baseUrl)return err(res,400,'base_url_required',preset.id==='cloudflare'?'Cloudflare requires its Account ID in the dedicated Account ID field. The API token goes in the API key field.':'This provider gives each account its own endpoint — paste the base URL from your provider dashboard.');
  if(preset.auth!=='none'&&!b.api_key)return err(res,400,'api_key_required','Paste your API key from the provider dashboard.');
  const existing=db.prepare('SELECT * FROM providers WHERE id=?').get(preset.id);
  const prov={id:preset.id,name:preset.name,base_url:baseUrl};
@@ -3288,7 +3288,7 @@ route('POST','/api/providers/:id/keys',async(req,res,p)=>{
  if(!prov&&!preset)return err(res,404,'not_found','Unknown provider');
  const baseUrl=prov?.base_url||presetBaseUrl(preset,b.base_url,b.account_id);
  if(!baseUrl)return err(res,400,'base_url_required',
-  'This provider gives each account its own endpoint — paste the base URL from your provider dashboard.');
+  (preset&&preset.id==='cloudflare'?'Cloudflare requires its Account ID in the dedicated Account ID field.':'This provider gives each account its own endpoint — paste the base URL from your provider dashboard.'));
  const needsKey=preset?preset.auth!=='none':true;
  if(needsKey&&!b.api_key)return err(res,400,'api_key_required','Paste your API key.');
  if(!prov){db.prepare('INSERT INTO providers VALUES(?,?,?,?,?,?,?)')
