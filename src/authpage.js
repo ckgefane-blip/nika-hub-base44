@@ -147,6 +147,7 @@ function render(opts) {
   </form>
   ${o.biometric && !isSetup ? `<button type="button" id="biometric" style="margin-top:12px;background:#0B1F33;color:#FFFFFF">Unlock with Windows Hello</button>
   <div class="hint" style="text-align:center;margin-top:8px">Biometric unlock is optional — your password always works.</div>` : ''}
+  ${!o.biometric && hasOwner && !isSetup ? `<div class="hint" style="text-align:center;margin-top:12px">Windows Hello unlock: sign in with your password once, then enable it from the account menu (top-right) → Windows Hello unlock. The button appears here after that.</div>` : ''}
   <div class="foot">
     <span>Local account · <b>no cloud sign-in</b></span>
     <span>Works offline</span>
@@ -232,7 +233,18 @@ function render(opts) {
       body:JSON.stringify({username:username,password:password})
     }).then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j};});})
     .then(function(res){
-      if(res.ok&&res.j&&res.j.ok){submit.textContent='Opening NIKA Hub…';location.replace('/');return;}
+      if(res.ok&&res.j&&res.j.ok){
+        /* rc.90: prove the session cookie stuck before redirecting;
+           a host switch used to loop silently back to this form. */
+        return fetch('/api/auth/status',{credentials:'same-origin'})
+          .then(function(r){return r.json();})
+          .then(function(s){
+            if(s&&s.authenticated){submit.textContent='Opening NIKA Hub…';location.replace('/');return;}
+            submit.disabled=false;submit.textContent=COPY[MODE].submit;
+            show('err','Signed in, but the session cookie did not stick on this address. Close and reopen NIKA Hub, then sign in again — your account and data are untouched.');
+          })
+          .catch(function(){submit.textContent='Opening NIKA Hub…';location.replace('/');});
+      }
       var e=(res.j&&res.j.error)||{};
       submit.disabled=false;
       if(e.code==='owner_exists'){setMode('login',{keep:true});show('err',e.message||'This Hub already has an owner account.');return;}
