@@ -769,3 +769,10 @@ No release/feed publication or installer replacement was performed. Continue pro
 
 - The rc.82 CI run passed syntax checks, the main integration suite, and regression tests through rc.62 (including the new Groq 500 / NVIDIA 403 failover coverage). It stopped at one stale assertion in `rc63-antigravity.test.mjs`, which still expected NSIS `VIProductVersion` / `VIFileVersion` 1.0.0.81 after the installer was correctly bumped to 1.0.0.82.
 - Updated those assertions and corrected the Cloudflare wiring test to match the saved-account fallback variable used by the endpoint builder.
+
+### Session 2026-12-25 — active manual Add Model UI and Cloudflare path
+
+- Added an **Add model manually** action to the redesigned Models screen and command palette. The modal supports catalogue providers, custom compatible endpoints, exact model ID, capacity class, optional context/quota, optional vault key, and an explicit Add anyway override when provider listing/test does not recognize the model.
+- Cloudflare receives a dedicated Account ID field, separate from the API token; the manual Add Model API sends `account_id` to the endpoint builder. Missing IDs now produce a Cloudflare-specific validation message.
+- The modal explicitly states that adding a model does not connect its provider. New providers and unverified keys remain disconnected until the owner explicitly connects them.
+- Refactored the stale Wave 8 smoke test away from the retired legacy page. It now checks the active console, the manual Add Model UI/API (including Cloudflare Account ID), and the current GitHub Releases update feed. Added Wave 8 to the automated build gate.
