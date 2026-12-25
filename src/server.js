@@ -598,6 +598,30 @@ function candidateStages(reqModel,classification,profile,modality='chat',est={})
   requested_model:reqModel||null,
   mapped_to_auto:!!specific&&!exactPrimary,
   exact_requested_eligible:exactPrimary};}
+/* Exact reason one model cannot serve this chat request, or null. Mirrors
+   candidateStages hard+soft stages so refusals never say only 'ineligible'. */
+function exactIneligibleReason(m,classification){
+ if(!m)return {code:'unknown_model',message:'model not found in Hub'};
+ if(!m.approved||!m.enabled)return {code:'not_approved',message:'model is not approved/enabled in Hub'};
+ if(!H.modalitiesOf(m).includes('chat')||H.chatIncompatible(m))return {code:'non_chat',message:'not a chat model ('+H.modalityOf(m)+')'};
+ if(!providerEnabled(m))return {code:'provider_not_connected',message:'provider is not connected/verified for routing'};
+ if(!hasUsableKey(m))return {code:'no_usable_key',message:'no usable API key (missing, disabled, or cooling down)'};
+ if((localOnlyEnforced(classification)||externalPaused())&&GW.effectiveClass(m)!=='local')
+  return {code:'local_only',message:externalPaused()?'external routing is paused by owner':'classification is local-only'};
+ if(!HUB2.termsAllows(classification,{local:GW.effectiveClass(m)==='local',
+   approved:HUB2.termsOf(db,m.provider_id).approved_internal===1,confidentialRouting:confidentialRouting()}))
+  return {code:'provider_terms_not_approved',message:'provider data terms not approved for '+classification+' material'};
+ if(!paidAllowed(m,1000,512))return {code:'paid_over_ceiling',message:'paid model blocked by paid ceiling ($'+(+setting('paid_ceiling_usd')||0)+'/month) or unknown price'};
+ const circ=W.circuits(db)[m.provider_id];
+ if(circ?.benched)return {code:'provider_benched',message:'provider is benched by owner'};
+ if(H.modelOverrides(db)[m.id]==='exclude')return {code:'owner_excluded',message:'excluded by owner routing override'};
+ if(quotaExhausted(m))return {code:'quota_exhausted',message:'quota exhausted or capacity expired'};
+ if(W.circuitOpen(db,m.provider_id))return {code:'circuit_open',message:'provider circuit open after failures'};
+ const cd=H.modelCooldownUntil(db,m.id);
+ if(cd)return {code:'model_cooldown',message:'model cooling down after rate limit/failure until '+new Date(cd.until).toISOString()};
+ if(H.healthStatus(db,m.id)==='red'&&H.modelOverrides(db)[m.id]!=='include')
+  return {code:'health_red',message:'health red (failing checks): '+(H.healthOf(db,m.id).reason||'unknown')};
+ return null;}
 function candidates(reqModel,classification,profile,modality='chat',est={}){
  return candidateStages(reqModel,classification,profile,modality,est).list;}
 function consumeQuota(model,tokens){const pool=poolFor(model.id);
@@ -699,11 +723,13 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
      {request_id:rid,eligibility:{approved:stages.approved,excluded:stages.excluded,
       router_rejected:routerRejected,classification,requested_model:b.model,
       exact_model:exactId,provider:exactRow.provider_id}});
+   const exactReason=exactIneligibleReason(exactRow,classification)
+    ||{code:'router_rejected',message:'rejected by router: '+JSON.stringify(routerRejected.filter(r=>r.id===exactId||r.model_id===exactId).map(r=>r.reason))};
    return ierr(res,403,'exact_model_unavailable',
-    'Exact model '+exactId+' is not eligible right now and no substitute was used. Allow fallback (nika.allow_fallback) to route to another model.',
+    'Exact model '+exactId+' is not eligible right now: '+exactReason.message+'. No substitute was used. Allow fallback (nika.allow_fallback) to route to another model.',
     {request_id:rid,eligibility:{approved:stages.approved,excluded:stages.excluded,
      router_rejected:routerRejected,classification,requested_model:b.model,
-     exact_model:exactId,paid_ceiling_usd:+setting('paid_ceiling_usd')||0}});}
+     exact_model:exactId,exact_reason:exactReason,paid_ceiling_usd:+setting('paid_ceiling_usd')||0}});}
   if(!cands.length&&routerRejected.length&&routerRejected.every(r=>r.reason==='TERMS_NOT_APPROVED')&&!clsLocalOnly){
    releasePaid(reservation.id);
    db.prepare("INSERT INTO requests(id,client_id,requested_model,classification,status,modality,error,latency_ms,created_at,hub_version,boot_id) VALUES(?,?,?,?,?,'chat',?,?,?,?,?)").run(rid,client.client_id,b.model,classification,'blocked','provider_terms_not_approved',Date.now()-started,now(),APP_VERSION,BOOT_ID);
@@ -2869,10 +2895,12 @@ route('POST','/api/wizard/reset',(req,res)=>{
 // ---- Phase 4: Playground (real Hub routing, truthful attribution) ----
 function playgroundGroups(){const groups={virtual:[{id:'auto:free-first',display_name:'Auto · Free first',capacity_class:'virtual'},{id:'auto:best',display_name:'Auto · Best',capacity_class:'virtual'},{id:'auto:private',display_name:'Auto · Private (local)',capacity_class:'virtual'},{id:'claude-hub-auto',display_name:'NIKA Hub Auto (Claude Desktop alias)',capacity_class:'virtual'},
   ...H.listChains(db).map(c=>({id:c.callable,display_name:'Auto · Chain '+c.name,capacity_class:'virtual',chain:c.name,model_ids:c.model_ids}))],free:[],limited_time_paid:[],paid:[],local:[]};
- for(const m of approvedModels().filter(x=>H.modalitiesOf(x).includes('chat')))(groups[GW.effectiveClass(m)]||groups.paid).push(modelEntry(m));return groups;}
+ for(const m of approvedModels().filter(x=>!exactIneligibleReason(x,'internal')))(groups[GW.effectiveClass(m)]||groups.paid).push({...modelEntry(m),playground_eligible:true});return groups;}
 route('GET','/api/playground/models',(req,res)=>{const groups=playgroundGroups();
- const chatApproved=approvedModels().filter(x=>H.modalitiesOf(x).includes('chat')).length;
- send(res,200,{groups,data:Object.values(groups).flat(),approved:chatApproved,
+ const all=approvedModels();
+ const excluded=all.map(m=>({id:m.id,provider:m.provider_id,reason:exactIneligibleReason(m,'internal')})).filter(x=>x.reason);
+ const chatApproved=all.filter(x=>H.modalitiesOf(x).includes('chat')).length;
+ send(res,200,{groups,data:Object.values(groups).flat(),approved:chatApproved,excluded,
   empty_message:chatApproved?null:'No models approved yet — connect a provider or add a model first.'});});
 route('POST','/api/playground/chat',async(req,res)=>{const b=await body(req);
  const msgs=Array.isArray(b.messages)?b.messages.filter(m=>m&&['system','user','assistant'].includes(m.role)&&typeof m.content==='string'&&m.content.trim()):[];

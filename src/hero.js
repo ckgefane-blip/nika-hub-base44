@@ -52,7 +52,7 @@ function modalitiesOf(model){
  return out.length?out:['chat'];}
 function inferModality(name){
  const n=String(name||'').toLowerCase();
- if(/embed|bge-|e5-|gte-|voyage|jina-embed/.test(n))return 'embeddings';
+ if(/ocr|embed|bge-|e5-|gte-|voyage|jina-embed/.test(n))return 'embeddings';
  if(/rerank|classif|moderation|guard|judge|decision/.test(n))return 'decision';
  if(/lyria|music|song|udio|suno|whisper|transcri|tts|speech|voice|audio|parakeet|canary/.test(n))return 'audio';
  if(/video|sora|veo|kling|runway|pika|luma|wan-|hunyuan-video/.test(n))return 'video';
@@ -64,7 +64,7 @@ function inferModality(name){
 // Interactions API was picked first by auto:free-first and 400'd). These
 // are excluded from chat routing entirely; they may still serve their own
 // modality surface if one exists.
-const NON_CHAT_NAME=/lyria|music[-_ ]?gen|song[-_ ]?gen|udio|suno|interactions|deep[-_ ]?research|computer[-_ ]?use|robotics|native[-_ ]?audio|live[-_ ]?api|gemini-live|aqa|learnlm|medlm|paligemma|embedding|imagen|veo|tts|whisper|transcri/;
+const NON_CHAT_NAME=/ocr|lyria|music[-_ ]?gen|song[-_ ]?gen|udio|suno|interactions|deep[-_ ]?research|computer[-_ ]?use|robotics|native[-_ ]?audio|live[-_ ]?api|gemini-live|aqa|learnlm|medlm|paligemma|embedding|imagen|veo|tts|whisper|transcri/;
 function chatIncompatible(model){
  if(!model)return false;
  const caps=parseJson(model.capabilities,model.capabilities||{});

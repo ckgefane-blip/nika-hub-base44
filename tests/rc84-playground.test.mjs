@@ -33,7 +33,8 @@ test('view offers exact model per provider plus Auto', () => {
   assert.match(views, /function viewPlayground\(\)/);
   assert.match(views, /auto:free-first/);
   assert.match(views, /optgroup label=/);
-  assert.match(views, /esc\(providerName\(pid\)\) \+ ' — ' \+ esc\(m\.name\)/);
+  assert.match(views, /playgroundEligible/);
+  assert.match(views, /Recommended test/);
   assert.match(views, /id="playgroundPrompt"/);
 });
 test('send posts real playground chat, internal classification', () => {
@@ -51,5 +52,23 @@ test('assembled served page contains Playground', () => {
   assert.match(html, /playground-send/);
   db.close();
 });
+
+test('selector only eligible chat models, reasons computed server-side', () => {
+  const rd = read('src/redesign-data.js');
+  assert.match(rd, /playgroundEligible/);
+  assert.match(rd, /data terms not approved/);
+  assert.match(rd, /paid ceiling is \$0/);
+  assert.match(rd, /not a chat model/);
+  assert.match(rd, /playgroundRecommended/);
+});
+test('OCR is non-chat; exact refusal carries exact reason', () => {
+  const hero = read('src/hero.js'); const server = read('src/server.js');
+  assert.match(hero, /NON_CHAT_NAME=\/ocr\|/);
+  assert.match(server, /function exactIneligibleReason/);
+  assert.match(server, /exact_reason:exactReason/);
+  assert.match(server, /is not eligible right now: '/);
+  assert.doesNotMatch(server, /is not eligible right now and no substitute/);
+});
+
 console.log(`\n${pass} PASS, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

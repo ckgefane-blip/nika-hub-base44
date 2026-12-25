@@ -53,9 +53,10 @@ function liveData(db, port, setting) {
   const set = k => { try { const v = setting(k); return v === undefined ? null : v; } catch { return null; } };
   const setJson = (k, dflt) => { try { const v = JSON.parse(set(k) || 'null'); return v == null ? dflt : v; } catch { return dflt; } };
   const num = v => (v === null || v === undefined || v === '' || isNaN(+v)) ? null : +v;
-  let H = null, getKeyUrl = null;
+  let H = null, getKeyUrl = null, GW = null;
   try { H = require('./hero'); } catch { H = null; }
   try { getKeyUrl = require('./catalog').getKeyUrl; } catch { getKeyUrl = null; }
+  try { GW = require('./gateway'); } catch { GW = null; }
 
   const ceiling = num(set('paid_ceiling_usd')) || 0;
   const modelHealth = setJson('model_health', {});
@@ -220,6 +221,10 @@ function liveData(db, port, setting) {
         privacy: modelPrivacy[m.id] || caps.privacy ||
           (m.capacity_class === 'local' ? 'confidential' : 'internal'),
         capacityClass: m.capacity_class || null,
+        effectiveCapacityClass: GW ? GW.effectiveClass(m) : (m.capacity_class || 'paid'),
+        chatCapable: H ? (H.modalitiesOf(m).includes('chat') && !H.chatIncompatible(m)) : true,
+        termsApproved: !!(prov && prov.termsApproved),
+        providerEnabled: !!(prov && prov.enabled),
         health: h.status || 'unknown', healthProof: h.proof || null, healthCheckedAt: h.last_checked || null,
         apiKeySet: m.capacity_class === 'local' ? true : !!(prov && prov.apiKeySet),
         apiKeyHint: prov && prov.keyHint ? prov.keyHint : null,

@@ -216,9 +216,41 @@ function buildHubData(db, port, setting) {
     .filter((a) => str(a.target) === str(name) && str(a.alias))
     .map((a) => str(a.alias));
 
+  /* Playground exact-model eligibility (internal classification): only
+     chat-capable, terms-approved, within the paid ceiling, keyed models
+     are offered; every excluded model carries its exact reason. */
+  const ceiling = num(safe(() => setting('paid_ceiling_usd'), 0)) || 0;
+  const pgReason = (m) => {
+    if (m.chatCapable === false) return 'not a chat model (' + (str(m.modality) || 'non-chat') + ')';
+    if (m.providerEnabled === false) return 'provider not enabled/connected';
+    if (!m.apiKeySet && m.effectiveCapacityClass !== 'local') return 'no usable API key';
+    if (!m.termsApproved && m.effectiveCapacityClass !== 'local') return 'data terms not approved for internal material';
+    const cls = str(m.effectiveCapacityClass) || 'paid';
+    const paidish = cls === 'paid' || (cls === 'limited_time_paid' && ((num(m.priceIn) || 0) > 0 || (num(m.priceOut) || 0) > 0));
+    if (paidish && ceiling <= 0) return 'paid model — paid ceiling is $0';
+    if (paidish && m.priceIn === null && m.priceOut === null) return 'paid model — price unknown, fail-closed';
+    if (str(m.override) === 'exclude') return 'excluded by owner routing override';
+    if (str(m.health) === 'red') return 'health red (failing checks)';
+    return null;
+  };
+  const pgBest = {};
+  for (const m of models) {
+    if (pgReason(m)) continue;
+    const rank = [m.effectiveCapacityClass === 'free' || m.effectiveCapacityClass === 'local' ? 0 : 1,
+      { green: 0, unknown: 1, yellow: 2 }[str(m.health)] ?? 1,
+      -(num(m.quality) || 0), num(m.latency) === null ? 1e9 : num(m.latency)];
+    const cur = pgBest[str(m.provider)];
+    if (!cur || rank.join('|') < cur.rank.join('|')) pgBest[str(m.provider)] = { id: str(m.id), rank };
+  }
   const modelsOut = models.map((m) => {
     const u = usageOf(m);
+    const reason = pgReason(m);
     return {
+      playgroundEligible: !reason,
+      playgroundReason: reason,
+      playgroundRecommended: !reason && pgBest[str(m.provider)] && pgBest[str(m.provider)].id === str(m.id),
+      capacityClass: str(m.effectiveCapacityClass) || null,
+      modality: str(m.modality) || null,
       id: str(m.id),
       name: str(m.name),
       provider: str(m.provider),
