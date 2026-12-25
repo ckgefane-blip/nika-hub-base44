@@ -37,6 +37,14 @@ test('view offers exact model per provider plus Auto', () => {
   assert.match(views, /Recommended test/);
   assert.match(views, /id="playgroundPrompt"/);
 });
+test('recommended models are visible buttons, default Cerebras', () => {
+  assert.match(views, /★ Recommended test models — one per provider/);
+  assert.match(views, /data-act="playground-pick"/);
+  assert.match(views, /recommended\.find\(\(m\) => m\.provider === 'cerebras'\)/);
+  assert.match(views, /Model \(all eligible\)/);
+  assert.match(events, /case 'playground-pick':/);
+  assert.match(events, /el\.id === 'playgroundModel'/);
+});
 test('send posts real playground chat, internal classification', () => {
   assert.match(events, /case 'playground-send':/);
   assert.match(events, /hubFetch\('POST', '\/api\/playground\/chat'/);

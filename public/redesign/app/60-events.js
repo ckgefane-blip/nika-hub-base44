@@ -464,6 +464,13 @@ document.addEventListener('click', function (e) {
     case 'go':
       go(el.dataset.page)
       break
+    case 'playground-pick': {
+      const ta = document.getElementById('playgroundPrompt')
+      if (ta) ui.playgroundPrompt = ta.value
+      ui.playgroundModel = el.dataset.model
+      paint()
+      break
+    }
     case 'playground-send': {
       const sel = document.getElementById('playgroundModel')
       const ta = document.getElementById('playgroundPrompt')
@@ -1647,6 +1654,9 @@ document.addEventListener('change', function (e) {
   if (!el) return
   if (el.id === 'modelProvider') {
     ui.modelsProvider = el.value
+    paint()
+  } else if (el.id === 'playgroundModel') {
+    ui.playgroundModel = el.value
     paint()
   } else if (el.id === 'manualModelProvider' && ui.manualModel) {
     ui.manualModel.providerId = el.value

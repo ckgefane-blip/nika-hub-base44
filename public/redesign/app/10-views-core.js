@@ -502,7 +502,14 @@ function viewPlayground() {
   for (const m of eligible) (byProvider[m.provider] = byProvider[m.provider] || []).push(m)
   for (const pid of Object.keys(byProvider)) byProvider[pid].sort((a, b) => (b.playgroundRecommended ? 1 : 0) - (a.playgroundRecommended ? 1 : 0) || String(a.name).localeCompare(String(b.name)))
   const providerIds = Object.keys(byProvider).sort((a, b) => providerName(a).localeCompare(providerName(b)))
-  if (!ui.playgroundModel || (ui.playgroundModel !== 'auto:free-first' && !eligible.some((m) => (m.id || m.name) === ui.playgroundModel))) ui.playgroundModel = 'auto:free-first'
+  const recommended = providerIds.map((pid) => byProvider[pid].find((m) => m.playgroundRecommended)).filter(Boolean)
+  const defaultModel = recommended.find((m) => m.provider === 'cerebras') || recommended[0]
+  if (!ui.playgroundModel || (ui.playgroundModel !== 'auto:free-first' && !eligible.some((m) => (m.id || m.name) === ui.playgroundModel))) ui.playgroundModel = defaultModel ? (defaultModel.id || defaultModel.name) : 'auto:free-first'
+  const recommendedHtml = recommended.length
+    ? '<div><div data-s="font-weight:600;margin-bottom:8px">★ Recommended test models — one per provider</div><div data-s="display:flex;flex-wrap:wrap;gap:8px">' +
+      recommended.map((m) => '<button type="button" class="btn btn-sm' + (ui.playgroundModel === (m.id || m.name) ? ' btn-primary' : '') + '" aria-pressed="' + (ui.playgroundModel === (m.id || m.name)) + '" data-act="playground-pick" data-model="' + esc(m.id || m.name) + '">★ ' + esc(providerName(m.provider)) + ' — ' + esc(m.name) + '</button>').join('') +
+      '</div></div>'
+    : '<div class="notice-line">No recommended model is eligible right now. Connect a provider, approve its data terms, and add a free chat model.</div>'
   const opts = ['<option value="auto:free-first"' + (ui.playgroundModel === 'auto:free-first' ? ' selected' : '') + '>Auto · Free first</option>']
     .concat(providerIds.map((pid) => '<optgroup label="' + esc(providerName(pid)) + '">' + byProvider[pid].map((m) => '<option value="' + esc(m.id || m.name) + '"' + (ui.playgroundModel === (m.id || m.name) ? ' selected' : '') + '>' + (m.playgroundRecommended ? '★ Recommended test — ' : '') + esc(providerName(pid)) + ' — ' + esc(m.name) + (m.capacityClass ? ' · ' + esc(m.capacityClass) : '') + '</option>').join('') + '</optgroup>')).join('')
   const r = ui.playgroundResult
@@ -510,7 +517,8 @@ function viewPlayground() {
   return '<div class="page"><div class="page-head"><div><div class="page-eyebrow">Gateway</div><h1 class="page-title">Playground</h1>' +
     '<p class="page-sub">Send a real chat through Hub routing. Only chat-capable models eligible for internal material are listed — ★ is the recommended test model per provider.' + (excluded ? ' ' + excluded + ' model(s) hidden: non-chat, terms unapproved, paid over ceiling, unkeyed, or health red.' : '') + '</p></div></div>' +
     '<section class="panel" aria-label="Playground chat"><div data-s="padding:16px;display:grid;gap:12px">' +
-    '<label>Model<select class="select" id="playgroundModel" aria-label="Playground model">' + opts + '</select></label>' +
+    recommendedHtml +
+    '<label>Model (all eligible)<select class="select" id="playgroundModel" aria-label="Playground model">' + opts + '</select></label>' +
     '<label>Message<textarea class="input" id="playgroundPrompt" rows="4" aria-label="Playground message">' + esc(ui.playgroundPrompt) + '</textarea></label>' +
     '<div><button type="button" class="btn btn-primary" data-act="playground-send"' + (ui.playgroundBusy ? ' disabled' : '') + '>' + (ui.playgroundBusy ? 'Sending…' : 'Send') + '</button></div>' +
     '</div></section>' + result + '</div>'
