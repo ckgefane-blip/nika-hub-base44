@@ -865,3 +865,5 @@ No release/feed publication or installer replacement was performed. Continue pro
 - RC.83 release build will publish the corrected installer and update manifest. Real owner Cloudflare credentials/inference remain unverified until the owner tests the new installer; no successful live connection is claimed.
 
 - RC.83 build regression run 51725042833 correctly exposed stale release-version assertions in the classifier and rc.63 installer-version tests (plus rc.60 current-build fixtures). Updated those current-version expectations to rc.83; historical rc.81 fixtures remain unchanged. Wave 8 Cloudflare tests all passed in that run. A fresh full regression/build run is required.
+
+- Full RC.83 regression run 51725196727 passed the Cloudflare Wave 8 tests but found a series of historical test assertions still pinning the current app/installer version to RC.82. Updated all current-version assertions/fixtures in rc.55, rc.57–rc.70, rc.73, rc.74 and rc.76 to RC.83; historical RC.81 fixtures are retained. A fresh full regression run is required before accepting the build.
