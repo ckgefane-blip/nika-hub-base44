@@ -3843,6 +3843,17 @@ async function handleAuth(req,res,u){
   catch(e){audit('owner','auth.biometric_failed','owner',e.message);
    err(res,401,'biometric_failed','Biometric unlock failed: '+e.message+' Use your password.');}
   return true;}
+ if(p==='/api/auth/recovery/request'&&req.method==='POST'){
+  const r=LOCAL_AUTH.requestRecovery(db,DATA);
+  if(!r.ok){err(res,400,r.code,r.message);return true;}
+  audit('owner','auth.recovery_requested','owner','code file written to data folder');
+  send(res,200,{ok:true,file:r.file,expires_at:r.expires_at});return true;}
+ if(p==='/api/auth/recovery/reset'&&req.method==='POST'){
+  const b=await body(req);
+  const r=LOCAL_AUTH.resetWithRecovery(db,{code:b.code,password:b.password});
+  if(!r.ok){audit('owner','auth.recovery_failed','owner',r.code);err(res,401,r.code,r.message);return true;}
+  audit('owner','auth.recovery_reset',r.account.username,'password reset via local recovery code; providers/data preserved');
+  send(res,200,{ok:true,username:r.account.username},{'Set-Cookie':LOCAL_AUTH.cookieHeader(r.token,LOCAL_AUTH.SESSION_MS)});return true;}
  if(p==='/api/auth/logout'&&req.method==='POST'){
   const s=LOCAL_AUTH.currentSession(db,req);
   LOCAL_AUTH.logout(db,req);

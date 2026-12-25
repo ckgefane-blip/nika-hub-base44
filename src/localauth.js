@@ -22,6 +22,8 @@
    single-machine application and the owner is the only person at it.
 */
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 
 const COOKIE = 'nika_session';
 const SESSION_MS = 12 * 60 * 60 * 1000; // 12 hours
@@ -162,7 +164,8 @@ function createOwner(db, opts) {
 }
 
 function login(db, opts) {
-  const account = owner(db);
+  const wanted = normUser(opts.username);
+  const account = (wanted && db.prepare('SELECT * FROM local_accounts WHERE lower(username)=?').get(wanted)) || owner(db);
   if (!account) return { ok: false, code: 'no_owner', message: 'No owner account exists yet. Create one to start.' };
   const locked = lockedFor(account);
   if (locked > 0) {
@@ -178,7 +181,7 @@ function login(db, opts) {
   let params = SCRYPT;
   try { params = JSON.parse(account.params) || SCRYPT; } catch (e) {}
   const actual = Buffer.from(scryptHash(password, account.salt, params), 'hex');
-  const userOk = !username || username === account.username;
+  const userOk = !username || username === normUser(account.username);
   const passOk = expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
   if (!userOk || !passOk) {
     const fails = (account.failed_attempts || 0) + 1;
@@ -193,8 +196,8 @@ function login(db, opts) {
       ok: false,
       code: lockedUntil ? 'locked' : 'bad_credentials',
       message: lockedUntil
-        ? 'Wrong password. The account is locked for ' + Math.ceil((Date.parse(lockedUntil) - Date.now()) / 1000) + ' s after ' + fails + ' failed attempts.'
-        : 'Wrong password. ' + (MAX_FAILS - fails) + ' attempt' + (MAX_FAILS - fails === 1 ? '' : 's') + ' left before the account locks.',
+        ? 'Owner name or password does not match. The account is locked for ' + Math.ceil((Date.parse(lockedUntil) - Date.now()) / 1000) + ' s after ' + fails + ' failed attempts.'
+        : 'Owner name or password does not match. ' + (MAX_FAILS - fails) + ' attempt' + (MAX_FAILS - fails === 1 ? '' : 's') + ' left before the account locks.',
       attempts_left: Math.max(0, MAX_FAILS - fails),
       retry_after: lockedUntil ? Math.ceil((Date.parse(lockedUntil) - Date.now()) / 1000) : null,
     };
@@ -273,6 +276,44 @@ function clearLockOnce(db, marker) {
   } catch (e) { return false; }
 }
 
+/* rc.91 local recovery: proof is reading a one-time code file from this
+   PC's Hub data folder. Only the code hash is stored; reset updates only
+   the owner row, preserving providers/keys/settings/history. */
+function requestRecovery(db, dataDir) {
+  const account = owner(db);
+  if (!account) return { ok:false, code:'no_owner', message:'No owner account exists yet.' };
+  const code = crypto.randomBytes(9).toString('base64url').replace(/[^A-Za-z0-9]/g,'').slice(0,12).toUpperCase();
+  const expires = Date.now() + 15*60*1000;
+  const up = db.prepare('INSERT OR REPLACE INTO settings(k,v) VALUES(?,?)');
+  up.run('auth_recovery_hash', hashToken(code));
+  up.run('auth_recovery_expires', String(expires));
+  const file = path.join(dataDir, 'nika-recovery-code.txt');
+  fs.mkdirSync(dataDir, { recursive:true });
+  fs.writeFileSync(file, 'NIKA Hub owner recovery code (valid 15 minutes, single use):\n' + code + '\n', { mode:0o600 });
+  return { ok:true, file, expires_at:new Date(expires).toISOString() };
+}
+function resetWithRecovery(db, opts) {
+  const account = owner(db);
+  if (!account) return { ok:false, code:'no_owner', message:'No owner account exists yet.' };
+  const row = db.prepare("SELECT v FROM settings WHERE k='auth_recovery_hash'").get();
+  const exp = db.prepare("SELECT v FROM settings WHERE k='auth_recovery_expires'").get();
+  if (!row || !exp || Date.now() > Number(exp.v)) return { ok:false, code:'recovery_expired', message:'Recovery code expired or not requested. Request a new code.' };
+  const given = Buffer.from(hashToken(String(opts.code||'').trim().toUpperCase()), 'hex');
+  const want = Buffer.from(row.v, 'hex');
+  if (given.length !== want.length || !crypto.timingSafeEqual(given, want))
+    return { ok:false, code:'recovery_bad_code', message:'Recovery code does not match the code in the file on this PC.' };
+  const pwErr = validatePassword(opts.password);
+  if (pwErr) return { ok:false, code:'weak_password', message:pwErr };
+  const salt = crypto.randomBytes(16).toString('hex');
+  const ts = new Date().toISOString();
+  db.prepare('UPDATE local_accounts SET salt=?, hash=?, params=?, updated_at=?, failed_attempts=0, locked_until=NULL WHERE id=?')
+    .run(salt, scryptHash(String(opts.password), salt), JSON.stringify(SCRYPT), ts, account.id);
+  db.prepare("DELETE FROM settings WHERE k IN ('auth_recovery_hash','auth_recovery_expires')").run();
+  db.prepare('DELETE FROM local_sessions WHERE account_id=?').run(account.id);
+  const fresh = db.prepare('SELECT * FROM local_accounts WHERE id=?').get(account.id);
+  return { ok:true, account:fresh, token:issueSession(db, fresh) };
+}
+
 function status(db, req) {
   const account = owner(db);
   const session = currentSession(db, req);
@@ -294,5 +335,5 @@ module.exports = {
   COOKIE, SESSION_MS, MIN_PASSWORD, MAX_FAILS,
   ensureSchema, hasOwner, owner, status, createOwner, login, logout, changePassword,
   currentSession, sessionToken, cookieHeader, clearCookieHeader, biometricLogin,
-  onboardingDone, setOnboarding, lockedFor, clearLockOnce,
+  onboardingDone, setOnboarding, lockedFor, clearLockOnce, requestRecovery, resetWithRecovery, normUser,
 };
