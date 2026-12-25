@@ -29,7 +29,10 @@ else{
  app.on('second-instance',(e,argv)=>{if((argv||[]).includes('--quit-for-update')){quitting=true;app.quit();return;}openConsole();}); // focus existing instance; installer quit signal (rc.84) quits tray instance gracefully
  function stateFile(){return path.join(app.getPath('userData'),'window-state.json');}
  function loadState(){try{return JSON.parse(fs.readFileSync(stateFile(),'utf8'))}catch{return{width:1400,height:900}}}
- function saveState(){if(!win)return;try{fs.writeFileSync(stateFile(),JSON.stringify(win.getBounds()))}catch{}}
+ let saveStateTimer=null;
+ function saveState(){if(!win||win.isDestroyed())return;const b=win.getBounds();
+  if(saveStateTimer)clearTimeout(saveStateTimer);
+  saveStateTimer=setTimeout(()=>{fs.writeFile(stateFile(),JSON.stringify(b),()=>{});},400);} // rc.96: resize/move flood must not sync-block main
  function createWindow(){const st=loadState();
   win=new BrowserWindow({width:st.width||1400,height:st.height||900,x:st.x,y:st.y,
    title:'NIKA Hub v'+APP_VERSION,icon:ICON_PATH,autoHideMenuBar:false,
@@ -47,6 +50,18 @@ else{
        Server now listens on both loopbacks, so retry localhost. */
     setTimeout(()=>{if(win&&!win.isDestroyed())win.loadURL(URL+'/?v='+APP_VERSION);},1000*loadRetries);}});
   win.webContents.on('did-finish-load',()=>{loadRetries=0;});
+  /* rc.96 responsiveness watchdog: if renderer hangs, offer Wait/Reload
+     instead of Windows killing the App. */
+  let unresponsiveShown=false;
+  win.on('unresponsive',async()=>{if(unresponsiveShown||quitting)return;unresponsiveShown=true;
+   console.log('renderer unresponsive');
+   try{const r=await dialog.showMessageBox(win,{type:'warning',title:'NIKA Hub is not responding',
+    message:'NIKA Hub is taking a long time to respond.',
+    detail:'Your data, keys and settings are safe. Wait a few seconds, or reload the window — the gateway and your clients keep running either way.',
+    buttons:['Wait','Reload window'],defaultId:0,cancelId:0});
+    if(r.response===1&&win&&!win.isDestroyed())win.webContents.reloadIgnoringCache();
+   }catch{} unresponsiveShown=false;});
+  win.on('responsive',()=>{console.log('renderer responsive again');});
   win.webContents.on('console-message',(e)=>{try{if(e.level==='error')console.log('page error:',e.message);}catch{}});
   win.webContents.setWindowOpenHandler(({url})=>{try{const u=new URL(url);if(u.protocol==='https:'||u.protocol==='http:')shell.openExternal(u.href);}catch{}return{action:'deny'};});
   win.on('close',e=>{saveState();if(!quitting){e.preventDefault();win.hide();}});
@@ -74,8 +89,9 @@ else{
  let updatePollTimer=null;
  function watchUpdateProgress(){
   if(updatePollTimer)return;
+  let pollBusy=false;
   updatePollTimer=setInterval(async()=>{
-   if(quitting)return;
+   if(quitting||pollBusy)return;pollBusy=true;try{
    let p=null;try{p=await api('/api/update/progress');}catch{return;}
    if(!p)return;
    const active=['checking','downloading','verifying','installing'].includes(p.phase);
@@ -87,7 +103,8 @@ else{
    }
    if(updateWin&&!updateWin.isDestroyed()&&p.phase==='idle'){
      const w=updateWin;updateWin=null;w.close();}
-  },300);
+   }finally{pollBusy=false;}
+  },1000);
   if(updatePollTimer.unref)updatePollTimer.unref();}
  function openConsole(){if(!win||win.isDestroyed()){createWindow();return;}
   if(win.isMinimized())win.restore();win.show();win.focus();
@@ -112,7 +129,7 @@ else{
   if(fs.existsSync(f)){const im=nativeImage.createFromPath(f);if(!im.isEmpty())return im.resize({width:16,height:16,quality:'best'});}
   return nativeImage.createEmpty();}
  async function checkUpdates(showResult){
-  try{const tok=await consoleToken();const r=await (await fetch(URL+'/api/update/check',{headers:{'X-NIKA-Console-Token':tok}})).json();
+  try{const tok=await consoleToken();const r=await (await fetch(URL+'/api/update/check',{headers:{'X-NIKA-Console-Token':tok},signal:AbortSignal.timeout(10000)})).json();
    console.log('Update check:',r.status);
    if(showResult&&win){const msg=JSON.stringify(r.message||'Update check finished.');
     const dl=r.status==='update_available'&&r.download_url?JSON.stringify(r.download_url):'null';
@@ -128,8 +145,8 @@ else{
   // rc.68: if the console cookie is not in the session yet (fresh
   // start / cache purge), prime it from the console page and re-read,
   // so the update pop-up watcher never silently 401s forever.
-  if(!tok){try{await fetch(URL+'/');}catch{} tok=await consoleToken();}
-  const r=await fetch(URL+pathname,{method:method||'GET',
+  if(!tok){try{await fetch(URL+'/',{signal:AbortSignal.timeout(5000)});}catch{} tok=await consoleToken();}
+  const r=await fetch(URL+pathname,{method:method||'GET',signal:AbortSignal.timeout(15000),
    headers:{'X-NIKA-Console-Token':tok,'content-type':'application/json'},
    body:body===undefined?undefined:JSON.stringify(body)});
   const text=await r.text();let j=null;try{j=JSON.parse(text)}catch{}
@@ -204,7 +221,7 @@ else{
    try{fs.mkdirSync(dir,{recursive:true});}catch{}
    const err=await shell.openPath(dir);if(err)failNotice('Open Logs Folder failed',new Error(err+' ('+dir+')'));},
   exportDiagnostics:async()=>{try{const tok=await consoleToken();
-    const r=await fetch(URL+'/api/diagnostics/bundle',{headers:{'X-NIKA-Console-Token':tok}});
+    const r=await fetch(URL+'/api/diagnostics/bundle',{headers:{'X-NIKA-Console-Token':tok},signal:AbortSignal.timeout(30000)});
     if(!r.ok)throw new Error('HTTP '+r.status);
     const text=await r.text();
     const save=await dialog.showSaveDialog(win,{title:'Export Diagnostics',
@@ -258,7 +275,7 @@ else{
     buttons:['OK']});quitting=true;app.quit();return;}
   if(info&&info.url)URL=info.url.replace('127.0.0.1','localhost');
   // Wait until the core answers before showing the app window.
-  for(let i=0;i<50;i++){try{const r=await fetch(URL.replace('localhost','127.0.0.1')+'/healthz');if(r.ok)break;}catch{} await new Promise(r=>setTimeout(r,200));}
+  for(let i=0;i<50;i++){try{const r=await fetch(URL.replace('localhost','127.0.0.1')+'/healthz',{signal:AbortSignal.timeout(2000)});if(r.ok)break;}catch{} await new Promise(r=>setTimeout(r,200));}
   createWindow();
   watchUpdateProgress();
   if(info&&info.fallback){const old=info.existingHub&&info.existingHub.isHub;
@@ -278,7 +295,7 @@ else{
   checkUpdates(false);
   let healthFails=0,restarting=false;
   setInterval(async ()=>{ if(quitting||restarting)return;
-   try{const r=await fetch(URL.replace('localhost','127.0.0.1')+'/healthz');if(r.ok){healthFails=0;return;}throw new Error('health');}
+   try{const r=await fetch(URL.replace('localhost','127.0.0.1')+'/healthz',{signal:AbortSignal.timeout(5000)});if(r.ok){healthFails=0;return;}throw new Error('health');}
    catch(e){healthFails++;if(healthFails>=3){restarting=true;healthFails=0;
     try{const i2=await require('../src/server').start(+new URL(URL).port);if(i2&&i2.url)URL=i2.url.replace('127.0.0.1','localhost');}catch(e2){console.log('restart',e2.message);}
     restarting=false;}}},15000);

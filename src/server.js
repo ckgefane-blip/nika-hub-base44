@@ -1358,7 +1358,8 @@ async function probeModelHealth(reason='manual'){
       model health below and never touches the key's test/verification facts,
       so an automatic probe can never connect a provider. */
    if(!ms.length)checked++;
-   for(const m of ms){checked++;
+   let _yieldN=0;
+   for(const m of ms){checked++; if(++_yieldN%25===0)await new Promise(r=>setImmediate(r)); // rc.96: server runs in Electron main; yield so window never Not Responding
     HUB2.recordSpeed(db,m,null,latency,'health_listing');
     // Only chat models are red for chat-incompatibility; an embeddings/
     // image model is judged by the listing like any other model.
@@ -2738,6 +2739,9 @@ try{db.prepare("DELETE FROM settings WHERE k IN ('port','gateway_port','endpoint
 const DEFAULT_UPDATE_MANIFEST='https://github.com/ckgefane-blip/nika-hub-base44/releases/latest/download/update-manifest.json';
 const updateManifestUrl=()=>setting('update_manifest_url')||DEFAULT_UPDATE_MANIFEST;
 route('GET','/api/update/check',async(req,res)=>{const chk=await W.checkUpdate(APP_VERSION,updateManifestUrl());
+ /* rc.96: once this version is installed its "Update available" notice
+    auto-vanishes — no manual dismiss for an update already applied. */
+ HUB2.clearInstalledUpdateNotifications(db,APP_VERSION);
  const dismissed=setting('update_dismissed_version')||null;
  if(chk.status==='update_available'&&chk.latest!==dismissed)
   HUB2.notify(db,{kind:'update_available',title:'Update available: '+chk.latest,

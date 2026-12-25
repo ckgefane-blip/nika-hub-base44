@@ -877,7 +877,12 @@ document.addEventListener('click', function (e) {
     case 'clear-model-filters':
       ui.modelsQuery = ''
       ui.modelsProvider = 'all'
+      ui.modelsLimit = 100
       paint({ focus: '#modelSearch' })
+      break
+    case 'models-more':
+      ui.modelsLimit = (ui.modelsLimit || 100) + 200
+      paint()
       break
     case 'use-model-route': {
       const name = el.dataset.name
@@ -1661,6 +1666,7 @@ document.addEventListener('input', function (e) {
     paint({ focus: '#providerSearch' })
   } else if (id === 'modelSearch') {
     ui.modelsQuery = el.value
+    ui.modelsLimit = 100
     paint({ focus: '#modelSearch' })
   } else if (id === 'activitySearch') {
     ui.activityQuery = el.value
@@ -2136,13 +2142,16 @@ document.addEventListener('keydown', function (e) {
 
 /* Realtime Auto display: NIKA Hub Auto name is preserved, active model
    appended. Poll the live queue; update in place without a full repaint. */
+let autoPollBusy = false
 setInterval(function () {
+  if (document.hidden || autoPollBusy) return
+  autoPollBusy = true
   hubGet('/api/routing/queue').then(function (q) {
     if (!q || !q.auto_display_name) return
     D.autoDisplay = q.auto_display_name
     D.activeModel = q.active_model || null
     document.querySelectorAll('[data-auto-display]').forEach(function (el) { el.textContent = q.auto_display_name })
-  }).catch(function () {})
+  }).catch(function () {}).finally(function () { autoPollBusy = false })
 }, 15000)
 
 boot()
