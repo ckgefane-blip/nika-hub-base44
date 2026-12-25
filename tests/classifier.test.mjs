@@ -24,14 +24,14 @@ const SK = 'sk-' + 'a1'.repeat(10);
 const BEARER = 'Bearer ' + 'Ab3'.repeat(8);
 const PRIVKEY = '-----BEGIN ' + 'PRIVATE KEY-----';
 
-await t('version stays rc70 (branch fix, no install)', () =>
+await t('version stays rc83 (branch fix, no install)', () =>
   assert.equal(JSON.parse(fs.readFileSync(
-    path.join(ROOT, 'package.json'), 'utf8')).version, '1.0.0-rc.70'));
+    path.join(ROOT, 'package.json'), 'utf8')).version, '1.0.0-rc.87'));
 
 // ---- No finding -------------------------------------------------------
 const NO_FINDING = [
   ['plain hello', 'Hello'],
-  ['package version', 'pkg@1.0.0-rc.70'],
+  ['package version', 'pkg@1.0.0-rc.81'],
   ['prerelease version', 'react@18.3.1-beta.next'],
   ['retina file name', 'icon@2x.png'],
   ['sk inside a word', 'task-classification-rules'],
@@ -136,6 +136,27 @@ await t('boilerplate schema stays internal, genuine value restricted',
     assert.equal(cls({ system: 'api_key: ' + PW + '99',
       user: 'hi' }).classification, 'restricted');
   });
+await t('claude system-reminder email stays internal, genuine email confidential',
+  () => {
+    // Claude Desktop injects account/git context into user messages.
+    const injected = '<system-reminder>\nThe user email is ' +
+      'owner@example.com. Git user.email owner@example.com.\n' +
+      '</system-reminder>\nHello';
+    const r = cls({ user: injected });
+    assert.equal(r.classification, 'internal', JSON.stringify(r.findings));
+    assert.ok(!r.findings.some(f => f.rule_id === 'pii.email'));
+    // Genuine user-typed email outside a reminder still raises.
+    assert.equal(cls({ user: 'contact owner@example.com' }).classification,
+      'confidential');
+    assert.equal(cls({ user: injected + '\ncontact other@example.com' })
+      .classification, 'confidential');
+    // Secrets inside a reminder still raise to restricted.
+    assert.equal(cls({ user: '<system-reminder>api_key: ' + PW + '99' +
+      '</system-reminder> hi' }).classification, 'restricted');
+    // Tool outputs are genuine data: reminder wrapping does not exempt.
+    assert.equal(cls({ tool_outputs: [injected] }).classification,
+      'confidential');
+  });
 await t('explicit/unrecognised still fail closed', () => {
   assert.equal(cls({ user: 'Hello' }, 'confidential').classification,
     'confidential');
@@ -187,10 +208,12 @@ const up = `http://127.0.0.1:${upstream.address().port}/v1`;
   const now = new Date().toISOString();
   db.prepare('INSERT INTO providers VALUES(?,?,?,?,1,0,?)')
     .run('mockp', 'mockp', up, 'openai-compat', now);
+  /* Connected provider: the owner's explicit Connect recorded verified_at,
+     which is what routing requires. */
   db.prepare(`INSERT INTO provider_keys(id,provider_id,label,secret_enc,
-    capacity_class,enabled,created_at,model_scope)
-    VALUES('mockp-key','mockp','main',?,'free',1,?,'[]')`)
-    .run(C.enc(vkey, 'test-key-123456'), now);
+    capacity_class,enabled,created_at,model_scope,last_test_at,last_test_ok,verified_at)
+    VALUES('mockp-key','mockp','main',?,'free',1,?,'[]',?,1,?)`)
+    .run(C.enc(vkey, 'test-key-123456'), now, now, now);
   db.prepare(`INSERT INTO models(id,provider_id,upstream_id,display_name,
     capacity_class,context_limit,capabilities,approved,enabled,quality,
     speed,reliability,price_in,price_out,source,modality,created_at)

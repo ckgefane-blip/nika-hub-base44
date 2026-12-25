@@ -31,5 +31,5 @@ t('findings trace: rule/indices/count, no matched value',()=>{
  assert.equal(r.findings[0].rule_id,'pii.email');
  assert.equal(r.findings[0].count,1);
  assert.ok(!JSON.stringify(r.findings).includes('awore@example.com'));});
-t('version rc58',()=>assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT,'package.json'),'utf8')).version,'1.0.0-rc.70'));
+t('version rc58',()=>assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT,'package.json'),'utf8')).version,'1.0.0-rc.87'));
 console.log(`\n${pass} PASS, ${fail} FAIL`);process.exit(fail?1:0);

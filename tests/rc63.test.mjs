@@ -4,6 +4,7 @@
 import http from 'node:http'; import fs from 'node:fs'; import os from 'node:os';
 import path from 'node:path'; import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module'; import assert from 'node:assert';
+import { signedInHome } from './local-session.mjs';
 const require = createRequire(import.meta.url);
 const ROOT = path.join(path.dirname(new URL(import.meta.url).pathname), '..');
 const { openDb } = require(path.join(ROOT, 'src/db.js'));
@@ -14,7 +15,7 @@ async function t(n, fn) { try { await fn(); pass++; console.log('PASS', n); }
   catch (e) { fail++; console.log('FAIL', n, '-', e.message); } }
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
-await t('version rc63', () => assert.equal(JSON.parse(read('package.json')).version, '1.0.0-rc.70'));
+await t('version rc63', () => assert.equal(JSON.parse(read('package.json')).version, '1.0.0-rc.87'));
 await t('UI: reveal-once modal + copy + reload refresh', () => {
   const s = read('public/base44/gateway-api-live.js');
   assert.ok(s.includes('showTokenOnce') && s.includes('data-tok-copy'));
@@ -59,8 +60,8 @@ const up = `http://127.0.0.1:${upstream.address().port}/v1`;
   const db = openDb(path.join(data, 'nika.db')); const vkey = C.vaultKey(data);
   const now = new Date().toISOString();
   db.prepare('INSERT INTO providers VALUES(?,?,?,?,1,0,?)').run('particle', 'particle', up, 'openai-compat', now);
-  db.prepare(`INSERT INTO provider_keys(id,provider_id,label,secret_enc,capacity_class,enabled,created_at,model_scope)
-    VALUES('particle-key','particle','main',?,'free',1,?,'[]')`).run(C.enc(vkey, 'test-key-123456'), now);
+  db.prepare(`INSERT INTO provider_keys(id,provider_id,label,secret_enc,capacity_class,enabled,created_at,model_scope,last_test_at,last_test_ok,verified_at)
+    VALUES('particle-key','particle','main',?,'free',1,?,'[]',?,1,?)`).run(C.enc(vkey, 'test-key-123456'), now, now, now);
   db.prepare(`INSERT INTO models(id,provider_id,upstream_id,display_name,capacity_class,context_limit,
     capabilities,approved,enabled,quality,speed,reliability,price_in,price_out,source,modality,created_at)
     VALUES('particle/gpt-oss-120b','particle','gpt-oss-120b','gpt-oss-120b','free',128000,
@@ -81,9 +82,9 @@ for (let i = 0; i < 60; i++) {
   try { const r = await fetch(`http://127.0.0.1:${hubPort}/healthz`); if (r.ok) break; } catch {}
   await new Promise(r => setTimeout(r, 250));
 }
-const pageRes = await fetch(`http://127.0.0.1:${hubPort}/`);
-const page = await pageRes.text();
-const ccookie = (pageRes.headers.get('set-cookie') || '').split(';')[0];
+const home = await signedInHome(`http://127.0.0.1:${hubPort}`);
+const page = home.html;
+const ccookie = home.consoleCookie || home.session || '';
 const api = async (p, body, method = 'POST') => {
   const r = await fetch(`http://127.0.0.1:${hubPort}` + p, { method,
     headers: { 'Content-Type': 'application/json', Cookie: ccookie },

@@ -1,7 +1,8 @@
 'use strict';
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {openDb,id,now,seedDefaults,TABLES}=require('./db');const {seedCatalog,getKeyUrl,searchTerms}=require('./catalog');
-const C=require('./core');const GW=require('./gateway');const D=require('./discovery');const W=require('./wave4');const W5=require('./wave5');const AC=require('./autoclients');const PORTLIB=require('./port');const H=require('./hero');const B44=require('./base44');const P567=require('./phase567');const HUB2=require('./hub2');
+const C=require('./core');const GW=require('./gateway');const D=require('./discovery');const W=require('./wave4');const W5=require('./wave5');const AC=require('./autoclients');const PORTLIB=require('./port');const H=require('./hero');const B44=require('./base44');const REDESIGN=require('./redesign');const P567=require('./phase567');const HUB2=require('./hub2');const LIFE=require('./lifecycle');const CF=require('./cloudflare');
+const LOCAL_AUTH=require('./localauth');const WEBAUTHN=require('./webauthn');const AUTHPAGE=require('./authpage');
 const APP_VERSION=(()=>{try{return require('../package.json').version}catch{return 'Unknown'}})();
 const CS=require('./clientstatus');const PIN=require('./pinned');
 /* rc.60 gateway process identity: distinguishes a stale last-request
@@ -24,6 +25,10 @@ try{const marker=path.join(DATA,'pending-restore.json');
   console.log('Staged restore NOT applied:',e.message);}
 const db=openDb(path.join(DATA,'nika.db'));seedCatalog(db);W5.seedSuites(db,id,now);
 try{HUB2.ensureSchema(db);}catch(e){console.log('hub2 schema:',e.message);}
+/* rc.77 local owner account: additive tables in the SAME database (no new
+   file, no reset), so an rc.76 install keeps every provider key, vault entry
+   and setting it already had. */
+try{LOCAL_AUTH.ensureSchema(db);}catch(e){console.log('local auth schema:',e.message);}
 // Wave 3 restart recovery: a request still 'running' at startup was interrupted
 // by a crash/kill. Mark it truthfully — never leave it looking in-flight or ok,
 // and never charge for it (ledger/quota are only written on upstream success).
@@ -131,7 +136,13 @@ function reservedUsd(){const t=Date.now();
   return db.prepare('SELECT COALESCE(SUM(amount),0)s FROM paid_reservations').get().s;}
  catch{return [...paidReservations.values()].reduce((a,v)=>a+v.amount,0);}}
 function isPaidish(model){const cls=GW.effectiveClass(model);
- return cls==='paid'||(cls==='limited_time_paid'&&GW.costUsd(model,1000,1000)>0); // owner-classified limited-time credits draw at $0; known positive cost counts to ceiling
+ // Unified with router2 canBill (hub2.buildCandidate): only provably-free
+ // (free/local, or limited_time_paid with known $0 prices) cannot bill.
+ // Limited/unknown-price models can bill -> PAID_OFF at $0 ceiling, so
+ // candidateStages, exact reasons and router2 can never disagree.
+ if(cls==='free'||cls==='local')return false;
+ const priceKnown=model.price_in!==null&&model.price_in!==undefined||model.price_out!==null&&model.price_out!==undefined;
+ return !(cls==='limited_time_paid'&&priceKnown&&(model.price_in||0)===0&&(model.price_out||0)===0);
 }function paidAllowed(model,estIn=0,estOut=0){
  if(!isPaidish(model))return true;
  const ceiling=+setting('paid_ceiling_usd')||0;
@@ -199,7 +210,22 @@ async function runAutoClients(reason){if(autoRunning)return null;
   console.log('Auto clients ('+reason+'):',JSON.stringify(out.summary));return out;}
  catch(e){console.log('Auto clients failed:',e.message);return null;}
  finally{autoRunning=false;}}
+/* Coding-agent lifecycle, steps 1 and 2 only: at Hub startup (and on the
+   periodic pass) the Hub detects the supported agents on this PC and registers
+   the rows the console lists them under. It never writes a token, a config
+   file or an endpoint for a detected agent — configuration is the owner's own
+   Configure action on that agent, and a verified connection is only ever a
+   successful request through the Hub. */
+function detectClients(reason){
+ try{const out=AC.detectAndRegister(db,clientStateOpts());
+  db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('clients_detect_state',
+   JSON.stringify({at:now(),reason,detected:out.detected,registered:out.registered,newly_registered:out.newly_registered}));
+  audit('system','clients.detect',reason,JSON.stringify({detected:out.detected.length,registered:out.registered.length,new:out.newly_registered.length}));
+  return out;}catch(e){console.log('Client detection failed:',e.message);return null;}}
 function approvedModels(){return db.prepare('SELECT * FROM models WHERE approved=1 AND enabled=1 ORDER BY capacity_class,display_name').all();}
+/* Truthful connection count for every dashboard figure: the lifecycle's
+   Connected state only, never "has an enabled key" or "is enabled". */
+function connectedProviders(){try{return LIFE.list(db).filter(p=>p.state==='connected').length}catch{return 0}}
 function hasUsableApprovedModel(){try{return approvedModels().some(m=>providerEnabled(m)&&hasUsableKey(m))}catch{return approvedModels().length>0}}
 function hasProviderKey(){return db.prepare('SELECT COUNT(*)c FROM provider_keys WHERE enabled=1').get().c>0;}
 function clientHandshakes(){const out={};
@@ -221,12 +247,19 @@ function modelEntry(m){const pool=db.prepare('SELECT * FROM capacity_pools WHERE
 // speed, enabled and created_at survive a re-add/re-connect.
 function upsertProvider(pid,name,baseUrl,kind,enabled,terms){
  const ex=db.prepare('SELECT * FROM providers WHERE id=?').get(pid);
- if(ex)db.prepare('UPDATE providers SET name=?,base_url=?,kind=?,enabled=?,terms_reviewed=? WHERE id=?')
-  .run(name||ex.name,baseUrl||ex.base_url,kind||ex.kind,
-   enabled===null||enabled===undefined?ex.enabled:(enabled?1:0),
-   terms===null||terms===undefined?ex.terms_reviewed:(terms?1:0),pid);
- else db.prepare('INSERT INTO providers VALUES(?,?,?,?,?,?,?)')
-  .run(pid,name,baseUrl,kind||'openai-compat',enabled?1:0,terms?1:0,now());
+ const on=enabled===null||enabled===undefined?(ex?ex.enabled:0):(enabled?1:0);
+ /* Data-terms consent is never set or cleared here: connecting, re-testing
+  * or re-adding a provider must not zero terms_reviewed or invent an
+  * approval. Only the Data terms control (approveTerms) writes it. The one
+  * exception is an endpoint change, which flags the approval for
+  * re-confirmation (suspended, public-only) in hub2. */
+ if(ex){const nextUrl=baseUrl||ex.base_url;
+  try{HUB2.flagTermsForBaseUrlChange(db,pid,ex.base_url,nextUrl);}catch{}
+  db.prepare('UPDATE providers SET name=?,base_url=?,kind=?,enabled=? WHERE id=?')
+  .run(name||ex.name,nextUrl,kind||ex.kind,on,pid);}
+ else db.prepare(`INSERT INTO providers(id,name,base_url,kind,enabled,terms_reviewed,created_at)
+   VALUES(?,?,?,?,?,0,?)`)
+  .run(pid,name,baseUrl,kind||'openai-compat',on,now());
  return db.prepare('SELECT * FROM providers WHERE id=?').get(pid);}
 function upsertModel(f){
  const ex=db.prepare('SELECT * FROM models WHERE id=?').get(f.id);
@@ -259,11 +292,14 @@ function keysForModel(model){
 function keyForModel(model){return keysForModel(model)[0]||null;}
 function hasUsableKey(model){
  const any=db.prepare('SELECT COUNT(*)c FROM provider_keys WHERE provider_id=?').get(model.provider_id).c;
- if(!any)return true; // local / keyless provider
+ /* No stored key is only acceptable for a genuinely keyless provider (local
+    runtime or an auth-less preset). Catalogue presence is never a credential. */
+ if(!any)return LIFE.keyless(db,model.provider_id);
  return keysForModel(model).length>0;}
 function providerEnabled(model){
- const prov=db.prepare('SELECT enabled FROM providers WHERE id=?').get(model.provider_id);
- return !prov||prov.enabled===1;}
+ /* Routing eligibility is the lifecycle's Connected state, never catalogue
+    presence: only an enabled provider with verified credentials routes. */
+ return LIFE.routingEligible(db,model.provider_id);}
 
 /* rc64 genuine incremental upstream streaming: parse SSE as it arrives,
    forward text deltas immediately (commit point = first delta), and
@@ -325,23 +361,32 @@ async function upstreamRaw(model,opts={}){
   const buf=Buffer.from(await r.arrayBuffer());
   const text=buf.toString('utf8');
   let json=null;try{json=JSON.parse(text)}catch{}
-  if(!(r.status>=200&&r.status<300)){const msg=json?.error?.message||json?.message||text.slice(0,300)||('upstream '+r.status);
+  if(!(r.status>=200&&r.status<300)){const msg=(()=>{const cf=CF.cfErrors(json);if(cf)return cf;
+    const e=json?.error;let base=(typeof e==='string'?e:e?.message)||json?.message||'';
+    const meta=e&&typeof e==='object'?e.metadata:null;
+    let raw=meta?.raw;if(typeof raw==='string'){try{const rj=JSON.parse(raw);raw=rj?.error?.message||rj?.message||raw;}catch{}}
+    const detail=[meta?.provider_name?'via '+meta.provider_name:null,
+      e&&typeof e==='object'&&e.code?'code '+e.code:null,
+      raw&&String(raw)!==String(base)?String(raw).slice(0,300):null].filter(Boolean).join(' · ');
+    if(base&&detail&&!/provider returned error/i.test(base))return base+' ('+detail+')';
+    if(detail)return (base?base+': ':'')+detail;
+    return base||text.slice(0,300)||('upstream '+r.status);})();
    const quota=/quota|rate.?limit|insufficient|exceeded|billing|credit|balance/i.test(msg);
    // Model-incompatible 400/404/422 (live rc.27: "This model only supports
    // Interactions API" INVALID_ARGUMENT) is the MODEL's fault, not the
    // user's: fail over to the next queued candidate and demote this model.
-   const modelBad=/only supports|not supported for|unsupported model|does not support|interactions api|invalid model|model not found|no such model|unknown model|not a chat model/i.test(msg)
-    &&[400,404,422].includes(r.status);
+   const modelBad=/only supports|not supported for|unsupported model|does not support|interactions api|invalid model|model not found|no such model|unknown model|not a chat model|model.{0,40}(not entitled|not authorized|not available|access denied)/i.test(msg)
+    &&[400,403,404,422].includes(r.status);
    const ra=r.headers.get('retry-after')||r.headers.get('x-ratelimit-reset-requests')||r.headers.get('x-ratelimit-reset');
    const bodyDelay=(text.match(/retryDelay"?\s*[:=]\s*"?([0-9.]+)s/i)||text.match(/retry in ([0-9.]+)\s*s/i)||[])[1];
    throw Object.assign(new Error(msg),{status:r.status,
     retry_after:bodyDelay?Math.max(1,Math.ceil(+bodyDelay)):ra?(Number.isFinite(+ra)?+ra:Math.max(1,Math.round((Date.now()<1e12?0:0)+(Date.parse(ra)-Date.now())/1000)||60)):null,
     key_id:key?key.id:null,
     code:modelBad?'model_incompatible':undefined,model_incompatible:modelBad,
-    // 401/403 = this key, 400/404/422 = this model: walk keys, then models.
+    // 401 is always authentication. A 403 is provider-wide only when the response explicitly identifies an invalid/expired credential; other 403s must allow model/provider failover.
     retryable:[400,401,402,403,404,408,409,422,429].includes(r.status)
      ||r.status>=500||quota||modelBad,
-    auth_error:r.status===401||r.status===403,
+    auth_error:r.status===401||(r.status===403&&/(invalid|incorrect|expired|revoked).{0,40}(api[ -]?key|token|credential)|(api[ -]?key|token|credential).{0,40}(invalid|incorrect|expired|revoked)|authentication failed|unauthenticated/i.test(msg)),
     quota_exhausted:r.status===402||(quota&&r.status!==429)});}
   return {status:r.status,headers:r.headers,buffer:buf,text,json,key_id:key?key.id:null};}
  catch(e){ // network drop / timeout / DNS: walk around to next queued model
@@ -386,6 +431,30 @@ function quotaExhausted(m){const pool=poolFor(m.id);if(!pool)return false;
  const w=db.prepare('SELECT * FROM quota_windows WHERE pool_id=?').all(pool.id);
  return w.some(x=>x.limit_v!==null&&x.used>=x.limit_v&&(!x.reset_at||Date.parse(x.reset_at)>Date.now()));}
 function externalPaused(){return setting('external_routing_paused')==='1';}
+// Owner policy for CONFIDENTIAL traffic when no local model can answer.
+// 'local_only' (the default) is the fail-closed law: confidential and
+// restricted content never leaves this machine. 'approved_cloud' is an
+// explicit owner choice that lets CONFIDENTIAL content (PII, financial,
+// health) use the owner's own approved providers; RESTRICTED content
+// (credentials, keys) stays local-only under either policy.
+const CONFIDENTIAL_POLICIES=['local_only','approved_cloud'];
+function confidentialRouting(){const v=String(setting('confidential_routing')||'local_only');
+ return CONFIDENTIAL_POLICIES.includes(v)?v:'local_only';}
+const termsControlText=()=>HUB2.TERMS_CONTROL;
+const termsBlockedMessage=(classification)=>'Internal material only goes to a local model or a provider you approved for data terms, and no such provider is eligible for this '+(classification||'internal')+' request. Approve one in '+termsControlText()+', or send this as public. Nothing was sent to an unapproved provider.';
+function localOnlyEnforced(classification){
+ if(!C.localOnly(classification))return false;
+ if(classification==='restricted')return true;
+ return confidentialRouting()!=='approved_cloud';}
+// Redacted reason a request reached a local-only class: rule id and part
+// only — never the matched value.
+function classificationReason(trace){
+ const f=(trace&&trace.findings)||[];
+ if(!f.length)return trace&&trace.floor?'floor '+trace.floor
+  :'declared '+String((trace&&trace.classification)||'confidential');
+ const r=f[0];
+ return r.rule_id+' in '+(r.part||'content')+
+  (r.message_index===null||r.message_index===undefined?'':' message '+(r.message_index+1));}
 function chainFor(reqModel){if(!reqModel||!reqModel.startsWith('auto:'))return null;
  const name=reqModel.slice(5);
  try{if(JSON.parse(setting('chain_disabled')||'[]').includes(name))return null;}catch{}
@@ -463,6 +532,7 @@ function claudeDiscoveryEntry(m){
 // yellow health are always routable.
 function candidateStages(reqModel,classification,profile,modality='chat',est={}){
  reqModel=aliasModel(reqModel);profile=aliasModel(profile);
+ classification=HUB2.normalizeTermsClass(classification);
  const excluded={};const bump=(k,n)=>{if(n>0)excluded[k]=(excluded[k]||0)+n;};
  const stage=(ms,k,keep)=>{const out=ms.filter(keep);bump(k,ms.length-out.length);return out;};
  const all=approvedModels();
@@ -471,9 +541,22 @@ function candidateStages(reqModel,classification,profile,modality='chat',est={})
  ms=stage(ms,'no_usable_key',m=>hasUsableKey(m));
  if(modality==='chat')ms=stage(ms,'chat_incompatible',m=>!H.chatIncompatible(m));
  const chain=chainFor(reqModel);
- if(C.localOnly(classification)||externalPaused()||reqModel==='auto:private')
-  ms=stage(ms,C.localOnly(classification)?'local_only':'external_paused',
+ const clsLocalOnly=localOnlyEnforced(classification);
+ if(clsLocalOnly||externalPaused()||reqModel==='auto:private')
+  ms=stage(ms,clsLocalOnly?'local_only':'external_paused',
    m=>GW.effectiveClass(m)==='local');
+ /* THE data-terms gate — the single point every inference path passes
+  * (chat in legacy/shadow/new, embeddings, every modality, fusion panel
+  * and judge, Quality Lab), because they all build candidates here.
+  * Public: any provider. Internal: local or owner-approved. Confidential:
+  * local-only above, or approved-or-local when the owner chose
+  * approved_cloud. Restricted: local only, approval never opens it.
+  * It is a HARD stage: last-resort soft-state recovery can never cross it. */
+ const termsApproved=HUB2.termsApprovedSet(db);
+ const confRouting=confidentialRouting();
+ ms=stage(ms,'provider_terms_not_approved',m=>HUB2.termsAllows(classification,
+  {local:GW.effectiveClass(m)==='local',approved:termsApproved.has(m.provider_id),
+   confidentialRouting:confRouting}));
  // Specific chat model name -> preference + auto mapping (see above).
  // Other modalities keep exact scope.
  const specific=modality==='chat'&&reqModel&&!reqModel.startsWith('auto:')
@@ -515,9 +598,8 @@ function candidateStages(reqModel,classification,profile,modality='chat',est={})
    {profile:specific?'auto:free-first':(profile||reqModel),
    expiresFor:m=>poolFor(m.id)?.expires_at||null})
   .map(m=>({...m,expires_at:poolFor(m.id)?.expires_at||null}));
- if(isAuto){
-  const hr={green:0,unknown:1,yellow:2,red:3};
-  ranked.sort((a,b)=>(hr[H.healthStatus(db,a.id)]??1)-(hr[H.healthStatus(db,b.id)]??1));}
+ // Free-rank order stands: health/proof is already inside the score;
+ // a health-only resort would bury smarter free models (owner: 634 models).
  // Exact requested model first when it is itself primary-eligible;
  // in last-resort tier health order stands (failover walks the rest).
  const exactPrimary=!!specific&&primary.some(m=>m.id===specific);
@@ -525,10 +607,44 @@ function candidateStages(reqModel,classification,profile,modality='chat',est={})
   if(i>0){const [m]=ranked.splice(i,1);ranked.unshift(m);}}
  const list=ranked; // rc.52: degraded_mode never truncates failover pool
  return {list,approved:all.length,excluded,last_resort:lastResort,
+  terms_excluded:excluded.provider_terms_not_approved||0,
   soft_excluded:lastResort?softCounts:{},classification,
   requested_model:reqModel||null,
   mapped_to_auto:!!specific&&!exactPrimary,
   exact_requested_eligible:exactPrimary};}
+/* Exact reason one model cannot serve this chat request, or null. Mirrors
+   candidateStages hard+soft stages so refusals never say only 'ineligible'. */
+function exactIneligibleReason(m,classification){
+ if(!m)return {code:'unknown_model',message:'model not found in Hub'};
+ if(!m.approved||!m.enabled)return {code:'not_approved',message:'model is not approved/enabled in Hub'};
+ if(!H.modalitiesOf(m).includes('chat')||H.chatIncompatible(m))return {code:'non_chat',message:'not a chat model ('+H.modalityOf(m)+')'};
+ if(!providerEnabled(m))return {code:'provider_not_connected',message:'provider is not connected/verified for routing'};
+ if(!hasUsableKey(m))return {code:'no_usable_key',message:'no usable API key (missing, disabled, or cooling down)'};
+ if((localOnlyEnforced(classification)||externalPaused())&&GW.effectiveClass(m)!=='local')
+  return {code:'local_only',message:externalPaused()?'external routing is paused by owner':'classification is local-only'};
+ if(!HUB2.termsAllows(classification,{local:GW.effectiveClass(m)==='local',
+   approved:HUB2.termsOf(db,m.provider_id).approved_internal===1,confidentialRouting:confidentialRouting()}))
+  return {code:'provider_terms_not_approved',message:'provider data terms not approved for '+classification+' material'};
+ if(!paidAllowed(m,1000,512))return {code:'paid_over_ceiling',message:'paid model blocked by paid ceiling ($'+(+setting('paid_ceiling_usd')||0)+'/month) or unknown price'};
+ const circ=W.circuits(db)[m.provider_id];
+ if(circ?.benched)return {code:'provider_benched',message:'provider is benched by owner'};
+ if(H.modelOverrides(db)[m.id]==='exclude')return {code:'owner_excluded',message:'excluded by owner routing override'};
+ if(quotaExhausted(m))return {code:'quota_exhausted',message:'quota exhausted or capacity expired'};
+ if(W.circuitOpen(db,m.provider_id))return {code:'circuit_open',message:'provider circuit open after failures'};
+ const cd=H.modelCooldownUntil(db,m.id);
+ if(cd)return {code:'model_cooldown',message:'model cooling down after rate limit/failure until '+new Date(cd.until).toISOString()};
+ if(H.healthStatus(db,m.id)==='red'&&H.modelOverrides(db)[m.id]!=='include')
+  return {code:'health_red',message:'health red (failing checks): '+(H.healthOf(db,m.id).reason||'unknown')};
+ const rs=HUB2.routeState(db,m.id);
+ if(rs){
+  if(/subscription/i.test(String(rs.last_error||'')))
+   return {code:'subscription_required',message:'provider requires a subscription for this model (last upstream error: '+String(rs.last_error).slice(0,160)+')'};
+  if(rs.suspect)return {code:'router_suspect',message:'router SUSPECT — upstream previously rejected this model as unsupported'+(rs.last_error?': '+String(rs.last_error).slice(0,160):'')};
+  if(rs.dead)return {code:'route_dead',message:'route marked dead after upstream failures'+(rs.last_error?': '+String(rs.last_error).slice(0,160):'')};
+  if(rs.exhausted)return {code:'quota_exhausted',message:'route quota/budget exhausted'};
+  if(rs.blocked_until&&rs.blocked_until>Date.now())return {code:'pair_blocked',message:'provider/model pair temporarily blocked after failures'};
+  if(rs.cooled_until&&rs.cooled_until>Date.now())return {code:'cooled',message:'provider cooling down after rate limit until '+new Date(rs.cooled_until).toISOString()};}
+ return null;}
 function candidates(reqModel,classification,profile,modality='chat',est={}){
  return candidateStages(reqModel,classification,profile,modality,est).list;}
 function consumeQuota(model,tokens){const pool=poolFor(model.id);
@@ -570,6 +686,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
  const classDetail=classificationDetailFor(client,b.nika?.classification||b.classification,
   C.requestParts(canon),req.headers['x-nika-classification']);
  const classification=classDetail.classification;
+ const clsLocalOnly=localOnlyEnforced(classification);
  const budgetBlock=W5.budgetCheck(db,client);
  if(budgetBlock)return ierr(res,429,budgetBlock.code,budgetBlock.message,{request_id:rid,retryable:false});
  const profile=(b.model?.startsWith('auto:')||b.model==='claude-hub-auto')?aliasModel(b.model):client.profile;
@@ -600,7 +717,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
     ?HUB2.classifyGoal(b.nika?.goal||b.nika?.intent,
       [...canon.messages].reverse().find(m=>m.role==='user')?.content||''):null;
   if(goalInfo)b._goal=goalInfo;
-  const ordered2=HUB2.order(db,cands,{classification,reqModel:b.model,profile,body:b,
+  const ordered2=HUB2.order(db,cands,{classification,confidentialRouting:confidentialRouting(),reqModel:b.model,profile,body:b,
    est:est2,overrides:H.modelOverrides(db),healthOf:mid=>H.healthOf(db,mid),
    poolFor,ceilingUsd:+setting('paid_ceiling_usd')||0,spentUsd:paidSpentUsd()+reservedUsd(),
    exactId,fallbackAllowed,brainScores:HUB2.brainScores(),
@@ -621,17 +738,26 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
      {request_id:rid,eligibility:{exact_model:exactId,modality:H.modalityOf(exactRow),classification}});}
    releasePaid(reservation.id);
    db.prepare("INSERT INTO requests(id,client_id,requested_model,classification,status,modality,error,latency_ms,created_at,hub_version,boot_id) VALUES(?,?,?,?,?,'chat',?,?,?,?,?)").run(rid,client.client_id,b.model,classification,'blocked','blocked: see eligibility in response / Activity',Date.now()-started,now(),APP_VERSION,BOOT_ID);
+   if(exactRow&&!HUB2.termsAllows(classification,{local:GW.effectiveClass(exactRow)==='local',
+     approved:HUB2.termsOf(db,exactRow.provider_id).approved_internal===1,
+     confidentialRouting:confidentialRouting()})&&!clsLocalOnly)
+    return ierr(res,403,'provider_terms_not_approved',
+     'Exact model '+exactId+' belongs to a provider you have not approved for data terms, so this '+classification+' request was not sent to it and no substitute was used. Approve it in '+termsControlText()+', allow fallback (nika.allow_fallback), or send this as public.',
+     {request_id:rid,eligibility:{approved:stages.approved,excluded:stages.excluded,
+      router_rejected:routerRejected,classification,requested_model:b.model,
+      exact_model:exactId,provider:exactRow.provider_id}});
+   const exactReason=exactIneligibleReason(exactRow,classification)
+    ||{code:'router_rejected',message:'rejected by router: '+JSON.stringify(routerRejected.filter(r=>r.id===exactId||r.model_id===exactId).map(r=>r.reason))};
    return ierr(res,403,'exact_model_unavailable',
-    'Exact model '+exactId+' is not eligible right now and no substitute was used. Allow fallback (nika.allow_fallback) to route to another model.',
+    'Exact model '+exactId+' is not eligible right now: '+exactReason.message+'. No substitute was used. Allow fallback (nika.allow_fallback) to route to another model.',
     {request_id:rid,eligibility:{approved:stages.approved,excluded:stages.excluded,
      router_rejected:routerRejected,classification,requested_model:b.model,
-     exact_model:exactId,paid_ceiling_usd:+setting('paid_ceiling_usd')||0}});}
-  if(routerMode==='new'&&classification==='internal'&&!cands.length&&routerRejected.length&&routerRejected.every(r=>r.reason==='TERMS_NOT_APPROVED')){
+     exact_model:exactId,exact_reason:exactReason,paid_ceiling_usd:+setting('paid_ceiling_usd')||0}});}
+  if(!cands.length&&routerRejected.length&&routerRejected.every(r=>r.reason==='TERMS_NOT_APPROVED')&&!clsLocalOnly){
    releasePaid(reservation.id);
-   db.prepare("INSERT INTO requests(id,client_id,requested_model,classification,status,modality,error,latency_ms,created_at,hub_version,boot_id) VALUES(?,?,?,?,?,'chat',?,?,?,?,?)").run(rid,client.client_id,b.model,classification,'blocked','blocked: see eligibility in response / Activity',Date.now()-started,now(),APP_VERSION,BOOT_ID);
-   return ierr(res,403,'provider_terms_not_approved',
-    'Internal material only goes to providers you approved for data terms. Approve a provider in Providers, or send this as public.',
-    {request_id:rid,eligibility:{router_rejected:routerRejected,classification}});}
+   db.prepare("INSERT INTO requests(id,client_id,requested_model,classification,status,modality,error,latency_ms,created_at,hub_version,boot_id) VALUES(?,?,?,?,?,'chat',?,?,?,?,?)").run(rid,client.client_id,b.model,classification,'blocked','provider_terms_not_approved',Date.now()-started,now(),APP_VERSION,BOOT_ID);
+   return ierr(res,403,'provider_terms_not_approved',termsBlockedMessage(classification),
+    {request_id:rid,eligibility:{router_rejected:routerRejected,classification,excluded:stages.excluded}});}
  }
  // Sticky session: keep a conversation on the model that served it (if still eligible)
  const sessionId=req.headers['x-nika-session']||b.nika?.session_id;
@@ -640,9 +766,19 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
    const i=cands.findIndex(m=>m.id===st.model_id);if(i>0){const [m]=cands.splice(i,1);cands.unshift(m);}}}
  db.prepare("INSERT INTO requests(id,client_id,requested_model,classification,status,modality,created_at,hub_version,boot_id) VALUES(?,?,?,?,?,'chat',?,?,?)").run(rid,client.client_id,b.model,classification,'running',now(),APP_VERSION,BOOT_ID);
  if(!cands.length){releasePaid(reservation.id);const elig={approved:stages.approved,excluded:stages.excluded,router_rejected:routerRejected,classification,classification_trace:classDetail,requested_model:b.model||null,paid_ceiling_usd:+setting('paid_ceiling_usd')||0};
-  db.prepare("UPDATE requests SET status='blocked',error=?,latency_ms=? WHERE id=?").run((C.localOnly(classification)?'classification_blocked':'no_eligible_model')+' | eligibility '+JSON.stringify(elig),Date.now()-started,rid);
+  const termsBlocked=!clsLocalOnly&&!externalPaused()&&stages.terms_excluded>0
+   &&['internal','confidential'].includes(classification);
+  const blockedCode=clsLocalOnly||externalPaused()?'classification_blocked'
+   :termsBlocked?'provider_terms_not_approved':'no_eligible_model';
+  db.prepare("UPDATE requests SET status='blocked',error=?,latency_ms=? WHERE id=?").run(blockedCode+' | eligibility '+JSON.stringify(elig),Date.now()-started,rid);
   try{db.prepare('INSERT INTO request_attempts VALUES(?,?,?,?,?,?,?,?)').run(id(),rid,null,b.model,'blocked',JSON.stringify(elig).slice(0,900),Date.now()-started,now());}catch{}
-  return ierr(res,C.localOnly(classification)||externalPaused()?403:503,externalPaused()&&!C.localOnly(classification)?'classification_blocked':C.localOnly(classification)?'classification_blocked':'no_eligible_model',externalPaused()&&!C.localOnly(classification)?'External routing is paused by the owner. Only local models may answer until resumed.':C.localOnly(classification)?'Confidential/restricted is local-only and no eligible local model is available. Fail-closed.':'No eligible approved model. Exclusion reasons are in error.eligibility.excluded (approved='+stages.approved+').',{request_id:rid,eligibility:elig});}
+  const blockedMsg=termsBlocked?termsBlockedMessage(classification)
+   :clsLocalOnly
+   ?'Confidential/restricted is local-only and no eligible local model is available. Fail-closed — raised by '+classificationReason(classDetail)+'. Add a local model, or allow confidential traffic to your approved providers in Settings → Privacy.'
+   :externalPaused()
+    ?'External routing is paused by the owner. Only local models may answer until resumed.'
+    :'No eligible approved model. Exclusion reasons are in error.eligibility.excluded (approved='+stages.approved+').';
+  return ierr(res,blockedCode==='no_eligible_model'?503:403,blockedCode,blockedMsg,{request_id:rid,eligibility:elig});}
  let messages=canon.messages;
  let compressed=0;
  if(b.nika?.compress||setting('compression')==='1'){const c=C.compressMessages(messages);messages=c.messages;compressed=c.tokens_saved;
@@ -700,7 +836,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
    H.setModelHealth(db,m,{status:'green',proof:'inference',latency_ms:Date.now()-t0,reason:'Live — answered a real request'});
    HUB2.recordSpeed(db,m,ttftMs,Date.now()-t0,'inference');
    HUB2.recordOutcome(db,m,true);
-   HUB2.brainOutcome({id:rid+':'+m.id,providerId:m.provider_id,modelId:m.id,
+   HUB2.brainOutcome({id:rid+':'+m.id+':'+ki,providerId:m.provider_id,modelId:m.id,
     status:200,latencyMs:Date.now()-t0});
    if(leases.length){const u=GW.normalizeResult(j).usage;
     HUB2.settle(db,leases,'success',u.total_tokens||null);leases=[];}
@@ -709,7 +845,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
    return {m,j,latency:Date.now()-t0};}
   catch(e){C.banditUpdate(db,m.id,false,Date.now()-t0);if(!clientGone&&!e.model_incompatible&&e.status!==429)W.circuitRecord(db,m.provider_id,false,{threshold:+setting('circuit_threshold')||3,cooldownMs:+setting('circuit_cooldown_ms')||60000});
    if(!clientGone){failedAttempts.push({model_id:m.id,provider:m.provider_id,
-     status:e.status||null,quota_exhausted:!!e.quota_exhausted,
+     status:e.status||null,auth_error:!!e.auth_error,quota_exhausted:!!e.quota_exhausted,
      model_incompatible:!!e.model_incompatible,error:String(e.message).slice(0,200),
      circuit_open:W.circuitOpen(db,m.provider_id)});
     // Provider says quota/billing is exhausted: mark the pool exhausted so
@@ -733,12 +869,20 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
       committed:!!e.committed},{request:{estIn:Math.ceil(text.length/4),
       maxOut:b.max_tokens||b.max_output_tokens||512}});
     HUB2.persistFailure(db,m,verdict);
-    HUB2.brainEvent({type:'error',status:e.status||null,code:e.code||null,
+    // Failure outcomes feed Brain learning (reliability discriminates);
+    // brainOutcome is a no-op while Brain is off/paused. Bad-request
+    // (400/422) is the request's fault and client-gone is neither, so
+    // neither penalises the route. Same id as the success outcome and
+    // the diagnosis event, so one attempt is counted once.
+    if(e.status!==400&&e.status!==422)
+     HUB2.brainOutcome({id:rid+':'+m.id+':'+ki,providerId:m.provider_id,modelId:m.id,
+      status:e.status||0,latencyMs:Date.now()-t0});
+    HUB2.brainEvent({type:'error',id:rid+':'+m.id+':'+ki,status:e.status||null,code:e.code||null,
      message:String(e.message).slice(0,200),providerId:m.provider_id,
      modelId:m.id,keyId:e.key_id||null});}
    lastKeyErr=e;
    // Next key for same model on auth/quota/rate-limit; else next model.
-   if(ki+1<keys.length&&!clientGone&&(e.auth_error||e.quota_exhausted||e.status===429))continue;
+   if(ki+1<keys.length&&!clientGone&&(e.auth_error||e.quota_exhausted||e.status===403||e.status===429))continue;
    if(leases.length){HUB2.settle(db,leases,clientGone?'cancelled':'failure');leases=[];}
    throw e;}}
   if(leases.length)HUB2.settle(db,leases,'failure');
@@ -778,7 +922,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
        incompatible, bucket full) walk to the next candidate without
        burning the generic attempt budget — Auto must reach a working
        model ranked behind several failing ones. */
-    else if(![400,402,404,408,409,422,429].includes(e.status)
+    else if(![400,402,403,404,408,409,422,429].includes(e.status)
       &&!e.quota_exhausted&&!e.model_incompatible
       &&e.code!=='bucket_full')nonAuthAttempts++;
     if(e.committed||streamState.committed)break;
@@ -807,7 +951,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
    try{res.write(`event: ${format==='messages'?'error':'nika.error'}\ndata: ${JSON.stringify({type:'error',error:{type:'api_error',code:'stream_interrupted',message:String(lastErr?.message||'Stream interrupted after output began; no model switch was made.')}})}\n\n`);
    res.write('data: [DONE]\n\n');}catch{}
    return res.end();}
-  const authFails=failedAttempts.filter(f=>f.status===401||f.status===403);
+  const authFails=failedAttempts.filter(f=>f.auth_error);
   if(failedAttempts.length&&authFails.length===failedAttempts.length){
    const provs=[...new Set(authFails.map(f=>f.provider))].join(', ');
    return ierr(res,502,'provider_auth_failed',
@@ -969,7 +1113,7 @@ route('GET','/v1/models',(req,res)=>{const client=requireScope(req,res,'models',
   claude_discovery:{eligible_models:eligible.length,
    internal_approved_models:eligible.filter(m=>{const t=HUB2.termsOf(db,m.provider_id);return !!(t&&t.approved_internal);}).length,
    picker_entries:data.filter(d=>recognizablyClaude(d.id)).length,
-   terms_note:'Models with terms_status="public_only" accept public traffic only; approve provider data terms under Providers → Manage for internal traffic.',
+   terms_note:'Models with terms_status="public_only" accept public traffic only; approve provider data terms in '+termsControlText()+' for internal traffic.',
    note:'Claude Desktop shows recognizably-Claude IDs only; claude-hub-* aliases carry truthful display names and resolve to the exact model.'},
   empty_message:eligible.length?null:(approvedModels().length
    ?'No approved model is currently eligible (check provider keys, paid ceiling and owner exclusions in NIKA Hub).'
@@ -978,7 +1122,9 @@ route('POST','/v1/chat/completions',async(req,res)=>{const c=requireScope(req,re
 route('POST','/v1/responses',async(req,res)=>{const c=requireScope(req,res,'inference');if(!c)return;await inference(req,res,await body(req),c,'responses');});
 route('POST','/v1/messages',async(req,res)=>{const c=requireScope(req,res,'inference');if(!c)return;await inference(req,res,await body(req),c,'messages');});
 route('POST','/v1/embeddings',async(req,res)=>{const c=requireScope(req,res,'inference');if(!c)return;const b=await body(req);
- const classification=classificationFor(c,b.nika?.classification||b.classification,JSON.stringify(b.input||''),req.headers['x-nika-classification']);
+ // rc.73: embeddings inspect the same request part as chat (user content),
+ // so identical content classifies identically on every entry point.
+ const classification=classificationFor(c,b.nika?.classification||b.classification,{user:b.input||''},req.headers['x-nika-classification']);
  if(b.model?.startsWith('auto:')&&!isKnownVirtual(b.model))return err(res,400,'unknown_virtual_model','Unknown virtual model');
  const budgetBlock=W5.budgetCheck(db,c);
  if(budgetBlock)return err(res,429,budgetBlock.code,budgetBlock.message,{retryable:false});
@@ -1006,9 +1152,11 @@ route('POST','/v1/embeddings',async(req,res)=>{const c=requireScope(req,res,'inf
  releasePaid(reservation.id);
  db.prepare("UPDATE requests SET status=?,error=? WHERE id=?").run(cands.length?'error':'blocked',cands.length?String(lastErr?.message||'failed'):'no_eligible_model',rid);
  // Fail closed: never fabricate a hash embedding.
- if(!cands.length)return err(res,C.localOnly(classification)?403:503,C.localOnly(classification)?'classification_blocked':'no_eligible_model',
-  C.localOnly(classification)?'Confidential/restricted is local-only and no eligible local embedding model is available. Fail-closed — no fake embedding was generated.'
-   :'No eligible approved embedding model (check $0 paid ceiling, allowed classes, quota and key). No fake embedding was generated.',{request_id:rid});
+ if(!cands.length){const tb=!localOnlyEnforced(classification)&&['internal','confidential'].includes(classification);
+  return err(res,localOnlyEnforced(classification)||tb?403:503,localOnlyEnforced(classification)?'classification_blocked':tb?'provider_terms_not_approved':'no_eligible_model',
+  localOnlyEnforced(classification)?'Confidential/restricted is local-only and no eligible local embedding model is available. Fail-closed — no fake embedding was generated.'
+   :tb?termsBlockedMessage(classification)+' No fake embedding was generated.'
+   :'No eligible approved embedding model (check $0 paid ceiling, allowed classes, quota and key). No fake embedding was generated.',{request_id:rid});}
  if(lastErr?.status===429){const ra=Math.max(1,+lastErr.retry_after||60);
   return err(res,429,'quota_exhausted',String(lastErr.message),{request_id:rid,retryable:true,retry_after:ra,headers:{'Retry-After':String(ra)}});}
  return err(res,502,'provider_failure',String(lastErr?.message||'Embedding providers failed'),{request_id:rid,retryable:true});});
@@ -1032,7 +1180,7 @@ route('POST','/nika/v1/client/handshake',async(req,res)=>{const c=requireScope(r
 route('GET','/nika/v1/client/usage',(req,res)=>{const c=requireScope(req,res,'inference','models');if(!c)return;
  send(res,200,db.prepare('SELECT COUNT(*)requests,COALESCE(SUM(tokens),0)tokens,COALESCE(SUM(cost_usd),0)cost FROM usage_ledger WHERE client_id=?').get(c.client_id));});
 // Admin API (loopback console; owner session = local trust, documented)
-route('GET','/api/overview',(req,res)=>send(res,200,{brain:HUB2.brainStatus(db),router_mode:HUB2.routerMode(db),ledger:C.ledger(db),models:approvedModels().length,proposals:db.prepare("SELECT COUNT(*)c FROM discovery_proposals WHERE status='pending'").get().c,requests:db.prepare('SELECT COUNT(*)c FROM requests').get().c,alerts:db.prepare('SELECT * FROM alerts ORDER BY at DESC LIMIT 10').all(),paid_ceiling_usd:+setting('paid_ceiling_usd'),presets:db.prepare('SELECT COUNT(*)c FROM catalog_presets').get().c,presets_verified:db.prepare('SELECT COUNT(*)c FROM catalog_presets WHERE verified=1').get().c,watchers:D.watcherStatus(db),degraded_mode:setting('degraded_mode')==='1',external_routing_paused:externalPaused(),update_feed:!!setting('update_manifest_url'),connected_providers:db.prepare('SELECT COUNT(DISTINCT p.id)c FROM providers p JOIN provider_keys k ON k.provider_id=p.id AND k.enabled=1 WHERE p.enabled=1').get().c,configured_providers:db.prepare('SELECT COUNT(DISTINCT provider_id)c FROM provider_keys WHERE enabled=1').get().c,degraded_providers:db.prepare('SELECT COUNT(*)c FROM providers WHERE enabled=0').get().c,provider_keys:db.prepare('SELECT COUNT(*)c FROM provider_keys WHERE enabled=1').get().c,playground_ok:db.prepare("SELECT COUNT(*)c FROM requests WHERE client_id='nika-playground' AND status IN ('ok','cached')").get().c,clients_connected:AC.statusList(db,clientStateOpts()).filter(c=>c.status==='connected').length,clients_detected:AC.statusList(db,clientStateOpts()).filter(c=>c.status==='detected').length,has_provider_key:hasProviderKey(),has_usable_model:hasUsableApprovedModel(),clients:db.prepare('SELECT COUNT(*)c FROM clients WHERE enabled=1').get().c,jael:(()=>{const j=db.prepare("SELECT id,name,enabled,last_seen,profile FROM clients WHERE id='jael-ai'").get()||null;const st=AC.statusList(db,clientStateOpts()).find(c=>c.id==='jael-ai');return j?{...j,status:st?st.status:'not_installed'}:null})()}));
+route('GET','/api/overview',(req,res)=>send(res,200,{brain:HUB2.brainStatus(db),router_mode:HUB2.routerMode(db),ledger:C.ledger(db),models:approvedModels().length,proposals:db.prepare("SELECT COUNT(*)c FROM discovery_proposals WHERE status='pending'").get().c,requests:db.prepare('SELECT COUNT(*)c FROM requests').get().c,alerts:db.prepare('SELECT * FROM alerts ORDER BY at DESC LIMIT 10').all(),paid_ceiling_usd:+setting('paid_ceiling_usd'),presets:db.prepare('SELECT COUNT(*)c FROM catalog_presets').get().c,presets_verified:db.prepare('SELECT COUNT(*)c FROM catalog_presets WHERE verified=1').get().c,watchers:D.watcherStatus(db),degraded_mode:setting('degraded_mode')==='1',external_routing_paused:externalPaused(),update_feed:!!setting('update_manifest_url'),connected_providers:connectedProviders(),configured_providers:db.prepare('SELECT COUNT(DISTINCT provider_id)c FROM provider_keys WHERE enabled=1').get().c,degraded_providers:db.prepare('SELECT COUNT(*)c FROM providers WHERE enabled=0').get().c,provider_keys:db.prepare('SELECT COUNT(*)c FROM provider_keys WHERE enabled=1').get().c,playground_ok:db.prepare("SELECT COUNT(*)c FROM requests WHERE client_id='nika-playground' AND status IN ('ok','cached')").get().c,clients_connected:AC.statusList(db,clientStateOpts()).filter(c=>c.status==='connected').length,clients_detected:AC.statusList(db,clientStateOpts()).filter(c=>c.status==='detected').length,has_provider_key:hasProviderKey(),has_usable_model:hasUsableApprovedModel(),clients:db.prepare('SELECT COUNT(*)c FROM clients WHERE enabled=1').get().c,jael:(()=>{const j=db.prepare("SELECT id,name,enabled,last_seen,profile FROM clients WHERE id='jael-ai'").get()||null;const st=AC.statusList(db,clientStateOpts()).find(c=>c.id==='jael-ai');return j?{...j,status:st?st.status:'not_installed'}:null})()}));
 route('GET','/api/catalog',(req,res)=>send(res,200,{presets:db.prepare('SELECT * FROM catalog_presets ORDER BY verified DESC,name').all().map(pr=>({...pr,get_key_url:getKeyUrl(pr),search_terms:searchTerms(pr)}))}));
 route('GET','/api/models',(req,res)=>send(res,200,{models:db.prepare('SELECT * FROM models ORDER BY created_at DESC').all().map(modelEntry)}));
 route('POST','/api/models/reset',async(req,res)=>{const b=await body(req);
@@ -1082,6 +1230,7 @@ async function resetToDefault(req,res){const b=await body(req);
  try{
   for(const t of TABLES)if(t!=='schema_version')
    db.prepare('DELETE FROM '+t).run();
+  HUB2.clearTerms(db); // approvals die with their providers; never resurrect
   seedDefaults(db);seedCatalog(db);W5.seedSuites(db,id,now);
   db.exec('COMMIT');
  }catch(e){try{db.exec('ROLLBACK')}catch{}throw e;}
@@ -1115,10 +1264,12 @@ route('POST','/api/reset-scope',async(req,res)=>{const b=await body(req);
   return resetToDefault({on:(ev,cb)=>{if(ev==='data')cb(JSON.stringify({confirm:'RESET TO DEFAULT'}));if(ev==='end')cb();}},res);}
  if(scope==='config'){
   const instanceId=setting('instance_id');
+  const termsMigration=setting(HUB2.TERMS_SEED_MIGRATION_KEY);
   const before=count('settings');
   db.exec('BEGIN');try{db.prepare('DELETE FROM settings').run();
    seedDefaults(db);
    if(instanceId)db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('instance_id',instanceId);
+   if(termsMigration)db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run(HUB2.TERMS_SEED_MIGRATION_KEY,termsMigration);
    db.exec('COMMIT');}catch(e){try{db.exec('ROLLBACK')}catch{}throw e;}
   audit('owner','system.reset_config','settings',before+' settings reset');
   return send(res,200,{ok:true,scope,settings_reset:before,
@@ -1135,6 +1286,7 @@ route('POST','/api/reset-scope',async(req,res)=>{const b=await body(req);
    'fallback_chains','discovery_proposals','models','provider_keys','providers',
    'client_tokens','clients','response_cache','paid_reservations'])
    db.prepare('DELETE FROM '+t).run();
+  HUB2.clearTerms(db); // approvals die with their providers; never resurrect
   for(const k of ['model_overrides','health_notifications','model_health',
    'model_cooldowns','auto_clients_state','circuit_state','bandit_stats'])
    db.prepare('DELETE FROM settings WHERE k=?').run(k);
@@ -1186,8 +1338,9 @@ async function probeModelHealth(reason='manual'){
      if(!raw.length){ids=null;errMsg='provider returned an empty model list';}}
    }catch(e){errMsg=e.message;}
    const latency=Date.now()-t0;
-   if(key)try{db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=?,last_error=? WHERE id=?')
-     .run(now(),ids?1:0,ids?null:String(errMsg||'check failed').slice(0,300),key.id);}catch{}
+   /* A health probe is availability checking, not verification: it records
+      model health below and never touches the key's test/verification facts,
+      so an automatic probe can never connect a provider. */
    if(!ms.length)checked++;
    for(const m of ms){checked++;
     HUB2.recordSpeed(db,m,null,latency,'health_listing');
@@ -1288,11 +1441,30 @@ route('POST','/api/notifications/dismiss',async(req,res)=>{const b=await body(re
  if(!b.id)return err(res,400,'id_required','Notification id required');
  send(res,200,HUB2.dismiss(db,b.id));});
 route('GET','/api/providers/terms',(req,res)=>send(res,200,{terms:HUB2.termsList(db),
- note:'Internal material only goes to approved providers. Unknown terms = public material only.'}));
+ reconfirmation:HUB2.termsReconfirmation(db),
+ note:'Internal material only goes to a local model or a provider you approved for data terms ('+termsControlText()+'). Unknown terms = public material only.'}));
+/* One-screen re-confirmation of the 2026-12-23 approval: the owner's one
+ * click approves exactly the listed existing IDs. Validated in hub2 —
+ * Groq and any other provider are refused here; nothing is silent. */
+route('POST','/api/providers/terms/reconfirm',async(req,res)=>{const b=await body(req);
+ if(b.approved_internal!==true)
+  return err(res,400,'approved_internal_required','approved_internal must be true to re-confirm the listed providers. Nothing was approved.');
+ if(!Array.isArray(b.provider_ids)||!b.provider_ids.length
+   ||b.provider_ids.some(x=>typeof x!=='string'||!x.trim()))
+  return err(res,400,'provider_ids_required','provider_ids must list the provider IDs shown on the re-confirmation screen. Nothing was approved.');
+ try{const terms=HUB2.reconfirmTerms(db,b.provider_ids,'owner');
+  audit('owner','provider.terms_reconfirm',b.provider_ids.join(','),'2026-12-23 approval re-confirmed');
+  send(res,200,{ok:true,approved:b.provider_ids,terms,
+   reconfirmation:HUB2.termsReconfirmation(db)});}
+ catch(e){err(res,e.status||400,e.code||'terms_reconfirm_failed',e.message);}});
 route('POST','/api/providers/:id/terms',async(req,res,p)=>{const b=await body(req);
- const t=HUB2.approveTerms(db,p.id,!!b.approved_internal,'owner');
+ if(typeof b.approved_internal!=='boolean')
+  return err(res,400,'approved_internal_required','approved_internal must be true (approve for internal material) or false (withdraw approval). Nothing was changed.');
+ if(!db.prepare('SELECT id FROM providers WHERE id=?').get(p.id))
+  return err(res,404,'provider_not_found','Provider not found: '+p.id+'. Nothing was changed.');
+ const t=HUB2.approveTerms(db,p.id,b.approved_internal,'owner');
  audit('owner','provider.terms',p.id,b.approved_internal?'approved_internal':'public_only');
- send(res,200,{ok:true,terms:t});});
+ send(res,200,{ok:true,terms:t,reconfirmation:HUB2.termsReconfirmation(db)});});
 route('GET','/api/router',(req,res)=>send(res,200,{mode:HUB2.routerMode(db),
  modes:['legacy','shadow','new'],
  shadow:db.prepare('SELECT * FROM hub_shadow_log ORDER BY at DESC LIMIT 20').all(),
@@ -1330,10 +1502,10 @@ route('DELETE','/api/chains/:id',(req,res,p)=>{
  catch(e){err(res,e.status||400,e.code||'invalid_chain',e.message);}});
 route('GET','/api/providers',(req,res)=>send(res,200,{providers:db.prepare('SELECT p.*,COUNT(k.id)keys FROM providers p LEFT JOIN provider_keys k ON k.provider_id=p.id GROUP BY p.id').all()}));
 route('POST','/api/providers',async(req,res)=>{const b=await body(req);const pid=b.id||id();
- const exProv=db.prepare('SELECT enabled FROM providers WHERE id=?').get(pid);
- upsertProvider(pid,b.name,b.base_url,b.kind||'openai-compat',exProv?null:1,b.terms_reviewed?1:0);
- if(b.api_key&&exProv&&!exProv.enabled){/* disabled provider stays disabled until key test/connect */}
- if(b.api_key)insertKey(pid,b);
+ /* Adding an endpoint is not connecting it: a new provider row is created
+    disabled and its credential is stored disabled, until an explicit Connect. */
+ upsertProvider(pid,b.name,b.base_url,b.kind||'openai-compat',null,null);
+ if(b.api_key)insertKey(pid,{...b,enabled:false});
  audit('owner','provider.add',pid);send(res,201,{id:pid});});
 function recordDiscovered(prov,raw,fallbackClass,score){
  const m=typeof raw==='string'?{id:raw}:raw;if(!m?.id)return false;
@@ -1481,8 +1653,8 @@ route('POST','/api/models/manual',async(req,res)=>{const b=await body(req);
  let providerId,providerName,baseUrl,preset=null;
  if(b.preset_id){preset=db.prepare('SELECT * FROM catalog_presets WHERE id=?').get(b.preset_id);
   if(!preset)return err(res,404,'not_found','Unknown provider preset');
-  providerId=preset.id;providerName=preset.name;baseUrl=presetBaseUrl(preset,b.base_url);
-  if(!baseUrl)return err(res,400,'base_url_required','This provider gives each account its own endpoint — paste the base URL from your provider dashboard.');}
+  providerId=preset.id;providerName=preset.name;baseUrl=presetBaseUrl(preset,b.base_url,b.account_id);
+  if(!baseUrl)return err(res,400,'base_url_required',preset.id==='cloudflare'?'Cloudflare requires its Account ID in the dedicated Account ID field.':'This provider gives each account its own endpoint — paste the base URL from your provider dashboard.');}
  else{baseUrl=String(b.base_url||'').trim();providerName=String(b.provider_name||'').trim();
   if(!baseUrl||!/^https?:\/\//.test(baseUrl))return err(res,400,'base_url_required','Enter the custom endpoint base URL, e.g. https://api.example.com/v1 or http://127.0.0.1:1234/v1 for local.');
   if(!providerName)return err(res,400,'provider_name_required','Name this custom provider.');
@@ -1517,8 +1689,11 @@ route('POST','/api/models/manual',async(req,res)=>{const b=await body(req);
  const exProv=db.prepare('SELECT * FROM providers WHERE id=?').get(providerId);
  // Failed test + add_anyway: keep the working provider/key untouched; the
  // new key is stored DISABLED until a test passes.
+ /* Adding a model is not connecting its provider: the provider's connection
+    state is preserved and only an explicit Connect can switch it on. */
+ if(providerId==='cloudflare'&&test.ok&&b.account_id)db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('provider_account_id:cloudflare',String(b.account_id).trim());
  upsertProvider(providerId,providerName,test.ok?baseUrl:(exProv?exProv.base_url:baseUrl),
-  'openai-compat',test.ok?1:(exProv?null:0),b.terms_reviewed?1:0);
+  'openai-compat',exProv?null:0,null);
  let keyMetaOut=null;
  if(b.api_key){
   if(test.ok&&!b.add_key)db.prepare('DELETE FROM provider_keys WHERE provider_id=? AND label=?').run(providerId,b.label||'main');
@@ -1541,7 +1716,7 @@ route('POST','/api/models/manual',async(req,res)=>{const b=await body(req);
  audit('owner','model.manual_add',hubId,test.method+':'+test.detail.slice(0,160));
  send(res,201,{ok:true,added:true,test,model:modelEntry(db.prepare('SELECT * FROM models WHERE id=?').get(hubId)),
   key:keyMetaOut,dropdown:true,
-  next:test.ok?'Model is approved and in the dropdown everywhere (/v1/models grouped by class).':'Added anyway: the new key is DISABLED until its test passes; any previous working key was preserved.'});});
+  next:test.ok?'Model is approved. Connect this provider to start routing through it — adding a model never connects a provider.':'Added anyway: the new key is DISABLED until its test passes; any previous working key was preserved.'});});
 route('GET','/api/clients',(req,res)=>send(res,200,{clients:db.prepare('SELECT * FROM clients ORDER BY CASE id WHEN ? THEN 0 ELSE 1 END,name').all('jael-ai')}));
 route('POST','/api/clients',async(req,res)=>{const b=await body(req);
  const name=String(b.name||'').trim();if(!name)return err(res,400,'name_required','Client name is required');
@@ -1742,10 +1917,15 @@ route('POST','/api/security/classify-test',async(req,res)=>{const b=await body(r
  const declared=C.normalizeClassification(b.declared)||(setting('default_classification')||'confidential');
  const effective=C.effectiveClassification(declared,text);
  const det=C.detectContent(text);
- send(res,200,{declared,effective,matches:det.matches,specifics:det.specifics,patterns:C.DETECTORS,local_only:C.localOnly(effective),
-  external_allowed:!C.localOnly(effective)&&!externalPaused(),
+ send(res,200,{declared,effective,matches:det.matches,specifics:det.specifics,patterns:C.DETECTORS,
+  rules:det.rules, // redacted trace: rule id, kind, level, count — matched values never returned
+  local_only:localOnlyEnforced(effective),
+  confidential_routing:confidentialRouting(),
+  external_allowed:!localOnlyEnforced(effective)&&!externalPaused(),
   paid_ceiling_usd:+setting('paid_ceiling_usd')||0,
-  note:C.localOnly(effective)?'External route blocked — this content must stay local.':'External route allowed to approved providers within policy.'});});
+  note:localOnlyEnforced(effective)?'External route blocked — this content must stay local.'
+   :C.localOnly(effective)?'Confidential content may use your approved providers (owner policy approved_cloud).'
+   :'External route allowed to approved providers within policy.'});});
 const backupMeta=()=>{try{return JSON.parse(setting('backup_meta')||'{}')}catch{return{}}};
 route('GET','/api/backup/list',(req,res)=>{
  const meta=backupMeta();let files=[];try{files=fs.readdirSync(DATA).filter(f=>f.startsWith('backup-')&&f.endsWith('.enc'))
@@ -1762,7 +1942,9 @@ route('GET','/api/diagnostics/bundle',(req,res)=>{
  const settings=Object.fromEntries(db.prepare('SELECT k,v FROM settings').all()
   .filter(r=>!scrub(r.k)).map(r=>[r.k,/sk-[A-Za-z0-9_-]{8,}|nik_[A-Za-z0-9_-]{8,}|Bearer\s+\S+|api[_-]?key\s*[:=]/i.test(String(r.v))?'[redacted]':r.v]));
  const counts={};for(const t of require('./db').TABLES){try{counts[t]=db.prepare('SELECT COUNT(*)c FROM '+t).get().c}catch{counts[t]=null}}
- const bundle={format:'nika-diagnostics',version:APP_VERSION,generated_at:now(),gateway:gatewayEvidence(),
+ const diagProviders=(()=>{try{return db.prepare(`SELECT p.id,p.name,p.base_url,p.enabled,COALESCE(t.terms_class,'unknown') terms_class,COALESCE(t.approved_internal,0) approved_internal,t.approved_at,(SELECT COUNT(*) FROM models m WHERE m.provider_id=p.id) model_count,(SELECT COUNT(*) FROM models m WHERE m.provider_id=p.id AND m.approved=1) approved_model_count FROM providers p LEFT JOIN hub_provider_terms t ON t.provider_id=p.id ORDER BY p.id`).all().map(r=>({...r,base_url:String(r.base_url||'').replace(/\/\/[^/@]+@/,'//[redacted]@')}))}catch{return[]}})();
+ const diagBlocked=(()=>{try{return db.prepare("SELECT created_at,client_id,requested_model,classification,status,error FROM requests WHERE status='blocked' ORDER BY created_at DESC LIMIT 20").all()}catch{return[]}})();
+ const bundle={format:'nika-diagnostics',version:APP_VERSION,generated_at:now(),gateway:gatewayEvidence(),providers_terms:diagProviders,terms_reconfirmation:(()=>{try{return HUB2.termsReconfirmation(db)}catch{return null}})(),recent_blocked:diagBlocked,
   secret_scrubbing:'enabled',system:{platform:process.platform,arch:process.arch,node:process.version},
   settings,table_counts:counts,
   audit_recent:db.prepare('SELECT at,actor,action FROM audit_log ORDER BY at DESC LIMIT 50').all(),
@@ -1813,7 +1995,7 @@ route('POST','/api/backup/restore',async(req,res)=>{const b=await body(req);
  catch(e){send(res,200,{ok:false,staged:false,file,
   error:'Restore staging failed — wrong passphrase or corrupt backup. Live data untouched.'});}});
 const SETTINGS_ALLOWLIST=new Set(['paid_ceiling_usd','default_classification','language','theme','appearance',
- 'external_routing_paused','degraded_mode','compression','hedge_ms','retry_budget_ms','max_attempts',
+ 'external_routing_paused','confidential_routing','degraded_mode','compression','hedge_ms','retry_budget_ms','max_attempts',
  'circuit_threshold','circuit_cooldown_ms','console_rate_limit','health_probe_interval_min',
  'quality_schedule','quality_schedule_suite','quality_floor','scoring_weights','routing_strategy',
  'routing_weights','manual_order','active_routing_profile','auto_configure_clients','approval_owner_session',
@@ -1825,7 +2007,8 @@ const SETTINGS_ALLOWLIST=new Set(['paid_ceiling_usd','default_classification','l
  'routing_tier_order','advanced_routing','routing_profile','routing_exhausted','routing_features',
  'routing_retries','density','failover_on429','failover_on5xx','failover_onTimeout',
  'gateway_name','default_provider','default_model','request_timeout_s','log_level',
- 'activity_retention','auto_retry','stream_responses','require_local_key','task_rules','chain_disabled']);
+ 'activity_retention','auto_retry','stream_responses','require_local_key','task_rules','chain_disabled',
+ 'sidebar_width']);
 route('POST','/api/settings',async(req,res)=>{const b=await body(req);
  const unknownKeys=Object.keys(b).filter(k=>!k.startsWith('confirm_')&&!SETTINGS_ALLOWLIST.has(k));
  if(unknownKeys.length)return err(res,400,'unknown_setting',
@@ -1834,6 +2017,11 @@ route('POST','/api/settings',async(req,res)=>{const b=await body(req);
   return err(res,400,'invalid_classification','default_classification must be public, internal, confidential or restricted. Nothing was saved.');
  if(b.theme!==undefined&&!['system','light','dark'].includes(String(b.theme)))
   return err(res,400,'invalid_theme','theme must be system, light or dark. Nothing was saved.');
+ /* The console's sidebar width, in pixels: a whole number the drag handler
+    can produce, bounded so the rail always leaves the content its room. */
+ if(b.sidebar_width!==undefined&&(!/^\d+$/.test(String(b.sidebar_width))||
+  +b.sidebar_width<180||+b.sidebar_width>480))
+  return err(res,400,'invalid_sidebar_width','sidebar_width must be a whole number of pixels between 180 and 480. Nothing was saved.');
  if(b.owner_avatar!==undefined&&b.owner_avatar!==null&&b.owner_avatar!==''
   &&!/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(String(b.owner_avatar)))
   return err(res,400,'invalid_avatar','owner_avatar must be an image data URL. Nothing was saved.');
@@ -1853,6 +2041,8 @@ route('POST','/api/settings',async(req,res)=>{const b=await body(req);
  if(b.brain_enabled!==undefined)HUB2.brainSetEnabled(db,String(b.brain_enabled)==='1');
  if(b.external_routing_paused!==undefined&&!['0','1'].includes(String(b.external_routing_paused)))
   return err(res,400,'invalid_value','external_routing_paused must be 0 or 1.');
+ if(b.confidential_routing!==undefined&&!CONFIDENTIAL_POLICIES.includes(String(b.confidential_routing)))
+  return err(res,400,'invalid_value','confidential_routing must be local_only or approved_cloud. Nothing was saved.');
  for(const[k,v]of Object.entries(b)){if(k.startsWith('confirm_'))continue;
   db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run(k,String(v));}
  audit('owner','settings',JSON.stringify(Object.keys(b)));
@@ -1923,7 +2113,7 @@ route('GET','/api/route-explain',(req,res)=>{const u=new URL(req.url,'http://x')
  const eligible=new Set(ranked.map(m=>m.id));const ceiling=+setting('paid_ceiling_usd')||0;
  const excluded=approvedModels().filter(m=>!eligible.has(m.id)).map(m=>({id:m.id,provider:m.provider_id,capacity_class:m.capacity_class,
   reason:externalPaused()&&m.capacity_class!=='local'?'External routing paused — local only':
-   C.localOnly(classification)&&m.capacity_class!=='local'?'Classification is local-only (fail-closed)':
+   localOnlyEnforced(classification)&&m.capacity_class!=='local'?'Classification is local-only (fail-closed)':
    model==='auto:private'&&m.capacity_class!=='local'?'auto:private is local-only':
    chainFor(model)&&!chainFor(model).model_ids.includes(m.id)?'Not in chain '+model:
    ceiling<=0&&GW.effectiveClass(m)==='paid'?'Paid ceiling is $0 — never silent paid (specific names map to eligible free routing)':
@@ -2111,7 +2301,10 @@ async function runQualitySuite(suite,opts={}){const prompts=JSON.parse(suite.pro
   models_total:totalEligible,models_run:runs.length,cap,
   note:job.cancelled?'Cancelled by owner — partial results recorded.'
    :totalEligible>cap?'All-models run capped at '+cap+' of '+totalEligible+' eligible models.'
-   :cands.length?'Measured against live approved models':'No eligible models — nothing measured, no fake score',
+   :cands.length?'Measured against live approved models'
+   :['internal','confidential'].includes(cls)&&!localOnlyEnforced(cls)
+    ?'No eligible models — nothing measured, no fake score. '+termsBlockedMessage(cls)
+    :'No eligible models — nothing measured, no fake score',
   eval_spend_usd:spend};}
 route('POST','/api/quality/suites/:id/run',async(req,res,p)=>{const suite=db.prepare('SELECT * FROM quality_suites WHERE id=?').get(p.id);
  if(!suite)return err(res,404,'not_found','Suite');const b=await body(req);
@@ -2176,8 +2369,9 @@ route('GET','/metrics',(req,res)=>{if(!adminGate(req,res,new URL(req.url,'http:/
 function presetBaseUrl(preset,ownerUrl,accountId){
  let overrides={};try{overrides=JSON.parse(process.env.NIKA_PRESET_BASE_URL_OVERRIDES||'{}')}catch{}
  if(overrides[preset.id])return overrides[preset.id];
- if(preset.id==='cloudflare'&&accountId&&/^[A-Za-z0-9_-]{8,64}$/.test(String(accountId).trim()))
-  return 'https://api.cloudflare.com/client/v4/accounts/'+String(accountId).trim()+'/ai/v1';
+ const cfId=accountId||setting('provider_account_id:cloudflare');
+ if(preset.id==='cloudflare'&&cfId&&/^[A-Za-z0-9_-]{8,64}$/.test(String(cfId).trim()))
+  return 'https://api.cloudflare.com/client/v4/accounts/'+String(cfId).trim()+'/ai/v1';
  if(!preset.base_url||preset.base_url.includes('{'))return ownerUrl||null;
  return preset.base_url;}
 function keyPlainHeaders(providerId,b,existingKey){
@@ -2219,33 +2413,71 @@ async function testAndDiscover(prov,keyRow,capacityClass){
  await C.ssrfCheck(prov.base_url,prov.base_url.includes('127.0.0.1')||prov.base_url.includes('localhost'));
  const headers=keyRow?GW.providerAuthHeaders(prov.id,C.dec(vkey,keyRow.secret_enc)):{};
  const isCf=prov.id==='cloudflare'||/api\.cloudflare\.com/.test(prov.base_url);
- const listUrl=isCf?prov.base_url.replace(/\/$/,'').replace(/\/ai\/v1$/,'/ai/models/search')
-  :prov.base_url.replace(/\/$/,'')+'/models';
- const r=await PIN.pinnedFetch(listUrl,{method:'GET',headers,signal:AbortSignal.timeout(15000),timeout:15000},prov.base_url.includes('127.0.0.1')||prov.base_url.includes('localhost'));
- const j=await r.json().catch(()=>({}));
- if(!r.ok){if(keyRow&&keyRow.id)db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=0,last_error=? WHERE id=?')
-   .run(now(),String(j.errors?.[0]?.message||j.error?.message||('upstream '+r.status)).slice(0,300),keyRow.id);
-  throw Object.assign(new Error(j.errors?.[0]?.message||j.error?.message||('upstream '+r.status)),
-  {status:r.status,stage:r.status===401||r.status===403?'auth':'upstream'});}
- if(keyRow&&keyRow.id)db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=1,last_error=NULL,enabled=1 WHERE id=?').run(now(),keyRow.id);
+ const isLocal=prov.base_url.includes('127.0.0.1')||prov.base_url.includes('localhost');
+ const cfErrors=CF.cfErrors;
+ // rc.84: token verify is diagnostic only, endpoint by token type; the
+ // connect gate is models/search + a 1-token chat ping (below).
+ let cfVerify=null;
+ if(isCf&&keyRow){try{
+  const token=C.dec(vkey,keyRow.secret_enc);
+  const vr=await PIN.pinnedFetch(CF.cfVerifyUrl(prov.base_url,token),{method:'GET',headers,signal:AbortSignal.timeout(10000),timeout:10000},isLocal);
+  const vj=await vr.json().catch(()=>({}));
+  cfVerify={ok:!!(vr.ok&&vj.result?.status==='active'),status:vr.status,detail:cfErrors(vj)||null};
+ }catch(e){cfVerify={ok:false,detail:String(e.message).slice(0,200)};}}
+ let j=null,cfFound=0;
+ if(isCf){let page=1,all=[];
+  for(;page<=20;page++){
+   const r=await PIN.pinnedFetch(CF.cfSearchUrl(prov.base_url,page,100),{method:'GET',headers,signal:AbortSignal.timeout(15000),timeout:15000},isLocal);
+   const pj=await r.json().catch(()=>({}));
+   if(!r.ok){let detail=cfErrors(pj)||pj.error?.message||('upstream '+r.status);
+    if(keyRow&&keyRow.id)db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=0,last_error=? WHERE id=?').run(now(),String(detail).slice(0,300),keyRow.id);
+    const stage=(r.status===401||r.status===403)?'permission':'upstream';
+    throw Object.assign(new Error(stage==='permission'?CF.cfPermissionHint(r.status,detail):detail),{status:r.status,stage,cf_verify:cfVerify});}
+   const res=pj.result||[];all=all.concat(res);
+   const info=pj.result_info||{};const total=info.total_count||all.length;
+   if(all.length>=total||res.length<100)break;}
+  const filt=CF.cfChatModels(all);cfFound=filt.found;
+  j={result:filt.chat.map(m=>({name:m.id,task:m.task}))};
+  // Chat ping gate: discovery alone never proves inference.
+  if(filt.chat.length&&keyRow){
+   const pingModel=filt.chat[0].id;
+   const pr=await PIN.pinnedFetch(prov.base_url.replace(/\/$/,'')+'/chat/completions',
+    {method:'POST',headers:{...headers,'Content-Type':'application/json'},signal:AbortSignal.timeout(20000),timeout:20000,
+     body:JSON.stringify({model:pingModel,messages:[{role:'user',content:'ping'}],max_tokens:1})},isLocal);
+   const pj2=await pr.json().catch(()=>({}));
+   if(!(pr.status>=200&&pr.status<300)){
+    const detail=cfErrors(pj2)||pj2.error?.message||('chat ping HTTP '+pr.status);
+    const scope=CF.cfErrorScope(pr.status,pj2);
+    throw Object.assign(new Error('Cloudflare models listed but chat inference failed ('+scope+'): '+detail),
+     {status:pr.status,stage:scope==='provider'?'permission':'upstream',cf_verify:cfVerify});}}
+ }else{
+  const listUrl=prov.base_url.replace(/\/$/,'')+'/models';
+  const r=await PIN.pinnedFetch(listUrl,{method:'GET',headers,signal:AbortSignal.timeout(15000),timeout:15000},isLocal);
+  j=await r.json().catch(()=>({}));
+  if(!r.ok){if(keyRow&&keyRow.id)db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=0,last_error=? WHERE id=?')
+    .run(now(),String(cfErrors(j)||j.error?.message||('upstream '+r.status)).slice(0,300),keyRow.id);
+   let detail=cfErrors(j)||j.error?.message||('upstream '+r.status);
+   throw Object.assign(new Error(detail),{status:r.status,stage:(r.status===401||r.status===403)?'auth':'upstream'});}}
+ /* Evidence only: a re-test never enables a key or a provider. */
+ if(keyRow&&keyRow.id)db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=1,last_error=NULL WHERE id=?').run(now(),keyRow.id);
  let added=0;const raws=(isCf?(j.result||[]).map(m=>({id:m.name||m.id}))
   :(j.data||j.models||[])).filter(m=>typeof m==='string'||m?.id);
  const models=raws.map(m=>typeof m==='string'?m:m.id);
  for(const raw of raws)if(recordDiscovered(prov,raw,capacityClass||'unknown',70))added++;
- return {models_found:models.length,proposals_added:added,models:models.slice(0,50)};}
+ return {models_found:isCf?cfFound:models.length,chat_models:isCf?models.length:undefined,proposals_added:added,models:models.slice(0,50),cf_verify:cfVerify||undefined};}
 route('GET','/api/connect/presets',(req,res)=>{
  const presets=db.prepare('SELECT * FROM catalog_presets ORDER BY verified DESC,name').all().map(pr=>{
   const prov=db.prepare('SELECT * FROM providers WHERE id=?').get(pr.id);
   const keys=prov?db.prepare('SELECT COUNT(*)c FROM provider_keys WHERE provider_id=? AND enabled=1').get(pr.id).c:0;
   return {...pr,get_key_url:getKeyUrl(pr),search_terms:searchTerms(pr),needs_key:pr.auth!=='none',
    account_specific:!pr.base_url||pr.base_url.includes('{'),
-   connected:!!prov&&prov.enabled===1,keys};});
+   connected:(()=>{try{const s=LIFE.stateOf(db,pr.id,prov||null);return !!s&&s.state==='connected'}catch{return false}})(),keys};});
  send(res,200,{presets,note:'Choose any provider — free, limited-time, paid within your ceiling, or local. Get its key from its official page (local may need none), paste it here. Keys are vault-encrypted on this machine, never hardcoded, never sent anywhere except to that provider.'});});
 route('POST','/api/connect/:presetId',async(req,res,p)=>{const b=await body(req);
  const preset=db.prepare('SELECT * FROM catalog_presets WHERE id=?').get(p.presetId);
  if(!preset)return err(res,404,'not_found','Unknown preset');
  const baseUrl=presetBaseUrl(preset,b.base_url,b.account_id);
- if(!baseUrl)return err(res,400,'base_url_required',preset.id==='cloudflare'?'Cloudflare needs your Account ID plus an API token — paste the Account ID from the Cloudflare dashboard.':'This provider gives each account its own endpoint — paste the base URL from your provider dashboard.');
+ if(!baseUrl)return err(res,400,'base_url_required',preset.id==='cloudflare'?'Cloudflare requires its Account ID in the dedicated Account ID field. The API token goes in the API key field.':'This provider gives each account its own endpoint — paste the base URL from your provider dashboard.');
  if(preset.auth!=='none'&&!b.api_key)return err(res,400,'api_key_required','Paste your API key from the provider dashboard.');
  const existing=db.prepare('SELECT * FROM providers WHERE id=?').get(preset.id);
  const prov={id:preset.id,name:preset.name,base_url:baseUrl};
@@ -2253,13 +2485,17 @@ route('POST','/api/connect/:presetId',async(req,res,p)=>{const b=await body(req)
  // a working credential or mark a verified provider unverified (N05/N06).
  const candidate=b.api_key?{secret_enc:C.enc(vkey,b.api_key)}:null;
  try{const out=await testAndDiscover(prov,candidate,b.capacity_class||preset.capacity_class);
-  upsertProvider(preset.id,preset.name,baseUrl,'openai-compat',1,b.terms_reviewed?1:0);
+  if(preset.id==='cloudflare'&&b.account_id)db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('provider_account_id:cloudflare',String(b.account_id).trim());
+  upsertProvider(preset.id,preset.name,baseUrl,'openai-compat',1,null);
   let keyRow=null;
   if(b.api_key){const kid=id();
    if(!b.add_key)db.prepare('DELETE FROM provider_keys WHERE provider_id=? AND label=?').run(preset.id,b.label||'main');
    insertKey(preset.id,{...b,capacity_class:b.capacity_class||preset.capacity_class||'unknown'},kid);
-   db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=1,last_error=NULL WHERE id=?').run(now(),kid);
+   db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=1,last_error=NULL,enabled=1,verified_at=? WHERE id=?').run(now(),now(),kid);
    keyRow=db.prepare('SELECT * FROM provider_keys WHERE id=?').get(kid);}
+  /* No key to mark (auth-free preset): the explicit Connect's proof belongs to
+     the provider, otherwise a keyless provider is never routable. */
+  else LIFE.markProviderVerified(db,preset.id);
   audit('owner','provider.connect',preset.id,out.models_found+' models');
   send(res,201,{ok:true,provider:preset.id,name:preset.name,connected:true,verified:true,
    cloudflare_check:preset.id==='cloudflare'?{account_id_present:/accounts\/[^/]+\//.test(baseUrl),
@@ -2267,26 +2503,33 @@ route('POST','/api/connect/:presetId',async(req,res,p)=>{const b=await body(req)
    key:keyRow?keyMeta(keyRow):null,...out,...providerModelsDetail(preset.id),
    next:'Add models individually or in bulk right here, or from Discovery.'});}
  catch(e){audit('owner','provider.connect_failed',preset.id,String(e.message).slice(0,200));
-  const preserved=!!(existing&&existing.enabled===1);
-  if(!existing)upsertProvider(preset.id,preset.name,baseUrl,'openai-compat',0,b.terms_reviewed?1:0);
+  const life=LIFE.stateOf(db,preset.id);
+  const preserved=!!life&&life.state==='connected';
+  if(!existing)upsertProvider(preset.id,preset.name,baseUrl,'openai-compat',0,null);
   send(res,200,{ok:false,provider:preset.id,connected:preserved,verified:preserved,
    preserved_working_connection:preserved,stage:e.stage||'network',
    error:String(e.message).slice(0,300),...providerModelsDetail(preset.id),
    hint:preserved?'The provider rejected this replacement — your working connection was preserved unchanged.'
-    :e.stage==='auth'?'The provider rejected this key — check you copied the whole key from the official dashboard.'
-    :'Could not reach the provider endpoint — check connection/base URL, then Test again.'});}});
+    :e.stage==='auth'?'Cloudflare token verification failed. Confirm the API token is active and copied in full. Provider detail: '+String(e.message).slice(0,220)
+    :e.stage==='permission'?String(e.message).slice(0,500)
+    :'Could not reach the provider endpoint — check connection/base URL, then Test again. Provider detail: '+String(e.message).slice(0,220)});}});
 route('POST','/api/connect/:presetId/test',async(req,res,p)=>{
  const prov=db.prepare('SELECT * FROM providers WHERE id=?').get(p.presetId);
  if(!prov)return err(res,404,'not_found','Provider not connected yet');
  const preset=db.prepare('SELECT * FROM catalog_presets WHERE id=?').get(p.presetId);
  const keyRow=db.prepare('SELECT * FROM provider_keys WHERE provider_id=? AND enabled=1 ORDER BY created_at DESC').get(p.presetId);
+ /* Re-testing is availability checking: it reports the real lifecycle state
+     and never enables or disables the provider by itself. */
  try{const out=await testAndDiscover(prov,keyRow,preset?.capacity_class);
-  db.prepare('UPDATE providers SET enabled=1 WHERE id=?').run(p.presetId);
-  send(res,200,{ok:true,provider:p.presetId,connected:true,verified:true,...out,...providerModelsDetail(p.presetId)});}
- catch(e){const otherOk=db.prepare('SELECT COUNT(*)c FROM provider_keys WHERE provider_id=? AND enabled=1 AND last_test_ok=1 AND id<>?').get(p.presetId,keyRow?.id||'').c;
-  if(!otherOk)db.prepare('UPDATE providers SET enabled=0 WHERE id=?').run(p.presetId);
-  send(res,200,{ok:false,provider:p.presetId,connected:otherOk>0,verified:otherOk>0,stage:e.stage||'network',error:String(e.message).slice(0,300),
-   hint:otherOk?'This key failed its test and is marked failed; another verified key keeps the provider connected.':'Key failed its test — provider marked not connected until a key passes.'});}});
+  const life=LIFE.stateOf(db,p.presetId);
+  send(res,200,{ok:true,provider:p.presetId,state:life&&life.state,
+   connected:!!life&&life.state==='connected',verified:!!life&&!!life.verified,
+   ...out,...providerModelsDetail(p.presetId)});}
+ catch(e){const life=LIFE.stateOf(db,p.presetId);
+  send(res,200,{ok:false,provider:p.presetId,state:life&&life.state,
+   connected:!!life&&life.state==='connected',verified:!!life&&!!life.verified,
+   stage:e.stage||'network',error:String(e.message).slice(0,300),
+   hint:'This test did not pass. The provider\'s connection state is unchanged — disconnect it, or fix the key and connect again.'});}});
 route('GET','/api/providers/:id/keys',(req,res,p)=>send(res,200,
  {keys:db.prepare('SELECT * FROM provider_keys WHERE provider_id=? ORDER BY created_at DESC').all(p.id).map(keyMeta)}));
 route('DELETE','/api/providers/:id/keys/:keyId',(req,res,p)=>{
@@ -2302,7 +2545,7 @@ route('POST','/api/providers/:id/keys/:keyId/rotate',async(req,res,p)=>{const b=
  if(!old)return err(res,404,'not_found','Key');
  const prov=db.prepare('SELECT * FROM providers WHERE id=?').get(p.id);
  try{const out=await testAndDiscover(prov,{secret_enc:C.enc(vkey,b.api_key)},old.capacity_class);
-  db.prepare('UPDATE provider_keys SET secret_enc=?,last_test_at=?,last_test_ok=1,last_error=NULL,enabled=1 WHERE id=?').run(C.enc(vkey,b.api_key),now(),p.keyId);
+  db.prepare('UPDATE provider_keys SET secret_enc=?,last_test_at=?,last_test_ok=1,last_error=NULL,enabled=1,verified_at=? WHERE id=?').run(C.enc(vkey,b.api_key),now(),now(),p.keyId);
   db.prepare('UPDATE providers SET enabled=1 WHERE id=?').run(p.id);
   audit('owner','key.rotate',p.id);
   const keyRow=db.prepare('SELECT * FROM provider_keys WHERE id=?').get(p.keyId);
@@ -2469,13 +2712,18 @@ route('POST','/api/reliability/tests/:kind/run',async(req,res,p)=>{
  send(res,200,{kind:p.kind,suite:suite.name,...out});});
 // ---- Wave 4: update check (honest stub) ----
 try{db.prepare("DELETE FROM settings WHERE k IN ('port','gateway_port','endpoint','gateway_endpoint','root_endpoint')").run();}catch(e){}
-const DEFAULT_UPDATE_MANIFEST='https://drive.google.com/uc?id=1NVQyiTy8D-XGLsppe77WVFzXftcbVfj9&export=download';
+/* rc.77: the built-in feed is this repository's newest release manifest.
+   `releases/latest/download/...` is a stable https URL: publishing a newer
+   release moves the feed, so the owner never re-configures a URL after an
+   install. It is served from the owner's own repository, not from a
+   development environment. A feed set in Settings & System still wins. */
+const DEFAULT_UPDATE_MANIFEST='https://github.com/ckgefane-blip/nika-hub-base44/releases/latest/download/update-manifest.json';
 const updateManifestUrl=()=>setting('update_manifest_url')||DEFAULT_UPDATE_MANIFEST;
 route('GET','/api/update/check',async(req,res)=>{const chk=await W.checkUpdate(APP_VERSION,updateManifestUrl());
  const dismissed=setting('update_dismissed_version')||null;
  if(chk.status==='update_available'&&chk.latest!==dismissed)
   HUB2.notify(db,{kind:'update_available',title:'Update available: '+chk.latest,
-   desc:'You have '+APP_VERSION+'. Open Settings to update — data is preserved.',
+   desc:'Click to download and install '+chk.latest+'. The Hub will reopen automatically; your data is preserved.',
    page:'settings',dedupe_key:'update:'+chk.latest});
  if(chk.status==='check_failed')
   HUB2.notify(db,{kind:'update_failed',title:'Update check failed',
@@ -2504,13 +2752,16 @@ route('GET','/api/update/progress',async(req,res)=>send(res,200,{...updateProgre
 // and never deletes the per-user data folder; no uninstall/reinstall.
 route('POST','/api/update/apply',async(req,res)=>{
  setProgress('checking',0,'Checking update feed…',{downloaded:0,total:0,version:null});
- const chk=await W.checkUpdate(APP_VERSION,updateManifestUrl());
- if(chk.status!=='update_available')
-  return err(res,409,'no_update',chk.message||'No update is available.');
- if(!chk.download_url||!/^https:\/\//.test(chk.download_url)&&!/^http:\/\/(127\.0\.0\.1|localhost)/.test(chk.download_url))
-  return err(res,400,'bad_download_url','Update manifest has no valid https download URL. Nothing was downloaded.');
- if(!chk.sha256||!/^[a-f0-9]{64}$/i.test(chk.sha256))
-  return err(res,400,'no_checksum','Update manifest has no SHA-256 checksum, so the download cannot be verified. Nothing was downloaded or installed.');
+ let chk;
+ try{chk=await W.checkUpdate(APP_VERSION,updateManifestUrl());}
+ catch(e){setProgress('error',0,'Update check failed: '+e.message);
+  return err(res,502,'update_check_failed','Update check failed: '+e.message);}
+ if(chk.status!=='update_available'){setProgress('error',0,chk.message||'No update is available.');
+  return err(res,409,'no_update',chk.message||'No update is available.');}
+ if(!chk.download_url||!/^https:\/\//.test(chk.download_url)&&!/^http:\/\/(127\.0\.0\.1|localhost)/.test(chk.download_url)){setProgress('error',0,'Update manifest has no valid https download URL.');
+  return err(res,400,'bad_download_url','Update manifest has no valid https download URL. Nothing was downloaded.');}
+ if(!chk.sha256||!/^[a-f0-9]{64}$/i.test(chk.sha256)){setProgress('error',0,'Update manifest has no SHA-256 checksum; download blocked.');
+  return err(res,400,'no_checksum','Update manifest has no SHA-256 checksum, so the download cannot be verified. Nothing was downloaded or installed.');}
  let buf;
  try{setProgress('downloading',0,'Downloading update '+chk.latest+'…',{version:chk.latest,total:+chk.size||0});
   const r=await PIN.pinnedFetch(chk.download_url,{method:'GET',signal:AbortSignal.timeout(300000),timeout:300000},/127\.0\.0\.1|localhost/.test(chk.download_url));
@@ -2531,13 +2782,17 @@ route('POST','/api/update/apply',async(req,res)=>{
  if(digest.toLowerCase()!==String(chk.sha256).toLowerCase()){setProgress('error',100,'SHA-256 verification failed.');
   return err(res,502,'checksum_mismatch','Downloaded update failed SHA-256 verification. Nothing was installed.');}
  setProgress('installing',100,'Installing update '+chk.latest+' — the Hub will close and reopen…');
- const dir=path.join(DATA,'updates');fs.mkdirSync(dir,{recursive:true});
- const file=path.join(dir,'NIKA-Hub-Setup-'+String(chk.latest).replace(/[^a-zA-Z0-9._-]/g,'')+'.exe');
- fs.writeFileSync(file,buf);
+ const dir=path.join(DATA,'updates');let file;
+ try{fs.mkdirSync(dir,{recursive:true});
+  file=path.join(dir,'NIKA-Hub-Setup-'+String(chk.latest).replace(/[^a-zA-Z0-9._-]/g,'')+'.exe');
+  fs.writeFileSync(file,buf);}
+ catch(e){setProgress('error',100,'Verified installer could not be saved: '+e.message);
+  return err(res,500,'installer_save_failed','The update was verified but could not be saved: '+e.message);}
  audit('owner','update.downloaded',chk.latest+' sha256 verified');
- if(process.platform!=='win32')
+ if(process.platform!=='win32'){
+  setProgress('complete',100,'Update '+chk.latest+' downloaded and SHA-256 verified. Run Setup to install it.',{downloaded:buf.length,total:buf.length});
   return send(res,200,{ok:true,downloaded:true,launched:false,version:chk.latest,file,
-   message:'Update '+chk.latest+' downloaded and SHA-256 verified. Automatic install launch is Windows-only; run the downloaded Setup to install over the current version — your data is preserved.'});
+   message:'Update '+chk.latest+' downloaded and SHA-256 verified. Automatic install launch is Windows-only; run the downloaded Setup to install over the current version — your data is preserved.'});}
  try{const {spawn}=require('child_process');
   // rc.63 update UX (owner request, Antigravity-style): bell Update ->
   // Hub closes -> Setup window shows "Installing, please wait..." with a
@@ -2589,7 +2844,8 @@ route('POST','/api/update/apply',async(req,res)=>{
    +'If procs.Count=0 Then sh.Run Chr(34)&'+q(hubExe)+'&Chr(34),1,False\r\n');
   const child=spawn('wscript.exe',['//B','//Nologo',vbs],
    {detached:true,stdio:'ignore',windowsHide:true});child.unref();
- }catch(e){return err(res,500,'launch_failed','Update downloaded and verified but the installer could not start: '+e.message);}
+ }catch(e){setProgress('error',100,'Update downloaded and verified but installer could not start: '+e.message);
+  return err(res,500,'launch_failed','Update downloaded and verified but the installer could not start: '+e.message);}
  audit('owner','update.install_launched',chk.latest);
  send(res,200,{ok:true,downloaded:true,launched:true,version:chk.latest,
   message:'Installing update '+chk.latest+' now. The Hub will close and reopen on the new version; your data, keys and settings are preserved — no delete or reinstall needed.'});});
@@ -2631,7 +2887,7 @@ route('POST','/mcp',async(req,res)=>{const c=auth(req);const b=await body(req);
 // ---- Wave 6: first-run wizard (state persisted in settings) ----
 function wizardState(){let st={step:0,done:false,skipped:false,completed:[],updated_at:null};
  try{Object.assign(st,JSON.parse(setting('wizard_state')||'{}'))}catch{}
- const connected=db.prepare('SELECT COUNT(*)c FROM providers WHERE enabled=1').get().c;
+ const connected=connectedProviders();
  const proposals=db.prepare("SELECT COUNT(*)c FROM discovery_proposals WHERE status='pending'").get().c;
  const models=approvedModels().length;
  const chats=db.prepare("SELECT COUNT(*)c FROM requests WHERE status IN ('ok','cached')").get().c;
@@ -2662,10 +2918,12 @@ route('POST','/api/wizard/reset',(req,res)=>{
 // ---- Phase 4: Playground (real Hub routing, truthful attribution) ----
 function playgroundGroups(){const groups={virtual:[{id:'auto:free-first',display_name:'Auto · Free first',capacity_class:'virtual'},{id:'auto:best',display_name:'Auto · Best',capacity_class:'virtual'},{id:'auto:private',display_name:'Auto · Private (local)',capacity_class:'virtual'},{id:'claude-hub-auto',display_name:'NIKA Hub Auto (Claude Desktop alias)',capacity_class:'virtual'},
   ...H.listChains(db).map(c=>({id:c.callable,display_name:'Auto · Chain '+c.name,capacity_class:'virtual',chain:c.name,model_ids:c.model_ids}))],free:[],limited_time_paid:[],paid:[],local:[]};
- for(const m of approvedModels().filter(x=>H.modalitiesOf(x).includes('chat')))(groups[GW.effectiveClass(m)]||groups.paid).push(modelEntry(m));return groups;}
+ for(const m of approvedModels().filter(x=>!exactIneligibleReason(x,'internal')))(groups[GW.effectiveClass(m)]||groups.paid).push({...modelEntry(m),playground_eligible:true});return groups;}
 route('GET','/api/playground/models',(req,res)=>{const groups=playgroundGroups();
- const chatApproved=approvedModels().filter(x=>H.modalitiesOf(x).includes('chat')).length;
- send(res,200,{groups,data:Object.values(groups).flat(),approved:chatApproved,
+ const all=approvedModels();
+ const excluded=all.map(m=>({id:m.id,provider:m.provider_id,reason:exactIneligibleReason(m,'internal')})).filter(x=>x.reason);
+ const chatApproved=all.filter(x=>H.modalitiesOf(x).includes('chat')).length;
+ send(res,200,{groups,data:Object.values(groups).flat(),approved:chatApproved,excluded,
   empty_message:chatApproved?null:'No models approved yet — connect a provider or add a model first.'});});
 route('POST','/api/playground/chat',async(req,res)=>{const b=await body(req);
  const msgs=Array.isArray(b.messages)?b.messages.filter(m=>m&&['system','user','assistant'].includes(m.role)&&typeof m.content==='string'&&m.content.trim()):[];
@@ -2924,8 +3182,11 @@ async function runFusion(b,client,classification){
   panel=b.models.slice(0,4).map(mid=>{
    const c=modalityCandidates('fusion',mid,classification);
    if(!c.length)throw Object.assign(new Error(
-    'Panel model is not eligible under current policy: '+mid),
-    {code:'no_eligible_model',status:403});
+    'Panel model is not eligible under current policy: '+mid
+    +(!localOnlyEnforced(classification)&&['internal','confidential'].includes(classification)
+      ? '. '+termsBlockedMessage(classification):'')),
+    {code:!localOnlyEnforced(classification)&&['internal','confidential'].includes(classification)
+      ?'provider_terms_not_approved':'no_eligible_model',status:403});
    return c[0];});
  }else panel=modalityCandidates('fusion','auto:best',classification)
   .slice(0,Math.max(2,Math.min(4,+b.n||3)));
@@ -2933,7 +3194,9 @@ async function runFusion(b,client,classification){
  const fusionReservation=reservePaid(panel,Math.ceil(JSON.stringify(messages).length/4)*panel.length,512*panel.length);
  panel=fusionReservation.cands;
  if(panel.length<2)throw Object.assign(new Error(
-  'Fusion needs at least 2 eligible approved chat models. Connect or add models first.'),
+  'Fusion needs at least 2 eligible approved chat models. Connect or add models first.'
+  +(!localOnlyEnforced(classification)&&['internal','confidential'].includes(classification)
+    ? ' '+termsBlockedMessage(classification):'')),
   {code:'fusion_unavailable',status:403});
  const rid=id(),started=Date.now();
  db.prepare("INSERT INTO requests(id,client_id,requested_model,classification,status,modality,created_at,hub_version,boot_id) VALUES(?,?,?,?,?,'fusion',?,?,?)")
@@ -2970,6 +3233,9 @@ async function runFusion(b,client,classification){
  let synthesis=null,judge=null;
  if(b.judge_model){
   const jc=modalityCandidates('fusion',b.judge_model,classification);
+  if(!jc.length)judge={error:'Judge model is not eligible under current policy: '+b.judge_model
+   +(!localOnlyEnforced(classification)&&['internal','confidential'].includes(classification)
+     ? '. '+termsBlockedMessage(classification):'')};
   if(jc.length){const jm=jc[0];
    const judgePrompt='Synthesize one best answer from these attributed answers. '
     +'Keep facts, note disagreement, do not invent sources.\n\n'
@@ -3045,10 +3311,12 @@ async function runModality(modality,b,client){
   .run(rid,client.client_id,requested,classification,'running',modality,now(),APP_VERSION,BOOT_ID);
  if(!cands.length){releasePaid(reservation.id);
   db.prepare("UPDATE requests SET status='blocked',error='no_eligible_model' WHERE id=?").run(rid);
-  throw Object.assign(new Error(C.localOnly(classification)
+  const tb=!localOnlyEnforced(classification)&&['internal','confidential'].includes(classification);
+  throw Object.assign(new Error(localOnlyEnforced(classification)
    ?'Confidential/restricted is local-only and no eligible local '+modality+' model is available. Fail-closed.'
+   :tb?termsBlockedMessage(classification)
    :'No eligible approved '+modality+' model. Connect a provider or add a '+modality+' model first (check $0 paid ceiling, quota and key scope).'),
-   {code:C.localOnly(classification)?'classification_blocked':'no_eligible_model',
+   {code:localOnlyEnforced(classification)?'classification_blocked':tb?'provider_terms_not_approved':'no_eligible_model',
     status:403,request_id:rid});}
  let lastErr=null;const failed=[];
  for(let i=0;i<Math.min(cands.length,20);i++){
@@ -3152,18 +3420,20 @@ async function testOneKey(prov,keyRow){
    new Error(j.errors?.[0]?.message||j.error?.message||('upstream '+r.status)),
    {status:r.status,stage:r.status===401||r.status===403?'auth':'upstream'});
   const models=(isCf?(j.result||[]).map(m=>m.name||m.id):(j.data||j.models||[]).map(m=>typeof m==='string'?m:m.id)).filter(Boolean);
-  if(keyRow)db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=1,last_error=NULL,enabled=1,cooldown_until=NULL WHERE id=?')
+  /* Testing a key is availability checking: it records the test evidence and
+     never enables the provider, the key or the connection. Only the owner's
+     explicit Connect marks a key verified and switches the provider on. */
+  if(keyRow)db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=1,last_error=NULL,cooldown_until=NULL WHERE id=?')
    .run(now(),keyRow.id);
-  db.prepare('UPDATE providers SET enabled=1 WHERE id=?').run(prov.id);
   return {ok:true,provider:prov.id,key_id:keyRow?.id||null,
    label:keyRow?.label||null,models_found:models.length,
    health:'unknown',health_proof:'listing_only',
    health_note:'Key accepted for the model list. Health stays Unknown until a real request answers.',
    last_checked_at:now(),latency_ms:Date.now()-t0};}
- catch(e){if(keyRow){db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=0,last_error=? WHERE id=?')
+ catch(e){if(keyRow)db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=0,last_error=? WHERE id=?')
    .run(now(),String(e.message).slice(0,300),keyRow.id);
-   const otherOk=db.prepare('SELECT COUNT(*)c FROM provider_keys WHERE provider_id=? AND enabled=1 AND last_test_ok=1 AND id<>?').get(prov.id,keyRow.id).c;
-   if(!otherOk)db.prepare('UPDATE providers SET enabled=0 WHERE id=?').run(prov.id);}
+  /* The failed test alone un-routes the key (routing needs last_test_ok=1),
+     so a test never has to rewrite the provider's connection state. */
   return {ok:false,provider:prov.id,key_id:keyRow?.id||null,
    label:keyRow?.label||null,stage:e.stage||'network',
    error:String(e.message).slice(0,300),latency_ms:Date.now()-t0};}}
@@ -3186,13 +3456,13 @@ route('POST','/api/providers/:id/keys',async(req,res,p)=>{
  const preset=db.prepare('SELECT * FROM catalog_presets WHERE id=?').get(p.id);
  let prov=db.prepare('SELECT * FROM providers WHERE id=?').get(p.id);
  if(!prov&&!preset)return err(res,404,'not_found','Unknown provider');
- const baseUrl=prov?.base_url||presetBaseUrl(preset,b.base_url);
+ const baseUrl=prov?.base_url||presetBaseUrl(preset,b.base_url,b.account_id);
  if(!baseUrl)return err(res,400,'base_url_required',
-  'This provider gives each account its own endpoint — paste the base URL from your provider dashboard.');
+  (preset&&preset.id==='cloudflare'?'Cloudflare requires its Account ID in the dedicated Account ID field.':'This provider gives each account its own endpoint — paste the base URL from your provider dashboard.'));
  const needsKey=preset?preset.auth!=='none':true;
  if(needsKey&&!b.api_key)return err(res,400,'api_key_required','Paste your API key.');
  if(!prov){db.prepare('INSERT INTO providers VALUES(?,?,?,?,?,?,?)')
-  .run(p.id,preset.name,baseUrl,'openai-compat',0,b.terms_reviewed?1:0,now());
+  .run(p.id,preset.name,baseUrl,'openai-compat',0,0,now());
   prov=db.prepare('SELECT * FROM providers WHERE id=?').get(p.id);}
  let keyRow=null;
  if(b.api_key){
@@ -3207,10 +3477,10 @@ route('POST','/api/providers/:id/keys',async(req,res,p)=>{
   keyRow=db.prepare('SELECT * FROM provider_keys WHERE id=?').get(kid);}
  let test=null;
  if(b.test!==false)test=await testOneKey(prov,keyRow);
- if(test&&test.ok)db.prepare('UPDATE providers SET enabled=1 WHERE id=?').run(p.id);
+ /* Storing a key (even one that tests OK) never connects the provider. */
  audit('owner','key.add',p.id,(b.label||'')+' test='+(test?test.ok:'skipped'));
  send(res,201,{ok:!!test&&test.ok,provider:p.id,
-  note:test?(test.ok?'Key tested and enabled.':'Key stored DISABLED — its test failed; fix and re-test to enable it.'):'Key stored DISABLED — test it to enable.',
+  note:test?(test.ok?'Key tested OK and stored DISABLED — connect this provider to start routing.':'Key stored DISABLED — its test failed; fix and re-test, then connect.'):'Key stored DISABLED — test it, then connect.',
   key:keyRow?keyMeta(db.prepare('SELECT * FROM provider_keys WHERE id=?').get(keyRow.id)):null,
   test});});
 route('POST','/api/providers/:id/keys/:keyId/test',async(req,res,p)=>{
@@ -3279,7 +3549,8 @@ route('POST','/api/keys/import',async(req,res)=>{
    const exists=db.prepare('SELECT id FROM providers WHERE id=?').get(prov.id);
    if(!exists){db.prepare('INSERT INTO providers VALUES(?,?,?,?,?,?,?)')
      .run(prov.id,prov.name||prov.id,prov.base_url,prov.kind||'openai-compat',
-      prov.enabled?1:0,0,now());provAdded++;}
+      /* Imported settings never connect a provider: it arrives disconnected. */
+      0,0,now());provAdded++;}
    for(const k of prov.keys||[]){
     if(!k.secret)continue;
     const label=k.label||'main';
@@ -3335,14 +3606,70 @@ route('GET','/api/analytics/export',(req,res)=>{
  res.end(P567.analyticsCsv(a));});
 
 // ---- UI wiring endpoints ----
+route('GET','/api/providers/lifecycle',(req,res)=>{
+ let rows=[];
+ try{rows=LIFE.list(db);}catch(e){return err(res,500,'lifecycle_failed',e.message);}
+ send(res,200,{states:LIFE.STATES,labels:LIFE.LABELS,providers:rows,
+  note:'Derived from stored records. A catalogue entry is never a connection; Connected requires a verified credential.'});});
+route('POST','/api/providers/:id/connect',async(req,res,p)=>{
+ const pid=p.id;
+ const prov=db.prepare('SELECT * FROM providers WHERE id=?').get(pid);
+ const preset=db.prepare('SELECT * FROM catalog_presets WHERE id=?').get(pid);
+ if(!prov&&!preset)return err(res,404,'not_found','Unknown provider '+pid);
+ const stored=db.prepare('SELECT * FROM provider_keys WHERE provider_id=?').all(pid);
+ const keyless=LIFE.keyless(db,pid,prov);
+ if(!stored.length&&!keyless)return send(res,409,{ok:false,provider:pid,state:'not_configured',
+  error:{code:'credentials_required',message:'No credentials stored for this provider. Connect it and paste its key — the Hub never configures or connects a provider by itself.',retryable:false}});
+ if(!LIFE.beginAttempt(pid))return send(res,409,{ok:false,provider:pid,state:'connecting',
+  error:{code:'already_connecting',message:'A connection attempt for this provider is already running.',retryable:true}});
+ try{
+  let target=prov;
+  if(!target){
+   const baseUrl=presetBaseUrl(preset,null);
+   if(!baseUrl)return send(res,400,{ok:false,provider:pid,state:'not_configured',
+    error:{code:'base_url_required',message:'This provider gives each account its own endpoint — paste the base URL from your provider dashboard.',retryable:false}});
+   db.prepare('INSERT INTO providers VALUES(?,?,?,?,?,?,?)')
+    .run(pid,preset.name||pid,baseUrl,'openai-compat',0,0,now());
+   target=db.prepare('SELECT * FROM providers WHERE id=?').get(pid);
+  }
+  let test={ok:false,error:'No credential to verify.'};
+  if(stored.length){
+   for(const k of stored){test=await testOneKey(target,k);if(test.ok)break;}
+  }else{
+   test=await testOneKey(target,null);
+  }
+  /* The explicit Connect is the only place a provider is switched on: the
+     key the Hub just verified is enabled, marked verified, and the provider
+     becomes routable. A failed verification leaves it disconnected. */
+  if(test.ok){
+   if(test.key_id){db.prepare('UPDATE provider_keys SET enabled=1 WHERE id=?').run(test.key_id);LIFE.markVerified(db,test.key_id);}
+   /* A keyless provider (local runtime / auth-free preset) has no key to mark,
+      so its explicit-Connect proof goes on the provider row. Without it the
+      provider would stay non-routable no matter how often it was probed. */
+   else LIFE.markProviderVerified(db,pid);
+   db.prepare('UPDATE providers SET enabled=1 WHERE id=?').run(pid);
+  }else{
+   db.prepare('UPDATE providers SET enabled=0 WHERE id=?').run(pid);
+   try{db.prepare('DELETE FROM provider_verifications WHERE provider_id=?').run(pid);}catch(e){}
+   db.prepare('UPDATE provider_keys SET enabled=0,verified_at=NULL WHERE provider_id=?').run(pid);
+  }
+  /* The attempt is over before the state is read, so the response reports the
+     real resulting state (connected / failed), never the in-flight one. */
+  LIFE.endAttempt(pid);
+  audit('owner','provider.connect',pid,test.ok?'verified':('failed: '+String(test.error||'').slice(0,120)));
+  const life=LIFE.stateOf(db,pid);
+  send(res,test.ok?200:502,{ok:!!test.ok,provider:pid,state:life.state,lifecycle:life,test,
+   note:test.ok?'Connected — the Hub verified the credentials with a real request.'
+    :'Connection failed: '+String(test.error||'verification did not pass')+' — the provider stays disconnected.'});
+ }finally{LIFE.endAttempt(pid);}});
 route('POST','/api/providers/:id/disconnect',async(req,res,p)=>{
- const prov=db.prepare('SELECT * FROM providers WHERE id=?').get(p.id);
- if(!prov)return err(res,404,'not_found','Provider '+p.id);
- const keys=db.prepare('DELETE FROM provider_keys WHERE provider_id=?').run(p.id).changes;
- db.prepare('UPDATE providers SET enabled=0 WHERE id=?').run(p.id);
- audit('owner','provider.disconnect',p.id,keys+' key(s) removed');
- send(res,200,{ok:true,provider:p.id,connected:false,enabled:false,keys_removed:keys,
-  note:'Provider disabled and its keys removed. Approved models remain listed but cannot route until reconnected.'});});
+ const out=(()=>{try{return LIFE.disconnect(db,p.id);}catch(e){return {error:e};}})();
+ if(!out)return err(res,404,'not_found','Provider '+p.id);
+ if(out.error)return err(res,500,'disconnect_failed',out.error.message);
+ audit('owner','provider.disconnect',p.id,out.keys_disabled+' key(s) disabled');
+ send(res,200,{ok:true,provider:p.id,connected:false,enabled:false,
+  keys_disabled:out.keys_disabled,state:out.state&&out.state.state,lifecycle:out.state,
+  note:'Provider disconnected — it cannot route until you connect it again. Its stored credentials were kept, never deleted.'});});
 route('POST','/api/activity/clear',async(req,res)=>{
  const count=t=>db.prepare('SELECT COUNT(*)c FROM '+t).get().c;
  const cleared={requests:count('requests'),request_attempts:count('request_attempts'),
@@ -3392,16 +3719,31 @@ route('GET','/api/aliases',(req,res)=>{
  const chains=H.listChains(db).map(c=>({id:c.callable,display_name:'Auto · Chain '+c.name,
   capacity_class:'virtual',chain:c.name,model_ids:c.model_ids}));
  send(res,200,{aliases:[...virtuals,...chains],virtuals,chains});});
+// Base44 sandbox preview only (BASE44_PREVIEW_MODE === "1"): the preview proxy
+// delivers a non-loopback Host while the browser's Origin/Referer carry the
+// public preview host. Allow exactly that one sandbox host so the console can
+// load through the preview; the Origin==Host CSRF check and the console token
+// still apply. With the flag unset this is the original loopback list.
+function loopbackHost(header){
+ const host=String(header||'').replace(/:\d+$/,'').toLowerCase();
+ if(['127.0.0.1','localhost','[::1]','::1'].includes(host))return true;
+ if(process.env.BASE44_PREVIEW_MODE!=='1')return false;
+ const suffix=String(process.env.BASE44_PUBLIC_HOST_SUFFIX||'').toLowerCase();
+ return !!suffix&&host==='3000-'+suffix;}
 function adminGate(req,res,u){
  // Loopback Host only (DNS-rebinding defence) + same-origin Origin/
  // Referer when present (CSRF) + console token or 'admin'-scoped token.
  const host=String(req.headers.host||'').replace(/:\d+$/,'').toLowerCase();
- if(!['127.0.0.1','localhost','[::1]','::1'].includes(host)){
+ if(!loopbackHost(host)){
   err(res,403,'forbidden_host','Admin API is loopback-only');return false;}
  for(const h of[req.headers.origin,req.headers.referer]){
   if(!h)continue;let oh;try{oh=new URL(h).host}catch{oh=''}
   if(oh.toLowerCase()!==String(req.headers.host||'').toLowerCase()){
    err(res,403,'csrf_blocked','Cross-origin admin request blocked');return false;}}
+ /* rc.77: a local owner session is the normal owner credential. The console
+    token below stays valid for the desktop shell and the owner's own scripts
+    (it never leaves this machine either). */
+ if(LOCAL_AUTH.currentSession(db,req))return true;
  if(timingEq(req.headers['x-nika-console-token'],CONSOLE_TOKEN))return true;
  const cookieTok=(String(req.headers.cookie||'').match(/(?:^|;\s*)nika_console=([^;]+)/)||[])[1];
  if(cookieTok&&timingEq(decodeURIComponent(cookieTok),CONSOLE_TOKEN))return true;
@@ -3417,10 +3759,102 @@ function adminGate(req,res,u){
  if(c)err(res,403,'insufficient_scope','Admin API needs the console token or an admin-scoped token');
  else err(res,401,'admin_unauthorized','Admin API needs the console token (open the Hub console) or an admin-scoped token');
  return false;}
+/* rc.77 onboarding: a short guided tour that is shown once after the first
+   sign-in, can be skipped, and can be reopened from the console at any time.
+   The state is one owner setting, so it survives restarts and upgrades. */
+const ONBOARDING_STEPS=[
+ {id:'gateway',title:'What NIKA Hub does',body:'NIKA Hub is your local AI gateway. External clients — Jael, Claude Desktop, Codex, Cursor — send their requests to this Hub, and the Hub routes each one to the provider and model that fits. Everything runs on this computer.'},
+ {id:'providers',title:'Add and manage providers',body:'Providers & Keys is where you connect OpenAI, Anthropic, Google, Groq and the rest. Add a provider, paste the key you already own, and the Hub keeps it encrypted in its own vault on this machine.'},
+ {id:'verify',title:'Verify a connection',body:'Saving a key is not the same as a working provider. Verify sends one small, real request with that key and records what came back, so you know a provider works before your traffic depends on it.'},
+ {id:'models',title:'Models and routing',body:'Approved models are the only ones the Hub may route to. Add a model, approve it, then choose a routing profile — free first, best, or local only — and the Hub picks per request.'},
+ {id:'clients',title:'Detect and configure clients',body:'Clients shows what is installed on this computer. Nothing is configured automatically: you decide which client connects, and the Hub writes that client\'s own configuration only when you ask it to.'},
+ {id:'settings',title:'Settings, security and diagnostics',body:'Settings holds the theme, language and update feed; Access & Budgets holds tokens, scopes and spending ceilings; Diagnostics shows why a request failed. Everything here is local and reversible.'}
+];
+route('GET','/api/onboarding',(req,res)=>{
+ send(res,200,{completed:LOCAL_AUTH.onboardingDone(db),steps:ONBOARDING_STEPS});});
+route('POST','/api/onboarding/complete',async(req,res)=>{
+ const b=await body(req);
+ const state=LOCAL_AUTH.setOnboarding(db,!!b.completed);
+ audit('owner','onboarding.complete','',state.completed?'completed':'reset');
+ send(res,200,{ok:true,...state});});
+/* rc.77 local sign-in endpoints. They run BEFORE the admin gate: creating the
+   owner account and signing in are exactly the two actions that cannot need a
+   session. Everything they touch is local (node:crypto + this database). */
+async function handleAuth(req,res,u){
+ const p=u.pathname;
+ if(p==='/api/auth/status'&&req.method==='GET'){
+  send(res,200,LOCAL_AUTH.status(db,req));return true;}
+ if(p==='/api/auth/setup'&&req.method==='POST'){
+  const b=await body(req);
+  const r=LOCAL_AUTH.createOwner(db,{username:b.username,password:b.password,display_name:b.display_name});
+  if(!r.ok){err(res,r.code==='owner_exists'?409:400,r.code,r.message);return true;}
+  audit('owner','auth.setup',r.account.username,'local owner account created');
+  send(res,200,{ok:true,username:r.account.username},{'Set-Cookie':LOCAL_AUTH.cookieHeader(r.token,LOCAL_AUTH.SESSION_MS)});
+  return true;}
+ if(p==='/api/auth/login'&&req.method==='POST'){
+  const b=await body(req);
+  const r=LOCAL_AUTH.login(db,{username:b.username,password:b.password});
+  if(!r.ok){
+   const who=(LOCAL_AUTH.owner(db)||{}).username||'owner';
+   audit('owner','auth.login_failed',who,r.code+(r.attempts_left!=null?' attempts_left='+r.attempts_left:''));
+   err(res,401,r.code,r.message,{retry_after:r.retry_after||null});
+   return true;}
+  audit('owner','auth.login',r.account.username,'');
+  send(res,200,{ok:true,username:r.account.username},{'Set-Cookie':LOCAL_AUTH.cookieHeader(r.token,LOCAL_AUTH.SESSION_MS)});
+  return true;}
+ /* Optional biometric unlock (Windows Hello passkey, local only).
+    Registration/removal need a live owner session; unlock verifies a
+    WebAuthn assertion against the stored public key. Password fallback
+    above is untouched. */
+ if(p==='/api/auth/biometric/status'&&req.method==='GET'){
+  const creds=WEBAUTHN.credentials(db);
+  send(res,200,{available:creds.length>0,count:creds.length,
+   credentials:creds.map(c=>({created_at:c.created_at,last_used_at:c.last_used_at}))});return true;}
+ if(p==='/api/auth/biometric/register/options'&&req.method==='POST'){
+  const s=LOCAL_AUTH.currentSession(db,req);
+  if(!s){err(res,401,'session_required','Sign in with your password first, then enable biometric unlock.');return true;}
+  send(res,200,WEBAUTHN.registrationOptions(db,s.account));return true;}
+ if(p==='/api/auth/biometric/register'&&req.method==='POST'){
+  const s=LOCAL_AUTH.currentSession(db,req);
+  if(!s){err(res,401,'session_required','Sign in with your password first, then enable biometric unlock.');return true;}
+  const b=await body(req);
+  try{const r=WEBAUTHN.verifyRegistration(db,s.account,b.response||{});
+   audit('owner','auth.biometric_register',s.account.username,'Windows Hello passkey registered');
+   send(res,200,{ok:true,id:r.id});}
+  catch(e){err(res,400,'biometric_register_failed',e.message);}
+  return true;}
+ if(p==='/api/auth/biometric/remove'&&req.method==='POST'){
+  const s=LOCAL_AUTH.currentSession(db,req);
+  if(!s){err(res,401,'session_required','Sign in first.');return true;}
+  const n=WEBAUTHN.removeAll(db);
+  audit('owner','auth.biometric_remove',s.account.username,n+' credential(s) removed');
+  send(res,200,{ok:true,removed:n});return true;}
+ if(p==='/api/auth/biometric/options'&&req.method==='POST'){
+  const o=WEBAUTHN.authOptions(db);
+  if(!o){err(res,404,'biometric_not_enabled','Biometric unlock is not enabled on this Hub. Sign in with your password.');return true;}
+  send(res,200,o);return true;}
+ if(p==='/api/auth/biometric/login'&&req.method==='POST'){
+  const b=await body(req);
+  try{WEBAUTHN.verifyAssertion(db,b.response||{});
+   const r=LOCAL_AUTH.biometricLogin(db);
+   if(!r.ok){err(res,401,r.code,r.message);return true;}
+   audit('owner','auth.biometric_login',r.account.username,'Windows Hello unlock');
+   send(res,200,{ok:true,username:r.account.username},{'Set-Cookie':LOCAL_AUTH.cookieHeader(r.token,LOCAL_AUTH.SESSION_MS)});}
+  catch(e){audit('owner','auth.biometric_failed','owner',e.message);
+   err(res,401,'biometric_failed','Biometric unlock failed: '+e.message+' Use your password.');}
+  return true;}
+ if(p==='/api/auth/logout'&&req.method==='POST'){
+  const s=LOCAL_AUTH.currentSession(db,req);
+  LOCAL_AUTH.logout(db,req);
+  audit('owner','auth.logout',s?s.account.username:'','');
+  send(res,200,{ok:true},{'Set-Cookie':LOCAL_AUTH.clearCookieHeader()});
+  return true;}
+ return false;}
 const server=http.createServer(async(req,res)=>{const u=new URL(req.url,'http://x');
  const isInference=req.method==='POST'&&/^\/(?:v1\/)+(chat\/completions|messages|responses|embeddings)$/.test(u.pathname);
  if(isInference){inFlightInference++;let done=false;const dec=()=>{if(!done){done=true;inFlightInference=Math.max(0,inFlightInference-1);}};res.on('finish',dec);res.on('close',dec);}
  u.pathname=u.pathname.replace(/^(?:\/v1)+(?=\/|$)/,'/v1').replace(/\/$/,'')||'/'; // rc40 double-/v1 normalize
+ if(u.pathname.startsWith('/api/auth/')){try{if(await handleAuth(req,res,u))return;}catch(e){return err(res,500,'internal',e.message);}}
  if(u.pathname.startsWith('/api/')&&!adminGate(req,res,u))return;
  if(u.pathname.startsWith('/api/')&&!(req.method==='POST'&&u.pathname==='/api/settings')){const rl= // settings exempt: owner recovery path if limit set too low
   W5.rateLimit(req.socket.remoteAddress||'local',+setting('console_rate_limit')||600);
@@ -3430,17 +3864,36 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,'http://
   const m=u.pathname.match(new RegExp('^'+pat+'$'));if(m){const params={};(r.pat.match(/:([^/]+)/g)||[]).forEach((k,i)=>params[k.slice(1)]=m[i+1]);
    try{await r.fn(req,res,params)}catch(e){err(res,500,'internal',e.message)}return;}}
  if(u.pathname==='/'||u.pathname==='/index.html'||u.pathname==='/legacy'){
-  const host=String(req.headers.host||'').replace(/:\d+$/,'').toLowerCase();
-  if(!['127.0.0.1','localhost','[::1]','::1'].includes(host))
+  if(!loopbackHost(req.headers.host))
    return err(res,403,'forbidden_host','Console is loopback-only');
+  /* F-20: the deprecated monolithic Base44 UI (public/index.html, ~6.5k lines
+     with 400+ inline styles and inline handlers) is no longer served as a
+     second interface — it is superseded by the modular console, and it cannot
+     meet the no-'unsafe-inline' policy this build ships. Its files stay in the
+     repository byte-identical (public/base44/, public/index.html,
+     REFERENCE-nika-ai-hub.html); /legacy sends the browser to the console. */
+  if(u.pathname==='/legacy'){res.writeHead(302,{'Location':'/','Cache-Control':'no-store'});return res.end();}
+  /* rc.77: no local session -> the branded splash and the owner sign-in.
+     The console document (with its records) is never sent to a signed-out
+     request, and no console cookie is handed out either. */
+  const authSession=LOCAL_AUTH.currentSession(db,req);
+  if(!authSession){
+   const authNonce=crypto.randomBytes(16).toString('base64');
+   const authCsp=W5.HEADERS['Content-Security-Policy'].replace("script-src 'self'","script-src 'self' 'nonce-"+authNonce+"'").replace("style-src 'self'","style-src 'self' 'nonce-"+authNonce+"'");
+   const own=LOCAL_AUTH.owner(db);
+   res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache','Expires':'0',...W5.HEADERS,'Content-Security-Policy':authCsp});
+   return res.end(AUTHPAGE.render({mode:own?'login':'setup',nonce:authNonce,version:APP_VERSION,has_owner:!!own,
+    username:own?own.username:'',min_password:LOCAL_AUTH.MIN_PASSWORD,
+    locked_for_seconds:own?Math.ceil(LOCAL_AUTH.lockedFor(own)/1000):0,biometric:!!own&&WEBAUTHN.credentials(db).length>0}));}
   const nonce=crypto.randomBytes(16).toString('base64');
-  const csp=W5.HEADERS['Content-Security-Policy'].replace("script-src 'self'","script-src 'self' 'nonce-"+nonce+"'");
+  const csp=W5.HEADERS['Content-Security-Policy'].replace("script-src 'self'","script-src 'self' 'nonce-"+nonce+"'").replace("style-src 'self'","style-src 'self' 'nonce-"+nonce+"'");
   res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache','Expires':'0',...W5.HEADERS,'Content-Security-Policy':csp,
    'Set-Cookie':'nika_console='+encodeURIComponent(CONSOLE_TOKEN)+'; HttpOnly; SameSite=Strict; Path=/'});
-  const withNonce=h=>h.replaceAll('<script','<script nonce="'+nonce+'"');
-  if(u.pathname==='/legacy')return res.end(withNonce(fs.readFileSync(path.join(__dirname,'..','public','index.html'),'utf8')
-   .replaceAll('__NIKA_CONSOLE_TOKEN__','').replaceAll('1.0.0-rc.50',APP_VERSION)));
-  return res.end(withNonce(B44.render(db,server.address()?.port||process.env.PORT||8317,setting,'')));}
+  const withNonce=h=>h.replaceAll('<script','<script nonce="'+nonce+'"').replaceAll('<style','<style nonce="'+nonce+'"');
+  return res.end(withNonce(REDESIGN.render(db,server.address()?.port||process.env.PORT||8317,setting,{
+   owner:{username:authSession.account.username,display_name:authSession.account.display_name||authSession.account.username,
+    last_login_at:authSession.account.last_login_at||null},
+   onboarding:{completed:LOCAL_AUTH.onboardingDone(db),steps:ONBOARDING_STEPS}})));}
 
  /* rc.67: branded update pop-up page. Clicking Update in the bell must
     pop a separate branded window IMMEDIATELY (Antigravity-style), with
@@ -3450,27 +3903,27 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,'http://
     page polls the same progress endpoint (cookie auth, nonce CSP, no
     token in HTML) and renders logo + phase + progress bar. */
  if(u.pathname==='/update-window'){
-  const host=String(req.headers.host||'').replace(/:\d+$/,'').toLowerCase();
-  if(!['127.0.0.1','localhost','[::1]','::1'].includes(host))
+  if(!loopbackHost(req.headers.host))
    return err(res,403,'forbidden_host','Update window is loopback-only');
   const nonce=crypto.randomBytes(16).toString('base64');
-  const csp=W5.HEADERS['Content-Security-Policy'].replace("script-src 'self'","script-src 'self' 'nonce-"+nonce+"'");
+  const csp=W5.HEADERS['Content-Security-Policy'].replace("script-src 'self'","script-src 'self' 'nonce-"+nonce+"'").replace("style-src 'self'","style-src 'self' 'nonce-"+nonce+"'");
   res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache','Expires':'0',...W5.HEADERS,'Content-Security-Policy':csp,
    'Set-Cookie':'nika_console='+encodeURIComponent(CONSOLE_TOKEN)+'; HttpOnly; SameSite=Strict; Path=/'});
   return res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8">
 <title>NIKA Hub Update</title><link rel="icon" href="/app-icon.png?v=${APP_VERSION}">
-<style>
- html,body{margin:0;height:100%;background:#0B1F33;color:#EAF6F8;font-family:"Segoe UI",system-ui,sans-serif}
+<style nonce="${nonce}">
+ @font-face{font-family:'Inter';font-style:normal;font-weight:100 900;font-display:swap;src:url('/fonts/inter-latin.woff2') format('woff2')}
+ html,body{margin:0;height:100%;background:#0B1F33;color:#FFFFFF;font-family:'Inter',system-ui,'Segoe UI',sans-serif}
  .wrap{box-sizing:border-box;height:100%;display:flex;flex-direction:column;justify-content:center;padding:34px 40px;gap:14px}
  .brand{display:flex;align-items:center;gap:14px}
  .brand img.word{height:40px;object-fit:contain}
  h1{font-size:20px;font-weight:600;margin:6px 0 0}
- .msg{font-size:13.5px;color:#B9D6DE;min-height:20px}
+ .msg{font-size:13px;color:#A7B8C8;min-height:20px}
  .bar{height:10px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden}
  .fill{height:100%;width:0%;border-radius:99px;background:#17C3AE;transition:width .25s ease}
- .row{display:flex;justify-content:space-between;font-size:12.5px;color:#B9D6DE}
- .err{color:#FFB4A2}
- button{align-self:flex-end;background:#17C3AE;color:#04222B;border:0;border-radius:8px;padding:9px 22px;font-size:13.5px;font-weight:600;cursor:pointer;display:none}
+ .row{display:flex;justify-content:space-between;font-size:13px;color:#A7B8C8}
+ .err{color:#FF8A8D}
+ button{align-self:flex-end;background:#17C3AE;color:#0B1F33;border:0;border-radius:8px;padding:9px 22px;font-size:13px;font-weight:600;cursor:pointer;display:none}
 </style></head><body><div class="wrap">
  <div class="brand"><img class="word" src="/logo-dark.png?v=${APP_VERSION}" alt="NIKA Hub"></div>
  <h1 id="title">Updating NIKA Hub…</h1>
@@ -3513,6 +3966,15 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,'http://
   res.writeHead(404);return res.end();}
  if(/^\/(?:provider-logos|client-logos)\/[a-z0-9-]+\.ico$/.test(u.pathname)){const f=path.join(__dirname,'..','public',u.pathname.slice(1));if(fs.existsSync(f)){res.writeHead(200,{'Content-Type':'image/x-icon','Cache-Control':'no-store, no-cache, must-revalidate',...W5.HEADERS});return res.end(fs.readFileSync(f));}res.writeHead(404);return res.end();}
  if(['/logo-dark.png','/logo-light.png','/jael-ai-logo-light.png','/jael-ai-logo-dark.png','/app-icon.png'].includes(u.pathname)){const f=path.join(__dirname,'..','public',u.pathname.slice(1));if(fs.existsSync(f)){res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'no-store, no-cache, must-revalidate',...W5.HEADERS});return res.end(fs.readFileSync(f));}res.writeHead(404);return res.end();}
+ /* rc.79 brand typography: hub.css, onboarding.css and the update window
+    load Inter from /fonts/<face>.woff2. There was no route for it, so the
+    @font-face 404'd and every surface silently rendered in a system font —
+    the brand book requires Inter. Only the bundled faces are served, and
+    CSP font-src 'self' data: already allows them. */
+ if(/^\/fonts\/(?:inter|geist)[a-z-]*\.woff2$/.test(u.pathname)){
+  const f=path.join(__dirname,'..','public','redesign','fonts',u.pathname.slice('/fonts/'.length));
+  if(fs.existsSync(f)){res.writeHead(200,{'Content-Type':'font/woff2',...W5.HEADERS,'Cache-Control':'public, max-age=31536000, immutable'});return res.end(req.method==='HEAD'?undefined:fs.readFileSync(f));}
+  res.writeHead(404);return res.end();}
  err(res,404,'not_found','Not found');});
 let startInfo=null;
 function publishEndpoint(info){
@@ -3540,8 +4002,8 @@ async function start(port){
  D.startWatchers(db,{decKey:k=>C.dec(vkey,k.secret_enc),ssrfCheck:C.ssrfCheck});
  try{HUB2.startBrain(db,{approvedModels,providerEnabled,hasUsableKey,
   probeHealth:probeModelHealth});}catch(e){console.log('brain start:',e.message);}
- C.expiryAlerts(db);runAutoClients('launch'); // writes client configs with the real (possibly dynamic) endpoint
- if(!autoTimer){autoTimer=setInterval(()=>runAutoClients('periodic'),10*60*1000);autoTimer.unref();}
+ C.expiryAlerts(db);detectClients('launch'); // detect + register only — never configure a detected agent
+ if(!autoTimer){autoTimer=setInterval(()=>detectClients('periodic'),10*60*1000);autoTimer.unref();}
  if(!global.__nikaQualityTimer){global.__nikaQualityTimer=setInterval(async()=>{try{
    const at=setting('quality_schedule');if(!at)return;
    const d=new Date(),hhmm=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
