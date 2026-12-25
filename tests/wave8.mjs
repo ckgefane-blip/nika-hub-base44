@@ -35,7 +35,7 @@ let r=await post('/api/models/manual',{preset_id:'groq',model_id:'mock-llama-1',
 ok('manual preset add ok',r.j.ok===true&&r.j.added===true&&r.j.model.id==='groq/mock-llama-1');
 ok('manual test method models-list',r.j.test.method==='models-list');
 r=await post('/api/models/manual',{preset_id:'cloudflare',model_id:'mock-cf',display_name:'Cloudflare Mock',capacity_class:'free',api_key:'cf-test-key-123',account_id:'0123456789abcdef0123456789abcdef'});
-ok('Cloudflare manual add uses the dedicated Account ID',r.j.ok===true&&r.j.added===true&&r.j.model.id==='cloudflare/mock-cf');
+ok('Cloudflare manual add uses the dedicated Account ID',r.j.ok===true&&r.j.added===true&&r.j.test.method==='models-list'&&r.j.model.id==='cloudflare/mock-cf');
 let providersResult=await j('/api/providers');
 ok('manual Cloudflare model add leaves provider disconnected',providersResult.j.providers.some(p=>p.id==='cloudflare'&&Number(p.enabled)===0));
 ok('key never returned',!JSON.stringify(r.j).includes('test-key-123'));
