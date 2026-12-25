@@ -957,3 +957,22 @@ No release/feed publication or installer replacement was performed. Continue pro
   acceptance OUTSTANDING: update over running tray Hub, locked-file Retry,
   Cancel, interrupted replacement, rollback. rc.84 unpublished; merged/green
   is not release approval.
+
+### rc.84 acceptance installer built — evidence levels (2026-12-25)
+
+- Automated tests: 39/39 suites, run.mjs 52/52, wave8 37/37 (prior entry).
+- Simulations: installer-lock 24 PASS incl. interrupted-swap recovery.
+- Real-payload build (NEW, compilation evidence only): local Linux
+  cross-build per docs/WINDOWS-INSTALLER.md from a982a30 (build-only CI
+  workflow triggers only on rc77-installer-branding-2 push / default-branch
+  dispatch, so no CI artifact from rc84-recovery; no release/feed touched).
+  NIKA-AI-HUB-Setup-1.0.0-rc.84.exe, 120,105,731 bytes, SHA-256
+  368e26fe530c7a008553d5c947c763eb2134a264fdb7b6317e88f581be46d44f,
+  PE/version strings 1.0.0-rc.84, payload non-zero (exe packed 79,308,116;
+  app.asar packed 1,075,915, dist 4,554,110). Unsigned.
+  Acceptance copy: Drive portal file 1rAcdn1uH8fFvaXTfaEb4-zXf3ZgeqkZz.
+- Actual Windows acceptance: OUTSTANDING (tray update, locked Retry/Cancel,
+  interrupted swap + Setup relaunch, finalisation rollback, data intact).
+- Live provider verification: OUTSTANDING (six providers separate from
+  Cloudflare; discovery/connection is not chat-path proof).
+- rc.84 unpublished; no merge/publication/feed change until owner acceptance.
