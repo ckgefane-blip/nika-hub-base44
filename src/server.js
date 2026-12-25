@@ -362,10 +362,10 @@ async function upstreamRaw(model,opts={}){
     retry_after:bodyDelay?Math.max(1,Math.ceil(+bodyDelay)):ra?(Number.isFinite(+ra)?+ra:Math.max(1,Math.round((Date.now()<1e12?0:0)+(Date.parse(ra)-Date.now())/1000)||60)):null,
     key_id:key?key.id:null,
     code:modelBad?'model_incompatible':undefined,model_incompatible:modelBad,
-    // 401/403 = this key, 400/404/422 = this model: walk keys, then models.
+    // 401 is always authentication. A 403 is provider-wide only when the response explicitly identifies an invalid/expired credential; other 403s must allow model/provider failover.
     retryable:[400,401,402,403,404,408,409,422,429].includes(r.status)
      ||r.status>=500||quota||modelBad,
-    auth_error:r.status===401||r.status===403,
+    auth_error:r.status===401||(r.status===403&&/(invalid|incorrect|expired|revoked).{0,40}(api[ -]?key|token|credential)|(api[ -]?key|token|credential).{0,40}(invalid|incorrect|expired|revoked)|authentication failed|unauthenticated/i.test(msg)),
     quota_exhausted:r.status===402||(quota&&r.status!==429)});}
   return {status:r.status,headers:r.headers,buffer:buf,text,json,key_id:key?key.id:null};}
  catch(e){ // network drop / timeout / DNS: walk around to next queued model
@@ -832,7 +832,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
        incompatible, bucket full) walk to the next candidate without
        burning the generic attempt budget — Auto must reach a working
        model ranked behind several failing ones. */
-    else if(![400,402,404,408,409,422,429].includes(e.status)
+    else if(![400,402,403,404,408,409,422,429].includes(e.status)
       &&!e.quota_exhausted&&!e.model_incompatible
       &&e.code!=='bucket_full')nonAuthAttempts++;
     if(e.committed||streamState.committed)break;
