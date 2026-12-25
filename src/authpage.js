@@ -148,6 +148,15 @@ function render(opts) {
   ${o.biometric && !isSetup ? `<button type="button" id="biometric" style="margin-top:12px;background:#0B1F33;color:#FFFFFF">Unlock with Windows Hello</button>
   <div class="hint" style="text-align:center;margin-top:8px">Biometric unlock is optional — your password always works.</div>` : ''}
   ${!o.biometric && hasOwner && !isSetup ? `<div class="hint" style="text-align:center;margin-top:12px">Windows Hello unlock: sign in with your password once, then enable it from the account menu (top-right) → Windows Hello unlock. The button appears here after that.</div>` : ''}
+  ${hasOwner && !isSetup ? `<div style="text-align:center;margin-top:12px"><button type="button" id="forgot" style="width:auto;background:transparent;color:#0B1F33;text-decoration:underline;padding:4px">Forgot password? Reset locally</button></div>
+  <div id="recovery" hidden style="margin-top:12px;border-top:1px solid #DCE5ED;padding-top:16px">
+    <p class="hint">1. Click below — Hub writes a one-time code file on this PC.<br>2. Open that file, copy the code.<br>3. Enter code + new password. Providers, keys and data are preserved.</p>
+    <button type="button" id="recReq" style="background:#0B1F33;color:#FFFFFF">Write recovery code file</button>
+    <div class="hint" id="recFile"></div>
+    <div class="field" style="margin-top:12px"><label for="recCode">Recovery code</label><input id="recCode" type="text" autocomplete="one-time-code" spellcheck="false"></div>
+    <div class="field"><label for="recPass">New password</label><input id="recPass" type="password" autocomplete="new-password"></div>
+    <button type="button" id="recReset">Reset password and sign in</button>
+  </div>` : ''}
   <div class="foot">
     <span>Local account · <b>no cloud sign-in</b></span>
     <span>Works offline</span>
@@ -257,6 +266,32 @@ function render(opts) {
       submit.disabled=false;
       submit.textContent=COPY[MODE].submit;
     });
+  });
+
+  var forgot=document.getElementById('forgot'),recovery=document.getElementById('recovery');
+  if(forgot)forgot.addEventListener('click',function(){recovery.hidden=!recovery.hidden;});
+  var recReq=document.getElementById('recReq'),recReset=document.getElementById('recReset');
+  if(recReq)recReq.addEventListener('click',function(){
+    recReq.disabled=true;
+    fetch('/api/auth/recovery/request',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'})
+    .then(function(r){return r.json();}).then(function(j){
+      recReq.disabled=false;
+      if(j&&j.ok){document.getElementById('recFile').textContent='Code file: '+j.file+' (valid 15 minutes)';show('ok','Recovery code file written on this PC. Open it and copy the code.');}
+      else show('err',(j&&j.error&&j.error.message)||'Could not write recovery code.');
+    }).catch(function(){recReq.disabled=false;show('err','The Hub core is not answering.');});
+  });
+  if(recReset)recReset.addEventListener('click',function(){
+    var code=document.getElementById('recCode').value.trim(),np=document.getElementById('recPass').value;
+    if(!code){show('err','Enter the recovery code from the file.');return;}
+    if(np.length<MIN_PW){show('err','New password must be at least '+MIN_PW+' characters.');return;}
+    recReset.disabled=true;recReset.textContent='Resetting…';
+    fetch('/api/auth/recovery/reset',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:code,password:np})})
+    .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j};});})
+    .then(function(res){
+      if(res.ok&&res.j&&res.j.ok){recReset.textContent='Opening NIKA Hub…';location.replace('/');return;}
+      recReset.disabled=false;recReset.textContent='Reset password and sign in';
+      show('err',(res.j&&res.j.error&&res.j.error.message)||'Recovery failed.');
+    }).catch(function(){recReset.disabled=false;recReset.textContent='Reset password and sign in';show('err','The Hub core is not answering.');});
   });
   var bio=document.getElementById('biometric');
   function b64uToBuf(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';var bin=atob(s),b=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)b[i]=bin.charCodeAt(i);return b.buffer;}
