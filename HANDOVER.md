@@ -16,19 +16,22 @@ a file size or a hash may be stated.
 | --- | --- |
 | Repository | `ckgefane-blip/nika-hub-base44` (GitHub is the only source of truth) |
 | Development branch | `rc77-installer-branding-2` |
-| Branch head this handover was written against | the head of `rc77-installer-branding-2` that contains this file; its parent is `d4167f3` — *Update release version and handover documentation* |
+| Branch head this handover was written against | the head of `rc77-installer-branding-2` that contains this file; its parent is `89244df` — *Show the checksum file on the run page too* |
 | Application version | `1.0.0-rc.81` (`package.json`, `electron/installer.nsi`) — bumped in this commit, not yet released |
 | Published release | `v1.0.0-rc.79` (2026-12-24 21:58Z), preceded by `v1.0.0-rc.78` and `v1.0.0-rc.77`. **rc.79 is the current update feed and can never be re-issued** |
 | Next release | **rc.81 — built and delivered for download, publication HELD** (§2). No release, tag or asset exists for it |
 
 This handover ships in the same commit as the work it describes, so the resume point
-is **the head of `rc77-installer-branding-2`**, and its parent is `d4167f3` (*Update
-release version and handover documentation*). The commit before that, `08c2993`, is the
-rc.80 version bump; `682dc6a` is the previous handover (*Update handover
-documentation*); `8d07123` is the provider-flow and sidebar session; `adb61b4` is the
-rc.79 handover, and `e98e72e` is *its* parent. **None of `d4167f3`, `08c2993`,
-`682dc6a`, `8d07123`, `adb61b4` or `e98e72e` is the branch head** — earlier notes that
-called one of them the head were stale by one to six commits.
+is **the head of `rc77-installer-branding-2`**, and its parent is `89244df` (*Show the
+checksum file on the run page too*). The three commits before it — `9e9ac11`,
+`3c4e1cd`, `c2b210d` — added the build-only installer workflow (§2); `d4167f3` is
+*Update release version and handover documentation*; `08c2993` is the rc.80 version
+bump; `682dc6a` is the previous handover (*Update handover documentation*); `8d07123`
+is the provider-flow and sidebar session; `adb61b4` is the rc.79 handover, and
+`e98e72e` is *its* parent. **None of `89244df`, `9e9ac11`, `3c4e1cd`, `c2b210d`,
+`d4167f3`, `08c2993`, `682dc6a`, `8d07123`, `adb61b4` or `e98e72e` is the branch
+head** — earlier notes that called one of them the head were stale by one to ten
+commits.
 
 **Never treat a Base44 sandbox, a cached snapshot or a local workspace as
 authoritative.** Fetch, compare, then work.
@@ -43,9 +46,10 @@ carry the real artifacts and manifest; the tags do not identify the released cod
 
 ## 2. Build artifacts and distribution record
 
-**No distributable artifact lives in this repository.** Every build artifact is a
-GitHub Release asset on `ckgefane-blip/nika-hub-base44`, and the URLs below are the
-only download locations that exist. Nothing in `release/`, `dist/` or any checked-in
+**No distributable artifact lives in this repository.** Every distributable build
+artifact is a GitHub Release asset on `ckgefane-blip/nika-hub-base44`, and the URLs
+below are the only download locations that exist. (A build-only Actions artifact, which
+is not a distribution channel and expires, is described at the end of this section.) Nothing in `release/`, `dist/` or any checked-in
 folder is a release — those are build output paths and are not tracked.
 
 Artifacts are produced by `.github/workflows/release-windows-installer.yml`: it
@@ -223,6 +227,49 @@ distribution channel.
    version with the same size and hash as the uploaded EXE.
 6. **Record the build commit** from the workflow run whose artifact timestamps match
    the uploaded asset — the tag does not identify it (§1).
+
+### Rebuilding an installer from GitHub — the build-only workflow
+
+`.github/workflows/build-windows-installer.yml` compiles the Windows installer from
+whatever is committed on `rc77-installer-branding-2` and publishes it as an **Actions
+artifact**. It exists so an installer can be produced and fetched from GitHub alone,
+with no Base44 sandbox and no other build machine: it runs the same Linux/NSIS
+cross-build as `docs/WINDOWS-INSTALLER.md` (`electron-builder --win dir --x64`, then
+`makensis` over `electron/installer.nsi` with `-DUNPACKED` / `-DOUTFILE` and the Yoruba
+language-file symlink), with the version read from `package.json` at build time.
+
+| | |
+| --- | --- |
+| Trigger | `workflow_dispatch` (manual) — plus a push that changes this workflow file on `rc77-installer-branding-2`, because GitHub only offers the manual button once the file is on the default branch and `main` carries no workflows |
+| Permissions | `contents: read` — the job cannot write a release, tag or manifest |
+| Artifact | `nika-ai-hub-windows-installer-<version>`, retention **30 days**, `compression-level: 0` |
+| Contents | `NIKA-AI-HUB-Setup-<version>.exe`, `NIKA-AI-HUB-Setup-<version>.exe.sha256`, `build-info.txt` |
+| Verified run | `51703160913` — 2026-12-25 01:38Z → **success**, commit `89244df`, branch `rc77-installer-branding-2`; artifact `nika-ai-hub-windows-installer-1.0.0-rc.81`, 120,101,293 bytes, expires 2027-01-24 |
+| Build measured | `NIKA-AI-HUB-Setup-1.0.0-rc.81.exe` — **120,100,073 bytes**, SHA-256 `6a4801b02bd3f012aa1926debd4f69eae4c82cfc90f879cf36c4808f96c6a6f5`; the `.sha256` file carries the same digest and filename |
+| `build-info.txt` | `version 1.0.0-rc.81`, installer name, `size_bytes`, `sha256`, `signed: no`, `commit: 89244df52f37d2fc923427c21de970dea2e6ba4d`, `branch: rc77-installer-branding-2`, run URL, `built_at 2026-12-25T01:41:47Z`, `electron: 45.8.2`, `nsis: v3.10-2` |
+| Published by it | **nothing.** No release, tag, asset or `update-manifest.json`; `gh release list` still ends at `v1.0.0-rc.79` and no `release-windows-installer` run started |
+
+**These bytes are not the rc.81 file recorded above.** CI installs NSIS 3.10-2 while the
+delivered rc.80 / rc.81 files were built with 3.08, so the NSIS container differs even
+though the payload is the same source. A published release is built by
+`release-windows-installer.yml`, not by this workflow; the artifact here is for
+building, inspecting and installing a candidate without touching the feed.
+
+**To build the next installer.** Bump `package.json` (and `electron/installer.nsi`) as
+usual and push. Then either press *Run workflow* on
+`.github/workflows/build-windows-installer.yml` for `rc77-installer-branding-2` (that
+button appears once the file is on `main`), or — while the workflow lives only on this
+branch — push a change to the workflow file itself, which triggers it. Download the
+run's `nika-ai-hub-windows-installer-<version>` artifact, read `build-info.txt` and
+check its `commit:` line is the commit you meant to build, then verify the EXE with
+`sha256sum -c NIKA-AI-HUB-Setup-<version>.exe.sha256`. Nothing is published by this
+workflow: publishing an installer and moving the update feed stays the deliberate
+`release-windows-installer.yml` action (§7, step 5).
+
+**Limitations.** The build is **unsigned** (no Authenticode certificate in CI, so
+SmartScreen warns), and no install has been run on Windows from this artifact — its
+bytes were measured in CI only. `main` has no workflows at all, so until this file is
+merged the manual button is unavailable and the push trigger is the only route.
 
 ---
 
@@ -540,6 +587,26 @@ rebuilt and delivered. No other product behaviour changed.
 | Published release / feed / workflow | **untouched** — no release, tag, asset or `.github/workflows` edit |
 | Temporary capture route | **removed** — the throwaway `GET /__console-check` route used for the layout capture is not in this commit (`src/server.js` is unmodified) |
 
+### Session 2026-12-25 — permanent build-only installer workflow
+
+The installer could previously only be produced inside a Base44 sandbox. This session
+added `.github/workflows/build-windows-installer.yml` to the canonical branch (§2) and
+built the installer from GitHub alone, four times; the last run is the record.
+
+| Check | Result |
+| --- | --- |
+| Branch source | `rc77-installer-branding-2` at `89244df`: `package.json` `1.0.0-rc.81`, and `electron/icon.ico`, `icon.png`, `header.bmp`, `welcome.bmp` all present |
+| Application change | **none** — the only files touched are the new workflow and this document |
+| Workflow | `workflow_dispatch` plus a push on its own path, `contents: read`, version from `package.json`, `upload-artifact@v4`, 30-day retention |
+| Run | `51703160913` → **success**, 3 m 17 s, all 10 steps green |
+| Artifact | `nika-ai-hub-windows-installer-1.0.0-rc.81` — 120,101,293 bytes, 3 files, expires 2027-01-24 |
+| Files in it | `NIKA-AI-HUB-Setup-1.0.0-rc.81.exe`, `NIKA-AI-HUB-Setup-1.0.0-rc.81.exe.sha256`, `build-info.txt` — named by the run's own upload notice |
+| Installer | 120,100,073 bytes, SHA-256 `6a4801b0…a6f5`; the `.sha256` file carries the same digest and filename |
+| Build info | `commit: 89244df52f37d2fc923427c21de970dea2e6ba4d`, `branch: rc77-installer-branding-2`, `built_at 2026-12-25T01:41:47Z`, electron 45.8.2, nsis v3.10-2 |
+| Release / feed | **untouched** — `gh release list` still ends at `v1.0.0-rc.79`, the tags are unchanged, and no `release-windows-installer` run started |
+| Manual dispatch | **not exercised from here** — GitHub only offers `workflow_dispatch` for a file on the default branch and `main` has no workflows; all four builds started from the push trigger |
+| Windows install | **not verified** — no Windows machine; the build is unsigned |
+
 ---
 
 ## 7. Exact next steps
@@ -588,3 +655,7 @@ rebuilt and delivered. No other product behaviour changed.
    proof `inference`.
 9. Do not re-implement: pagination, the CSP policy, the installer pipeline, the local
    auth schema, the lifecycle law, or the sidebar geometry.
+10. **Build an installer from GitHub.** See §2 ("Rebuilding an installer from GitHub"):
+    run `.github/workflows/build-windows-installer.yml` on `rc77-installer-branding-2`,
+    or — until that file is on `main` — push a change to the workflow file. It publishes
+    an artifact only; publishing stays step 5 above.
