@@ -16,17 +16,18 @@ a file size or a hash may be stated.
 | --- | --- |
 | Repository | `ckgefane-blip/nika-hub-base44` (GitHub is the only source of truth) |
 | Development branch | `rc77-installer-branding-2` |
-| Branch head this handover was written against | the head of `rc77-installer-branding-2` that contains this file; its parent is `682dc6a189267955828a08066102a39904a08723` — *Update handover documentation* |
+| Branch head this handover was written against | the head of `rc77-installer-branding-2` that contains this file; its parent is `08c2993` — *Prepare version 1.0.0-rc.80* |
 | Application version | `1.0.0-rc.80` (`package.json`, `electron/installer.nsi`) — bumped in this commit, not yet released |
 | Published release | `v1.0.0-rc.79` (2026-12-24 21:58Z), preceded by `v1.0.0-rc.78` and `v1.0.0-rc.77`. **rc.79 is the current update feed and can never be re-issued** |
-| Next release | **rc.80 — prepared, built and verified, publication HELD** (§2). No release, tag or asset exists for it |
+| Next release | **rc.80 — prepared, installer built and delivered for download, publication HELD** (§2). No release, tag or asset exists for it |
 
 This handover ships in the same commit as the work it describes, so the resume point
-is **the head of `rc77-installer-branding-2`**, and its parent is `682dc6a` (*Update
-handover documentation*). The commit before that, `8d07123`, is the provider-flow and
-sidebar session; `adb61b4` is the rc.79 handover, and `e98e72e` is *its* parent.
-**None of `8d07123`, `adb61b4` or `e98e72e` is the branch head** — earlier notes that
-called one of them the head were stale by one, two and three commits respectively.
+is **the head of `rc77-installer-branding-2`**, and its parent is `08c2993` (*Prepare
+version 1.0.0-rc.80*). The commit before that, `682dc6a`, is the previous handover
+(*Update handover documentation*); `8d07123` is the provider-flow and sidebar session;
+`adb61b4` is the rc.79 handover, and `e98e72e` is *its* parent. **None of `682dc6a`,
+`8d07123`, `adb61b4` or `e98e72e` is the branch head** — earlier notes that called one
+of them the head were stale by one to four commits.
 
 **Never treat a Base44 sandbox, a cached snapshot or a local workspace as
 authoritative.** Fetch, compare, then work.
@@ -86,21 +87,29 @@ rc.79 tags point at main `09fb648` (see §1), whose `package.json` says
 `1.0.0-rc.70`, so those archives are **not** the released source. The rc.79 source
 is `4dcceb9` on `rc77-installer-branding-2`.
 
-### rc.80 — candidate built and verified, NOT uploaded, NOT published
+### rc.80 — built and delivered for download, NOT uploaded, NOT published
 
 | | |
 | --- | --- |
-| Status | **prepared and held.** No GitHub Release, no tag, no asset. `releases/latest` still answers `1.0.0-rc.79`, and the rc.80 asset URL below currently answers **404**, which is exactly what "not published" means |
-| Built from | this branch's tree during the session that wrote this handover (parent `682dc6a189267955828a08066102a39904a08723` — *Update handover documentation*). Every change made after the build is a doc or a test, and the installer packages neither, so the measured bytes describe this commit's shippable content |
+| Status | **built and delivered.** The EXE was built on this branch's tree and handed to the owner as a downloadable file in a Base44 session. No GitHub Release, no tag, no asset: `releases/latest` still answers `1.0.0-rc.79`, and the rc.80 asset URL below answers **404**, which is exactly what "not published" means |
+| Built from | `08c2993` (*Prepare version 1.0.0-rc.80*), on a clean checkout with no source edit. Only this documentation file changed afterwards, and the installer packages neither `HANDOVER.md` nor `tests/` |
 | Source branch | `rc77-installer-branding-2` |
 | Installer file | `NIKA-AI-HUB-Setup-1.0.0-rc.80.exe` |
-| Exact size | **120,077,443 bytes** (114.5 MiB) |
-| SHA-256 | `93bd736ebf485e070dc98240762bf7f0e065b4eca327f54a6c462069846e9157` |
+| Exact size | **120,077,367 bytes** (114.5 MiB) — measured on the delivered file |
+| SHA-256 | `78c3cdd15135d3ebbcc15385a903c63f7f946f9112e192e7df96d2f5207139d0` |
+| Delivered download | a session-scoped https link served from the Base44 sandbox that built the file; the owner downloaded from it in that session. It is **not** a release feed and it dies with that sandbox, so the URL is not recorded here (its host embeds a rotating sandbox id). The durable location remains the rc.80 asset URL below, which is 404 until publication |
 | Portable ZIP | `NIKA-Hub-1.0.0-rc.80-portable.zip` — **1,499,597 bytes**, SHA-256 `26c7e645beea0ba30364c041fe54d8eaf14892247a7271acba757b43bc866096`, 129 entries, 4,536,191 bytes uncompressed. Needs Node.js 24+ (the documented portable route) |
-| Update manifest | `update-manifest.json` — **6,979 bytes**, SHA-256 `05761d133493a947b4e4e50434037d3ddb6f536d8c4415cd1a93a15aa470913d`, carrying `version 1.0.0-rc.80`, the installer's size and SHA-256 above, and `docs/RELEASE-1.0.0-rc.80.md` as `notes` |
+| Update manifest | `update-manifest.json` — **6,979 bytes**, SHA-256 `05761d133493a947b4e4e50434037d3ddb6f536d8c4415cd1a93a15aa470913d`, carrying `version 1.0.0-rc.80`, `docs/RELEASE-1.0.0-rc.80.md` as `notes`, and the size and SHA-256 of the **earlier candidate build** below. It was not regenerated for this delivery: the delivery did not touch the update feed |
 | Intended asset URL | https://github.com/ckgefane-blip/nika-hub-base44/releases/download/v1.0.0-rc.80/NIKA-AI-HUB-Setup-1.0.0-rc.80.exe |
 | Intended feed | https://github.com/ckgefane-blip/nika-hub-base44/releases/latest/download/update-manifest.json — unchanged until rc.80 is published |
-| Artifact location | the build directory of the preparing session only (`release/`, git-ignored). **Nothing is stored in the repository and no release asset exists.** These exact bytes are lost when that sandbox is destroyed; the release workflow rebuilds equivalent bytes from the same commit |
+| Artifact location | the build directory of the building sandbox (`release/`, git-ignored) and the delivery container that served the download. **Nothing is stored in the repository and no release asset exists.** These exact bytes are lost when that sandbox is destroyed; the release workflow rebuilds equivalent bytes from the same commit |
+
+**Two rc.80 builds exist, and both package the same payload.** An earlier session built
+`120,077,443` bytes / `93bd736e…`; this delivery rebuilt it and measured
+`120,077,367` bytes / `78c3cdd1…`. The unpacked payload is byte-identical in both
+(379,548,399 bytes, 370,824 KiB of files, `resources/app.asar` at `1.0.0-rc.80`); only
+the NSIS container differs, by 76 bytes, because the builder and `makensis` versions of
+the two environments differ. The table above records the file actually delivered.
 
 **How they were produced and measured** (this is a Linux cross-build, not a Windows build):
 
@@ -110,7 +119,11 @@ is `4dcceb9` on `rc77-installer-branding-2`.
   `electron/installer.nsi` with `-DUNPACKED` and `-DOUTFILE` absolute, the Yoruba
   language-name workaround applied as the workflow does. No Wine was used. Payload
   measured at 379,548,399 bytes / 370,824 KiB — the value now in
-  `ESTIMATEDSIZE_KB` — and `resources/app.asar` carries `1.0.0-rc.80`.
+  `ESTIMATEDSIZE_KB` — and `resources/app.asar` carries `1.0.0-rc.80`. The delivery
+  build repeated exactly this route in a `node:24` container on the `08c2993` checkout
+  and reproduced the same payload size; `makensis` 3.08 (Debian `nsis`
+  3.08-3+deb12u1) reported `Install data: 119,919,183 / 379,954,309 bytes` and wrote
+  a 120,077,367-byte container.
 - **PE metadata, read with `pefile`, not assumed** — FileVersion `1.0.0-rc.80`,
   ProductVersion `1.0.0-rc.80`, ProductName `NIKA Hub`, CompanyName `OTSI Ltd`,
   FileDescription `NIKA Hub Setup - private gateway for Jael`, OriginalFilename
@@ -123,11 +136,13 @@ is `4dcceb9` on `rc77-installer-branding-2`.
   `/healthz` answered `version 1.0.0-rc.80` and the console page served.
 - **Manifest** — generated by `scripts/release-manifest.mjs` from the real EXE, so its
   size and SHA-256 are measured, never typed.
-- **Updater** — the app's own `checkUpdate()` (`src/wave4.js`) was run against these
-  exact manifest bytes served over loopback: installed `1.0.0-rc.76`, `1.0.0-rc.78`
-  and `1.0.0-rc.79` all answer `update_available` with `latest 1.0.0-rc.80`,
-  `size 120077443`, `sha256 93bd736e…`; installed `1.0.0-rc.80` answers `up_to_date`.
-  Not verified against the published feed, because rc.80 is not published.
+- **Updater** — the app's own `checkUpdate()` (`src/wave4.js`) was run against the
+  manifest generated from the earlier candidate, served over loopback: installed
+  `1.0.0-rc.76`, `1.0.0-rc.78` and `1.0.0-rc.79` all answer `update_available` with
+  `latest 1.0.0-rc.80`, `size 120077443`, `sha256 93bd736e…`; installed `1.0.0-rc.80`
+  answers `up_to_date`. Not verified against the published feed, because rc.80 is not
+  published. The delivery build generated no new manifest, so the delivered file's
+  numbers are recorded here directly rather than through a manifest.
 
 **Publishing rc.80 is one deliberate action, and it was not taken.** The workflow
 `.github/workflows/release-windows-installer.yml` triggers on a push to this branch
@@ -446,13 +461,37 @@ Baseline: workspace at `682dc6a`, `0` ahead / `0` behind
 No product behaviour changed: the only non-doc, non-test edits are the version strings
 and the installer's estimated size.
 
+### Session 2026-12-25 — rc.80 installer rebuilt and delivered for download
+
+Baseline: `rc77-installer-branding-2` at `08c2993` (*Prepare version 1.0.0-rc.80*),
+clean tree. Scope was deliberately narrow: build the EXE and hand it over. No source,
+version, test or workflow file was touched — `HANDOVER.md` is the only changed file.
+
+| Check | Result |
+| --- | --- |
+| Checkout | **verified** — `rc77-installer-branding-2` at `08c2993`; `main` untouched |
+| Build route | **the documented one** (`docs/WINDOWS-INSTALLER.md`): `node:24` container with the checkout bind-mounted, `nsis` 3.08-3+deb12u1, `electron@45.8.2` + `electron-builder` via `npm install --no-save --no-package-lock`, `electron-builder --win dir --x64 --publish never --config electron/electron-builder.json`, then `makensis` on `electron/installer.nsi` with absolute `-DUNPACKED`/`-DOUTFILE` and the Yoruba language-name symlink workaround. No Wine, no Windows machine |
+| Payload | **built** — `dist/win-unpacked` 370,828 KiB / 379,548,399 bytes; identical file total to the earlier candidate, so the packaged content did not change |
+| Installer | **compiled** — `release/NIKA-AI-HUB-Setup-1.0.0-rc.80.exe`, 120,077,367 bytes; `makensis` reported `Install data: 119,919,183 / 379,954,309 bytes`, 10 language tables, `Uninstall.exe` included |
+| SHA-256 | **measured** — `78c3cdd15135d3ebbcc15385a903c63f7f946f9112e192e7df96d2f5207139d0` |
+| PE / installer identity | **verified** — the file starts `MZ`; its embedded manifest declares `Nullsoft.NSIS.exehead`, `Nullsoft Install System v3.08-3+deb12u1`, `asInvoker`. PE `FileVersion`/`ProductVersion` strings were **not** re-read (no `pefile` in this sandbox); the earlier session's read of the same payload stands |
+| Code signature | **absent** — electron-builder logged "no code signing certificate configured, signing is skipped". Nothing was signed and no signature was verified |
+| Delivery | **verified by re-download** — the file was served over the sandbox's public https host; a fresh download through that URL answered `200`, `120,077,367` bytes, SHA-256 `78c3cdd1…`, and `cmp` against the built file reported **identical**. The owner was given the link in that session |
+| Persistence of the link | **session-scoped, and said so** — it lives only while that sandbox does. No release, tag or feed change was made, so there is still no durable rc.80 URL |
+| GitHub release state | **untouched** — no release, tag, asset or workflow edit; `releases/latest` still answers `1.0.0-rc.79` |
+| Portable ZIP | **not built** — explicitly out of scope this session; the earlier candidate's ZIP record above is unchanged and was not re-verified |
+| Update manifest / feed | **not regenerated, not changed** |
+| Windows install / launch / upgrade | **not verified** — no Windows machine in this environment |
+| `node tests/*` | **not run** — no source or test file changed in this session, and the earlier session's 52/0 and 20/0 baseline describes the same tree |
+
 ---
 
 ## 7. Exact next steps
 
-0. **rc.80 is already prepared** — version bumped everywhere, `docs/RELEASE-1.0.0-rc.80.md`
-   written, installer + portable ZIP + update manifest built and measured (§2). Do not
-   repeat the bump; the only release action left is publishing.
+0. **rc.80 is already prepared and its installer is built** — version bumped everywhere,
+   `docs/RELEASE-1.0.0-rc.80.md` written, installer rebuilt and delivered for download
+   (120,077,367 bytes, `78c3cdd1…`, §2), portable ZIP and update manifest measured in the
+   earlier session. Do not repeat the bump; the only release action left is publishing.
 1. Fetch the remote, confirm the head of `rc77-installer-branding-2`, and read this
    file before changing anything.
 2. Run `node tests/run.mjs` and `node tests/provider-connection-lifecycle.test.mjs`
