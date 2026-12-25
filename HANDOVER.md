@@ -999,3 +999,22 @@ No release/feed publication or installer replacement was performed. Continue pro
   rebuilt installer; then locked Retry/Cancel, interrupted swap,
   rollback, data intact, six providers separate from Cloudflare.
 - rc.84 unpublished until owner acceptance.
+
+### rc.84 Claude Desktop pii.email false positive (2026-12-25)
+
+- Owner: terms re-confirmation approved, 1-token claude-hub-auto inference
+  succeeded (1350 ms), but real Claude Desktop request refused:
+  confidential/restricted local-only, raised by pii.email in user message 2.
+- Cause: Claude injects client context (account/git email) into user
+  messages wrapped in <system-reminder> blocks; classifier scanned that
+  boilerplate as user-authored content, raising internal -> confidential,
+  local-only by default (Settings -> Privacy -> Confidential traffic,
+  default "Local only"; "Approved providers" is the owner opt-in).
+- Fix: <system-reminder> blocks in user/assistant messages scan as
+  boilerplate (secrets only, still restricted); genuine user-typed email
+  outside a reminder still raises to confidential; tool outputs unchanged.
+- Evidence: classifier 54 PASS incl. reminder-email internal, genuine
+  email confidential, reminder secret restricted; 39/39 suites,
+  run.mjs 52/52, wave8 37/37.
+- Windows acceptance: owner retest Claude Desktop with rebuilt exe
+  OUTSTANDING. rc.84 unpublished; no merge/feed change. Cloudflare paused.
