@@ -830,6 +830,20 @@ document.addEventListener('click', function (e) {
     case 'disconnect-provider':
       disconnectProvider(el.dataset.id)
       break
+    case 'billing-toggle': {
+      const prov=(state.providers||[]).find(x=>x.id===el.dataset.id)
+      hubPost('/api/providers/'+encodeURIComponent(el.dataset.id)+'/billing',{on:el.dataset.on==='1',confirmed_no_billing:!!prov?.billingConfirmedNoBilling})
+        .then(()=>{if(prov)prov.billingOn=el.dataset.on==='1';toast('Billing '+(el.dataset.on==='1'?'ON':'OFF'),providerName(el.dataset.id),'ok');paint()})
+        .catch(e=>toast('Billing not changed',e.message,'err'))
+      break }
+    case 'billing-confirm': {
+      const prov=(state.providers||[]).find(x=>x.id===el.dataset.id)
+      const next=!prov?.billingConfirmedNoBilling
+      if(next&&!confirm('Confirm you checked this provider console and this account cannot be charged? Unknown models become manually selectable after warning.'))break
+      hubPost('/api/providers/'+encodeURIComponent(el.dataset.id)+'/billing',{on:!!prov?.billingOn,confirmed_no_billing:next})
+        .then(()=>{if(prov)prov.billingConfirmedNoBilling=next;paint()})
+        .catch(e=>toast('Billing not changed',e.message,'err'))
+      break }
     case 'terms-approve':
       setProviderTerms(el.dataset.id, true)
       break

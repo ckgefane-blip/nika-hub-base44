@@ -3,7 +3,7 @@
 // owner fallback chains (auto:<name>) and routing pressure. Pure DB reads
 // plus validated writes; server.js owns HTTP, audit and inference.
 const crypto=require('crypto');
-const C=require('./core');const GW=require('./gateway');const FR=require('./free-rank');
+const C=require('./core');const GW=require('./gateway');const FR=require('./free-rank');const S1=require('./stage1');
 
 const MODALITIES=[
  ['chat','Chat'],['image','Image'],['video','Video'],['audio','Audio'],
@@ -50,7 +50,7 @@ function modalitiesOf(model){
  const inferred=inferModality((model&&(model.upstream_id||model.display_name||model.id))||'');
  if(inferred!=='chat'&&out.includes('chat')&&out.length===1)return [inferred];
  return out.length?out:['chat'];}
-function inferModality(name){
+function inferModality(name){const t=S1.typeOf({upstream_id:name});if(t!=='chat')return t==='embedding'?'embeddings':t;
  const n=String(name||'').toLowerCase();
  if(/ocr|embed|bge-|e5-|gte-|voyage|jina-embed/.test(n))return 'embeddings';
  if(/rerank|classif|moderation|guard|judge|decision/.test(n))return 'decision';
