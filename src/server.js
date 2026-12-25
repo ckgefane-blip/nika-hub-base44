@@ -1576,6 +1576,7 @@ route('POST','/api/models/manual',async(req,res)=>{const b=await body(req);
  // new key is stored DISABLED until a test passes.
  /* Adding a model is not connecting its provider: the provider's connection
     state is preserved and only an explicit Connect can switch it on. */
+ if(providerId==='cloudflare'&&test.ok&&b.account_id)db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('provider_account_id:cloudflare',String(b.account_id).trim());
  upsertProvider(providerId,providerName,test.ok?baseUrl:(exProv?exProv.base_url:baseUrl),
   'openai-compat',exProv?null:0,b.terms_reviewed?1:0);
  let keyMetaOut=null;
@@ -2248,8 +2249,9 @@ route('GET','/metrics',(req,res)=>{if(!adminGate(req,res,new URL(req.url,'http:/
 function presetBaseUrl(preset,ownerUrl,accountId){
  let overrides={};try{overrides=JSON.parse(process.env.NIKA_PRESET_BASE_URL_OVERRIDES||'{}')}catch{}
  if(overrides[preset.id])return overrides[preset.id];
- if(preset.id==='cloudflare'&&accountId&&/^[A-Za-z0-9_-]{8,64}$/.test(String(accountId).trim()))
-  return 'https://api.cloudflare.com/client/v4/accounts/'+String(accountId).trim()+'/ai/v1';
+ const cfId=accountId||setting('provider_account_id:cloudflare');
+ if(preset.id==='cloudflare'&&cfId&&/^[A-Za-z0-9_-]{8,64}$/.test(String(cfId).trim()))
+  return 'https://api.cloudflare.com/client/v4/accounts/'+String(cfId).trim()+'/ai/v1';
  if(!preset.base_url||preset.base_url.includes('{'))return ownerUrl||null;
  return preset.base_url;}
 function keyPlainHeaders(providerId,b,existingKey){
@@ -2326,6 +2328,7 @@ route('POST','/api/connect/:presetId',async(req,res,p)=>{const b=await body(req)
  // a working credential or mark a verified provider unverified (N05/N06).
  const candidate=b.api_key?{secret_enc:C.enc(vkey,b.api_key)}:null;
  try{const out=await testAndDiscover(prov,candidate,b.capacity_class||preset.capacity_class);
+  if(preset.id==='cloudflare'&&b.account_id)db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('provider_account_id:cloudflare',String(b.account_id).trim());
   upsertProvider(preset.id,preset.name,baseUrl,'openai-compat',1,b.terms_reviewed?1:0);
   let keyRow=null;
   if(b.api_key){const kid=id();

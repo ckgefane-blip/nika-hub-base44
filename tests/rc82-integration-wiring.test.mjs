@@ -8,6 +8,8 @@ const shell=read('public/redesign/app/50-shell.js');
 const overlays=read('public/redesign/app/40-overlays.js');
 const events=read('public/redesign/app/60-events.js');
 const server=read('src/server.js');
+const legacy=read('public/index.html');
+const bridge=read('public/base44/gateway-api-live.js');
 assert.ok(views.includes('Application updates'),'Settings contains updater controls');
 assert.ok(views.includes('data-act="update-check"')&&views.includes('data-act="update-apply"'),'Settings exposes check/apply actions');
 assert.ok(shell.includes("n.kind === 'update_available'")&&shell.includes('data-act="update-dismiss"')&&shell.includes('data-act="update-apply"'),'bell exposes update actions');
@@ -20,4 +22,7 @@ assert.ok(server.includes("return 'https://api.cloudflare.com/client/v4/accounts
 assert.ok(server.includes('presetBaseUrl(preset,b.base_url,b.account_id)'),'manual model/additional key endpoints pass Account ID');
 assert.ok(server.includes('auth_error:!!e.auth_error')&&server.includes('failedAttempts.filter(f=>f.auth_error)'),'terminal provider auth error uses explicit classification');
 assert.ok(server.includes('model.{0,40}(not entitled|not authorized|not available|access denied)'),'model entitlement 403 is classified at model scope');
-console.log('rc82 wiring: 11 PASS, 0 FAIL');
+assert.ok(server.includes('provider_account_id:cloudflare'),'Cloudflare Account ID persists separately from API token');
+assert.ok(legacy.includes('id="am-account-id"')&&legacy.includes('id="ma-account-id"')&&legacy.includes('account_id:document.getElementById'),'both legacy connect/manual forms expose and submit Account ID');
+assert.ok(bridge.includes('account_id:input.accountId||undefined'),'gateway bridge passes Account ID when manually adding a model');
+console.log('rc82 wiring: 14 PASS, 0 FAIL');

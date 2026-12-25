@@ -5722,6 +5722,7 @@ async function openManualAdd(modality){const d=await api('/api/connect/presets')
  <div class="sec" id="ma-custom"><label>Custom provider name<br><input id="ma-pname" placeholder="e.g. My Local Server" style="width:100%"></label>
  <label>Base URL<br><input id="ma-url" placeholder="https://api.example.com/v1  or  http://127.0.0.1:1234/v1" style="width:100%"></label></div>
  <div class="sec" id="ma-acct" style="display:none"><label>Account base URL (this provider gives each account its own)<br><input id="ma-accturl" placeholder="Paste from provider dashboard" style="width:100%"></label></div>
+ <div class="sec" id="ma-cloudflare-account" style="display:none"><label for="ma-account-id">Cloudflare Account ID<br><input id="ma-account-id" placeholder="Paste Account ID from Cloudflare dashboard" autocomplete="off" spellcheck="false" style="width:100%"></label><div class="help">Separate from the API token. Do not paste this into the API key field.</div></div>
  <div class="sec"><label>Model ID (exact)<br><input id="ma-model" placeholder="e.g. llama-3.3-70b-versatile" style="width:100%"></label>
  <label>Display name (optional)<br><input id="ma-display" placeholder="Shown in dropdown" style="width:100%"></label></div>
  <div class="sec"><label>Modality<br><select id="ma-modality" style="width:100%">
@@ -5774,12 +5775,14 @@ document.addEventListener('click',e=>{if(!e.target.closest('.combo'))maClose();}
 function maPresetChange(){const id=document.getElementById('ma-preset').value;
  const pr=(window._presets||[]).find(x=>x.id===id);
  document.getElementById('ma-custom').style.display=id?'none':'';
- document.getElementById('ma-acct').style.display=pr&&pr.account_specific?'':'none';
+ document.getElementById('ma-acct').style.display=pr&&pr.account_specific&&pr.id!=='cloudflare'?'':'none';
+ document.getElementById('ma-cloudflare-account').style.display=pr&&pr.id==='cloudflare'?'':'none';
  if(pr)document.getElementById('ma-class').value=pr.capacity_class||'free';}
 async function submitManualAdd(){const out=document.getElementById('ma-out');out.style.display='block';out.textContent='Testing endpoint/model…';
  const preset=document.getElementById('ma-preset').value;
  const body={preset_id:preset||undefined,provider_name:document.getElementById('ma-pname').value||undefined,
   base_url:(preset?document.getElementById('ma-accturl').value:document.getElementById('ma-url').value)||undefined,
+  account_id:document.getElementById('ma-account-id')?.value.trim()||undefined,
   model_id:document.getElementById('ma-model').value.trim(),display_name:document.getElementById('ma-display').value||undefined,
   capacity_class:document.getElementById('ma-class').value,modality:document.getElementById('ma-modality').value,quota_tokens:+document.getElementById('ma-quota').value||undefined,
   expires_at:document.getElementById('ma-expires').value||undefined,api_key:document.getElementById('ma-key').value||undefined,
@@ -6374,6 +6377,9 @@ async function openManualAdd(modality){
     <div class="am-note" id="am-prov-note" style="margin-top:6px"></div></div>
    <div class="full" id="am-urlrow" hidden><label for="am-url">Base URL (from your provider dashboard)</label>
     <input id="am-url" type="text" placeholder="https://…/v1"></div>
+   <div class="full" id="am-account-row" hidden><label for="am-account-id">Cloudflare Account ID</label>
+    <input id="am-account-id" type="text" autocomplete="off" spellcheck="false" placeholder="Paste Account ID from Cloudflare dashboard">
+    <div class="am-note">This is separate from your API token. Do not paste it into the API key field.</div></div>
    <div class="full"><label for="am-key">API key <span class="src" id="am-keyhint"></span></label>
     <div class="am-keyrow"><input id="am-key" type="password" autocomplete="off" placeholder="Paste your API key — vault-encrypted, never shown again">
     <a class="btn" id="am-getkey" target="_blank" rel="noreferrer" style="text-decoration:none;display:inline-flex;align-items:center">Get API key ↗</a></div></div>
@@ -6402,14 +6408,17 @@ function amSelect(id,keep){window._am.sel=id;const p=amPreset();if(!p)return;
   :'Local provider — no key needed. Start its server, then Connect & show models. ')+(p.free_tier||'');
  const gk=document.getElementById('am-getkey');
  if(gk){gk.href=p.get_key_url||'#';gk.style.display=p.get_key_url?'inline-flex':'none';}
- const ur=document.getElementById('am-urlrow');if(ur)ur.hidden=!p.account_specific;
+ const isCf=p.id==='cloudflare';
+ const ur=document.getElementById('am-urlrow');if(ur)ur.hidden=!p.account_specific||isCf;
+ const ar=document.getElementById('am-account-row');if(ar)ar.hidden=!isCf;
  const au=document.getElementById('am-url');if(au&&p.account_specific)au.placeholder=p.base_url||'Base URL from your provider dashboard';
  const kh=document.getElementById('am-keyhint');if(kh)kh.textContent=p.needs_key?'(required)':'(local — none needed)';
  const key=document.getElementById('am-key');if(key)key.disabled=!p.needs_key&&!p.connected;}
 function amErr(msg){const e=document.getElementById('am-err');if(e){e.style.display=msg?'block':'none';e.textContent=msg||'';}}
 async function amConnect(){const p=amPreset();if(!p||window._am.busy)return;
  if(!document.getElementById('am-terms')?.checked){amErr('Please confirm the provider terms first — tick the box above.');return;}
- const key=document.getElementById('am-key')?.value||'',url=document.getElementById('am-url')?.value||'';
+ const key=document.getElementById('am-key')?.value||'',url=document.getElementById('am-url')?.value||'',accountId=document.getElementById('am-account-id')?.value.trim()||'';
+ if(p.id==='cloudflare'&&!/^[A-Za-z0-9_-]{8,64}$/.test(accountId)){amErr('Enter the Cloudflare Account ID in its own field. It is not the API token.');document.getElementById('am-account-id')?.focus();return;}
  if(p.needs_key&&!key&&!p.connected){amErr('Paste your API key first — use Get API key ↗ for the official page.');document.getElementById('am-key')?.focus();return;}
  if(p.account_specific&&!url){amErr('This provider gives each account its own endpoint — paste the base URL from your dashboard (template: '+(p.base_url||'')+' — replace the {…} part with your account value).');return;}
  if(url&&/[{<]/.test(url)){amErr('That base URL still contains a placeholder — replace the {…} part with your own account value (template: '+(p.base_url||'')+'), then Connect again.');return;}
@@ -6418,7 +6427,7 @@ async function amConnect(){const p=amPreset();if(!p||window._am.busy)return;
  try{let r;
   if(p.connected&&!key)r=await api('/api/connect/'+p.id+'/test',{method:'POST'});
   else r=await api('/api/connect/'+p.id,{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({api_key:key||undefined,base_url:url||undefined,terms_reviewed:false})});
+   body:JSON.stringify({api_key:key||undefined,base_url:url||undefined,account_id:accountId||undefined,terms_reviewed:false})});
   const k=document.getElementById('am-key');if(k)k.value='';
   if(!r.ok){amErr('Connect failed — nothing was displaced. '+(r.error||'')+' '+(r.hint||'')
    +(r.preserved_working_connection?' Your previous working connection is preserved unchanged.':''));return;}

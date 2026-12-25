@@ -712,3 +712,10 @@ No release/feed publication or installer replacement was performed. Continue pro
 - Added `tests/rc82-integration-wiring.test.mjs` to guard updater controls, bell actions, Cloudflare Account ID wiring, and provider 403 classification.
 - Updated the build-only GitHub Actions workflow to run `tests/run.mjs`, the provider lifecycle suite, and every `tests/*.test.mjs` suite before compiling the installer. This workflow remains build-only and does not publish a release or update feed.
 - The new CI test gate has not yet completed. Owner-machine Windows installation and real vendor credentials remain unavailable in this environment.
+
+### Session 2026-12-25 — Cloudflare account ID persistence and all manual-add surfaces
+
+- Cloudflare Account ID is now persisted in the Hub settings store under its own provider-scoped key after a successful connection/manual model test; it remains separate from the encrypted API token.
+- The Account ID is also used as a fallback when rebuilding the Cloudflare endpoint on later operations.
+- Added the dedicated Account ID field to both legacy provider-connect and manual Add Model surfaces, and wired the gateway bridge's manual Add Model payload to pass `account_id`.
+- The regression wiring test now checks the legacy surfaces and separate Account ID persistence as well as the redesigned console.
