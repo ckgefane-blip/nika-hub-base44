@@ -776,6 +776,13 @@ Section "Install"
     Abort
   staged_ok:
   Delete "$StageDir\.nika-staging"
+  ; CRITICAL (owner acceptance rc.84): SetOutPath "$StageDir" above made
+  ; the staging folder Setup's own current directory, and Windows refuses
+  ; to rename a process's cwd — old->backup succeeded, staging->install
+  ; then failed deterministically ("could not move the new version into
+  ; place and rolled back"). Move cwd to the parent folder before swap.
+  ${GetParent} $INSTDIR $R8
+  SetOutPath "$R8"
   ; Swap: current install -> backup, staging -> install. Directory rename
   ; is the lock probe: if anything still holds the old folder open, the
   ; first rename fails and we abort with the old install untouched
@@ -803,16 +810,34 @@ Section "Install"
     FileWrite $4 "NIKA Hub previous install $UniqueSuffix, kept until finalisation verified"
     FileClose $4
   swap_fresh:
+  ; Bounded retries: antivirus/indexer may briefly hold freshly extracted
+  ; files. Capture the Windows error code for the details log.
+  StrCpy $PathCounter 0
+  swap_stage_retry:
   ClearErrors
   Rename "$StageDir" "$INSTDIR"
   IfErrors 0 swap_done
+  System::Call 'kernel32::GetLastError()i.r6'
+  IntOp $PathCounter $PathCounter + 1
+  DetailPrint "Staging rename attempt $PathCounter failed (Windows error $6): $StageDir -> $INSTDIR"
+  ${If} $PathCounter < 5
+    Sleep 1000
+    Goto swap_stage_retry
+  ${EndIf}
     ; Roll back: restore the previous install folder exactly as it was.
+    ; Verify the restore before deleting staging or claiming untouched.
     ${If} $HadExisting == 1
+      ClearErrors
       Rename "$BackupDir" "$INSTDIR"
+      IfErrors 0 rollback_ok
+      Banner::destroy
+      MessageBox MB_OK|MB_ICONSTOP "Setup could not move the new version into place, and could not restore the previous folder automatically. Your previous version is preserved at $BackupDir, the new version at $StageDir, and your data is untouched. Close NIKA Hub and run Setup again; delete nothing."
+      Abort
+      rollback_ok:
     ${EndIf}
     RMDir /r "$StageDir"
     Banner::destroy
-    MessageBox MB_OK|MB_ICONSTOP "Setup could not move the new version into place and rolled back. Your previous version and data are untouched; please run Setup again."
+    MessageBox MB_OK|MB_ICONSTOP "Setup could not move the new version into place (Windows error $6) and rolled back. Your previous version and data are untouched; please run Setup again."
     ${If} $UpdateMode == 1
     ${AndIf} ${FileExists} "$INSTDIR\${EXENAME}"
       Exec '"$INSTDIR\${EXENAME}"'
@@ -971,6 +996,9 @@ Section "Install"
   ; its path reported — nothing is silently discarded.
   Banner::destroy
   DetailPrint "Finalisation failed: $FinaliseFail. Restoring previous version..."
+  ; cwd must leave $INSTDIR before renaming/removing it (see swap note).
+  ${GetParent} $INSTDIR $R8
+  SetOutPath "$R8"
   ${If} $HadExisting == 1
     StrCpy $PathCounter 0
     failed_name:

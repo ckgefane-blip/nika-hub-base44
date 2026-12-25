@@ -69,7 +69,7 @@ t('backup deleted only AFTER exe/asar, Uninstall.exe, marker, registration read-
   assert.equal((section.match(/RMDir \/r \/REBOOTOK "\$BackupDir"/g)||[]).length,1);
 });
 t('finalisation failure restores backup + prior registration, keeps backup on rename failure',()=>{
-  const fin=section.slice(section.indexOf('finalise_failed:'));
+  const fin=section.slice(section.indexOf('\n  finalise_failed:'));
   assert.ok(fin.includes('Rename "$INSTDIR" "$FailedDir"'));
   assert.ok(fin.includes('Rename "$BackupDir" "$INSTDIR"'));
   assert.ok(fin.includes('preserved at $BackupDir'));
@@ -248,7 +248,7 @@ t('full registration capture/restore incl. language',()=>{
     '$OldRegUninstall','$OldRegQuietUninstall','$OldRegUrl','$OldRegSize',
     '$OldRegLocation','$OldRegDate','$OldRegNoModify','$OldRegNoRepair','$OldLang']){
     assert.ok((section.match(new RegExp(v.replace('$','\\$'),'g'))||[]).length>=2,v);}
-  const fin=section.slice(section.indexOf('finalise_failed:'));
+  const fin=section.slice(section.indexOf('\n  finalise_failed:'));
   assert.ok(fin.includes('"EstimatedSize" $OldRegSize'));
   assert.ok(fin.includes('"InstallDate" "$OldRegDate"'));
 });
@@ -333,6 +333,17 @@ t('SIM invalid backup ignored; validated staging cleaned, planted kept',()=>{
   r=recover(w2);assert.ok(r.ok&&r.log.includes('staging-cleaned'));
   assert.ok(!fs.existsSync(good));
   assert.equal(fs.readFileSync(path.join(bad,'keep.txt'),'utf8'),'KEEP');
+});
+t('cwd leaves staging/install before rename (owner acceptance defect)',()=>{
+  const extract=section.indexOf('SetOutPath "$StageDir"');
+  const leave=section.indexOf('SetOutPath "$R8"',extract);
+  const swap=section.indexOf('Rename "$StageDir" "$INSTDIR"');
+  assert.ok(extract>=0&&leave>extract&&swap>leave);
+  const fin=section.indexOf('\n  finalise_failed:');
+  assert.ok(section.indexOf('SetOutPath "$R8"',fin)<section.indexOf('Rename "$INSTDIR" "$FailedDir"',fin));
+  assert.ok(section.includes('swap_stage_retry'));
+  assert.ok(section.includes('GetLastError'));
+  assert.ok(section.includes('could not restore the previous folder automatically'));
 });
 console.log(`\nrc84-installer-lock: ${pass} PASS, ${fail} FAIL`);
 process.exit(fail?1:0);
