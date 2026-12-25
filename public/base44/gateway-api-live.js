@@ -241,7 +241,7 @@ window.NikaGateway = (function(){
           else capacity='paid'; /* unknown price fails closed, never free */
         }
         var body={model_id:input.name,capacity_class:capacity,api_key:secret,
-          base_url:input.baseUrl||undefined,account_id:input.accountId||undefined,
+          base_url:input.baseUrl||undefined,
           context_limit:num(input.context),
           price_in:num(input.priceIn),price_out:num(input.priceOut)};
         if(preset) body.preset_id=input.providerId;

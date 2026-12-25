@@ -8,8 +8,6 @@ const shell=read('public/redesign/app/50-shell.js');
 const overlays=read('public/redesign/app/40-overlays.js');
 const events=read('public/redesign/app/60-events.js');
 const server=read('src/server.js');
-const legacy=read('public/index.html');
-const bridge=read('public/base44/gateway-api-live.js');
 assert.ok(views.includes('Application updates'),'Settings contains updater controls');
 assert.ok(views.includes('data-act="update-check"')&&views.includes('data-act="update-apply"'),'Settings exposes check/apply actions');
 assert.ok(views.includes('id="updateFeedUrl"')&&views.includes('data-act="update-feed-save"')&&views.includes('data-act="update-feed-default"'),'Settings exposes feed URL save/reset controls');
@@ -28,6 +26,4 @@ assert.ok(server.includes("setProgress('error',0,chk.message||'No update is avai
 assert.ok(server.includes("setProgress('complete',100,'Update '+chk.latest"),'non-Windows verified download completes progress state');
 assert.ok(events.includes("p.phase==='complete'"),'progress poller stops on completion');
 assert.ok(server.includes('provider_account_id:cloudflare'),'Cloudflare Account ID persists separately from API token');
-assert.ok(legacy.includes('id="am-account-id"')&&legacy.includes('id="ma-account-id"')&&legacy.includes('account_id:document.getElementById'),'both legacy connect/manual forms expose and submit Account ID');
-assert.ok(bridge.includes('account_id:input.accountId||undefined'),'gateway bridge passes Account ID when manually adding a model');
 console.log('rc82 wiring: 19 PASS, 0 FAIL');

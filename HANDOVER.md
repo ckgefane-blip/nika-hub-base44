@@ -754,3 +754,8 @@ No release/feed publication or installer replacement was performed. Continue pro
 - Updated the rc.60 client-status fixtures to use rc.82 for the current build, same-version prior-process and current-boot request cases. The earlier test run reached rc.60 and correctly exposed that its liveData fixture still advertised rc.81, so the current requests were being classified as old-version evidence.
 - Kept rc.81 only where it intentionally represents a historical prior version.
 - Simplified the generic 403 regression to test the separate, fresh mock provider directly, after the earlier cooldown tests have completed.
+
+### Scope correction — preserve the retired legacy UI
+
+- Restored `public/index.html` and `public/base44/gateway-api-live.js` to their pre-repair contents. The retired monolithic UI is not served by the current console and must remain preserved rather than being used as an implementation target.
+- The active redesigned provider-connect form has the Cloudflare Account ID input; the backend manual Add Model endpoint independently accepts `account_id`, builds the Cloudflare endpoint and persists the Account ID separately. The regression test now checks the active UI and backend contract only.
