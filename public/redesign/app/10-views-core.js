@@ -56,7 +56,7 @@ function brainCardHtml() {
 function viewOverview() {
   const stat = D.stats || {}
   const factor = D.rangeFactors[state.range]
-  const totalRequests = state.models.reduce((s, m) => s + m.requests, 0)
+  const totalRequests = stat.requests != null ? stat.requests : state.models.reduce((s, m) => s + m.requests, 0)
   const totalCost = state.models.reduce((s, m) => s + m.cost, 0) * factor
   const connected = state.providers.filter((p) => p.status === 'connected')
   const limited = state.providers.filter((p) => p.status === 'rate_limited')
@@ -128,8 +128,8 @@ function viewOverview() {
             : `<strong>All systems nominal.</strong><span>${connected.length} of ${state.providers.length} providers connected and answering.</span><span class="strip-meta">Gateway ${window.__HUB_VERSION__ || ''}</span><button type="button" class="btn" data-act="go" data-page="models">View models</button>`}
     </div>
     <div class="panel kpi-strip">
-      <button type="button" class="kpi" data-act="go" data-page="activity"><span class="kpi-label">Requests today</span><div class="kpi-value">${fmtNumber(totalRequests)}</div><div class="kpi-meta">${stat.failed ? fmtNumber(stat.failed) + ' failed' : 'no failures recorded'}</div><span class="kpi-arrow">${icon('arrowUpRight', 14)}</span></button>
-      <button type="button" class="kpi" data-act="go" data-page="reliability"><span class="kpi-label">Answered</span><div class="kpi-value">${stat.successRate == null ? '—' : stat.successRate + '%'}</div><div class="kpi-meta">${stat.requests ? fmtNumber(stat.ok) + ' of ' + fmtNumber(stat.requests) + ' answered' : 'nothing measured yet'}</div><span class="kpi-arrow">${icon('arrowUpRight', 14)}</span></button>
+      <button type="button" class="kpi" data-act="go" data-page="activity"><span class="kpi-label">Requests today</span><div class="kpi-value">${fmtNumber(totalRequests)}</div><div class="kpi-meta">${stat.requests ? fmtNumber(stat.ok || 0) + ' answered · ' + fmtNumber(stat.failed || 0) + ' failed' : 'nothing measured yet'}</div><span class="kpi-arrow">${icon('arrowUpRight', 14)}</span></button>
+      <button type="button" class="kpi" data-act="go" data-page="reliability"><span class="kpi-label">Answered</span><div class="kpi-value">${stat.successRate == null ? '—' : (Math.round(stat.successRate * 10) / 10).toFixed(1) + '%'}</div><div class="kpi-meta">${stat.requests ? fmtNumber(stat.ok) + ' of ' + fmtNumber(stat.requests) + ' answered' : 'nothing measured yet'}</div><span class="kpi-arrow">${icon('arrowUpRight', 14)}</span></button>
       <button type="button" class="kpi" data-act="go" data-page="usage"><span class="kpi-label">Spend today</span><div class="kpi-value">${fmtUsd(totalCost)}</div><div class="kpi-meta">${stat.budget ? (stat.budget > 0 ? Math.round((totalCost / stat.budget) * 100) + '% of the ' + fmtUsd(stat.budget) + ' monthly budget' : 'paid routes locked at a $0 ceiling') : 'no monthly budget set'}</div><span class="kpi-arrow">${icon('arrowUpRight', 14)}</span></button>
       <button type="button" class="kpi" data-act="go" data-page="traffic"><span class="kpi-label">Median latency</span><div class="kpi-value">${stat.p50 == null ? '—' : fmtNumber(stat.p50) + '<small>ms</small>'}</div><div class="kpi-meta">${stat.p50 == null ? 'nothing measured yet' : 'measured by the Hub today'}</div><span class="kpi-arrow">${icon('arrowUpRight', 14)}</span></button>
     </div>

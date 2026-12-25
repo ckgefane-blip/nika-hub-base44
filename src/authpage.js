@@ -144,6 +144,8 @@ function render(opts) {
     </div>
     <button type="submit" id="submit">${isSetup ? 'Create account and open NIKA Hub' : 'Sign in'}</button>
   </form>
+  ${o.biometric && !isSetup ? `<button type="button" id="biometric" style="margin-top:12px;background:#0B1F33;color:#FFFFFF">Unlock with Windows Hello</button>
+  <div class="hint" style="text-align:center;margin-top:8px">Biometric unlock is optional — your password always works.</div>` : ''}
   <div class="foot">
     <span>Local account · <b>no cloud sign-in</b></span>
     <span>Works offline</span>
@@ -242,6 +244,34 @@ function render(opts) {
       submit.disabled=false;
       submit.textContent=COPY[MODE].submit;
     });
+  });
+  var bio=document.getElementById('biometric');
+  function b64uToBuf(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';var bin=atob(s),b=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)b[i]=bin.charCodeAt(i);return b.buffer;}
+  function bufToB64u(buf){var b=new Uint8Array(buf),s='';for(var i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+  if(bio)bio.addEventListener('click',function(){
+    hide();bio.disabled=true;bio.textContent='Waiting for Windows Hello…';
+    fetch('/api/auth/biometric/options',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'})
+    .then(function(r){return r.json();})
+    .then(function(o){
+      if(!o||!o.challenge)throw new Error((o&&o.error&&o.error.message)||'Biometric unlock is not enabled.');
+      o.challenge=b64uToBuf(o.challenge);
+      o.allowCredentials=(o.allowCredentials||[]).map(function(c){return {type:c.type,id:b64uToBuf(c.id)};});
+      return navigator.credentials.get({publicKey:o});
+    })
+    .then(function(cred){
+      return fetch('/api/auth/biometric/login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({response:{id:cred.id,
+          clientDataJSON:bufToB64u(cred.response.clientDataJSON),
+          authenticatorData:bufToB64u(cred.response.authenticatorData),
+          signature:bufToB64u(cred.response.signature)}})});
+    })
+    .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j};});})
+    .then(function(res){
+      if(res.ok&&res.j&&res.j.ok){bio.textContent='Opening NIKA Hub…';location.replace('/');return;}
+      throw new Error((res.j&&res.j.error&&res.j.error.message)||'Biometric unlock failed. Use your password.');
+    })
+    .catch(function(e){bio.disabled=false;bio.textContent='Unlock with Windows Hello';
+      show('err',(e&&e.message)||'Biometric unlock failed. Use your password.');});
   });
 })();
 </script>

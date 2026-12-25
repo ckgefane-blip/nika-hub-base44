@@ -87,6 +87,7 @@ function avatarPopoverHtml() {
     <button type="button" class="pop-item" data-act="open-tour">${icon('checkCircle', 15)} Getting started</button>
     <button type="button" class="pop-item" data-act="open-about">${icon('info', 15)} About NIKA Hub</button>
     <div class="pop-sep"></div>
+    <button type="button" class="pop-item" data-act="biometric-toggle">${icon('lock', 15)} Windows Hello unlock</button>
     <button type="button" class="pop-item" data-act="sign-out">${icon('lock', 15)} Sign out</button>
     <div class="pop-note">Local session on this machine · no cloud account</div>
   </div>`
