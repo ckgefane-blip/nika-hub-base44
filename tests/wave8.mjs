@@ -12,7 +12,7 @@ const mock=http.createServer((req,res)=>{res.setHeader('Content-Type','applicati
 await new Promise(r=>mock.listen(18441,'127.0.0.1',r));
 const cwd=new URL('..',import.meta.url).pathname;
 const srv=spawn('node',['src/server.js'],{cwd,env:{...process.env,PORT:'18341',NIKA_DATA:'/tmp/nika-test8',
- NIKA_PRESET_BASE_URL_OVERRIDES:JSON.stringify({groq:'http://127.0.0.1:18441/v1',cloudflare:'http://127.0.0.1:18441/v1'})},stdio:'pipe'});
+ NIKA_PRESET_BASE_URL_OVERRIDES:JSON.stringify({groq:'http://127.0.0.1:18441/v1',cloudflare:'http://127.0.0.1:18441/ai/v1'})},stdio:'pipe'});
 const B='http://127.0.0.1:18341';
 let ready=false;
 for(let i=0;i<120;i++){try{const health=await fetch(B+'/healthz');if(health.ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}
