@@ -42,6 +42,9 @@ else{
   win.webContents.on('did-fail-load',(e,code,desc,url,isMain)=>{
    console.log('did-fail-load',code,desc,url);
    if(isMain&&loadRetries<5){loadRetries++;
+    /* rc.89: server binds 127.0.0.1 only; if localhost resolves to ::1
+       first and fails, fall back to 127.0.0.1 instead of looping. */
+    if(loadRetries>=2&&URL.includes('localhost'))URL=URL.replace('localhost','127.0.0.1');
     setTimeout(()=>{if(win&&!win.isDestroyed())win.loadURL(URL+'/?v='+APP_VERSION);},1000*loadRetries);}});
   win.webContents.on('did-finish-load',()=>{loadRetries=0;});
   win.webContents.on('console-message',(e)=>{try{if(e.level==='error')console.log('page error:',e.message);}catch{}});
@@ -255,7 +258,7 @@ else{
     buttons:['OK']});quitting=true;app.quit();return;}
   if(info&&info.url)URL=info.url.replace('127.0.0.1','localhost');
   // Wait until the core answers before showing the app window.
-  for(let i=0;i<50;i++){try{const r=await fetch(URL+'/healthz');if(r.ok)break;}catch{} await new Promise(r=>setTimeout(r,200));}
+  for(let i=0;i<50;i++){try{const r=await fetch(URL.replace('localhost','127.0.0.1')+'/healthz');if(r.ok)break;}catch{} await new Promise(r=>setTimeout(r,200));}
   createWindow();
   watchUpdateProgress();
   if(info&&info.fallback){const old=info.existingHub&&info.existingHub.isHub;
@@ -275,7 +278,7 @@ else{
   checkUpdates(false);
   let healthFails=0,restarting=false;
   setInterval(async ()=>{ if(quitting||restarting)return;
-   try{const r=await fetch(URL+'/healthz');if(r.ok){healthFails=0;return;}throw new Error('health');}
+   try{const r=await fetch(URL.replace('localhost','127.0.0.1')+'/healthz');if(r.ok){healthFails=0;return;}throw new Error('health');}
    catch(e){healthFails++;if(healthFails>=3){restarting=true;healthFails=0;
     try{const i2=await require('../src/server').start(+new URL(URL).port);if(i2&&i2.url)URL=i2.url.replace('127.0.0.1','localhost');}catch(e2){console.log('restart',e2.message);}
     restarting=false;}}},15000);
