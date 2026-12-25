@@ -91,7 +91,7 @@
     var rate = errorRate(), med = p50();
     var inFlight = queueItems().filter(function(q){ return q.state === 'running' || q.state === 'queued'; }).length;
     return pageHead('Live traffic','What is moving through the gateway right now.',
-        '<button class="btn" data-act="tr-live">'+icon('zap',16)+'<span>'+(M.live ? 'Live on' : 'Live off')+'</span></button>'+
+        '<button class="btn" data-act="tr-live">'+icon('zap',16)+'<span class="'+(M.live?'onoff-on':'onoff-off')+'">'+(M.live ? 'Live on' : 'Live off')+'</span></button>'+
         '<button class="btn" data-act="goto" data-page="routing">'+icon('branch',16)+'Send a real request</button>')+
       '<div class="stats four">'+
         '<div class="stat"><span class="stat-ico g">'+icon('zap',19)+'</span><span><span class="stat-num">'+inFlight+'</span>'+

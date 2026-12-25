@@ -138,7 +138,7 @@ function modelDrawerHtml() {
   const routing = rules.length
     ? `<div data-s="border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:9px">${rules
         .map(
-          (r) => `<button type="button" data-s="display:flex;align-items:center;gap:9px;width:100%;padding:9px 11px;border-top:1px solid var(--line);text-align:left" data-act="open-rule" data-id="${r.id}">${icon('branch', 14)}<span data-s="min-width:0;flex:1"><span class="cell-main" data-s="display:block">${esc(r.name)}</span><span class="cell-sub">${r.target === m.name ? 'Primary target' : 'Failover target'} · ${esc(r.cond)}</span></span>${pill(r.on ? 'ok' : 'muted', r.on ? 'Active' : 'Paused')}</button>`,
+          (r) => `<button type="button" data-s="display:flex;align-items:center;gap:9px;width:100%;padding:9px 11px;border-top:1px solid var(--line);text-align:left" data-act="open-rule" data-id="${r.id}">${icon('branch', 14)}<span data-s="min-width:0;flex:1"><span class="cell-main" data-s="display:block">${esc(r.name)}</span><span class="cell-sub">${r.target === m.name ? 'Primary target' : 'Failover target'} · ${esc(r.cond)}</span></span>${pill(r.on ? 'ok' : 'err', r.on ? 'Active' : 'Paused')}</button>`,
         )
         .join('')}</div>`
     : `<div class="drawer-section-sub" data-s="margin-top:6px">No rule targets this model yet. Use “Use in a route” to create one.</div>`
