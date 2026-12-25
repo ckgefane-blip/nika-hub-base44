@@ -17,9 +17,9 @@ a file size or a hash may be stated.
 | Repository | `ckgefane-blip/nika-hub-base44` (GitHub is the only source of truth) |
 | Development branch | `rc77-installer-branding-2` |
 | Branch head this handover was written against | the head of `rc77-installer-branding-2` that contains this file; its parent is `89244df` — *Show the checksum file on the run page too* |
-| Application version | `1.0.0-rc.81` (`package.json`, `electron/installer.nsi`) — bumped in this commit, not yet released |
-| Published release | `v1.0.0-rc.79` (2026-12-24 21:58Z), preceded by `v1.0.0-rc.78` and `v1.0.0-rc.77`. **rc.79 is the current update feed and can never be re-issued** |
-| Next release | **rc.81 — built and delivered for download, publication HELD** (§2). No release, tag or asset exists for it |
+| Application version | `1.0.0-rc.82` (`package.json`, `electron/installer.nsi`) — release publication in progress |
+| Published release | `v1.0.0-rc.79` (2026-12-24 21:58Z), preceded by `v1.0.0-rc.78` and `v1.0.0-rc.77`. **rc.79 is the current feed until the rc.82 publication workflow succeeds** |
+| Next release | **rc.82 — publication requested**. Release workflow will build the installer, publish the release asset and update manifest, then verify the stable in-app feed URL |
 
 This handover ships in the same commit as the work it describes, so the resume point
 is **the head of `rc77-installer-branding-2`**, and its parent is `89244df` (*Show the
@@ -805,5 +805,14 @@ No release/feed publication or installer replacement was performed. Continue pro
 - Installer artifact: `NIKA-AI-HUB-Setup-1.0.0-rc.82.exe` (120,103,326 bytes).
 - SHA-256: `ab02ae2c0247dc418204caf0d9ebdad992e6b35abec86c3287f5b5d8c1fe01d5`.
 - The installer is unsigned because CI has no Authenticode certificate; Windows SmartScreen may show an unknown-publisher warning.
-- Build-only artifact; no GitHub Release was published and the live update feed was not changed.
+- This build-only artifact was delivered for owner testing. A separate release workflow is now being triggered to publish rc.82 and move the stable in-app update feed.
 - Still outstanding: owner-side Windows install/upgrade validation and the real Claude Desktop → Hub → Auto model inference/failover acceptance test. Automated tests do not substitute for those machine-level checks.
+
+
+### Session 2026-12-25 — publish rc.82 to the in-app updater
+
+- Owner explicitly instructed publication of the in-app update now, before testing the Cloudflare and provider-routing fixes.
+- Added `docs/RELEASE-1.0.0-rc.82.md` with the implemented changes and the remaining owner-side acceptance checks; no real vendor credential test is claimed.
+- Triggering the existing `release-windows-installer.yml` workflow on the canonical branch. It rebuilds the Windows installer from the rc.82 source, measures the actual file, generates the update manifest from that installer, publishes GitHub Release `v1.0.0-rc.82`, and verifies `releases/latest/download/update-manifest.json`.
+- The stable in-app feed URL is designed to follow the latest published release automatically. The feed is not considered updated until the workflow's published-feed verification step succeeds.
+- No change to `main`; no force push or history rewrite.
