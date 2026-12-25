@@ -729,15 +729,128 @@ function plainTitle(kind, title) {
     return 'A model is no longer listed by its provider';
   return title || PLAIN_KIND[kind] || 'Notification';
 }
+/* rc.98: notifications are signals, not just display. Every notice is
+ * classified by what the Hub actually did with it, within owner consent:
+ *  acted   — routing/health/quota already changed because of this signal
+ *            (auto-use applied here or verified at its source);
+ *  waiting — needs the owner's decision; nothing auto-applied (new model
+ *            Add, provider terms approval, Hub update install);
+ *  logged  — recorded for the owner/Brain, no automatic change claimed
+ *            (Brain advisory, catalog/page changes needing re-verify).
+ * The panel shows this state truthfully; Brain sensors carry the counts. */
+function ensureNotifColumns(db) {
+  try {
+    const cols = db.prepare('PRAGMA table_info(hub_notifications)').all()
+      .map(c => c.name);
+    if (!cols.length) return;
+    for (const [col, type] of [['action_state', 'TEXT'],
+      ['action_detail', 'TEXT'], ['acted_at', 'TEXT']])
+      if (!cols.includes(col))
+        db.exec(`ALTER TABLE hub_notifications ADD COLUMN ${col} ${type}`);
+  } catch {}
+}
+function settingJson(db, k, fallback) {
+  try {
+    const r = db.prepare('SELECT v FROM settings WHERE k=?').get(k);
+    return r ? JSON.parse(r.v) : fallback;
+  } catch { return fallback; }
+}
+function applyNotificationSignal(db, n) {
+  const kind = n.kind || 'info';
+  try {
+    if (kind === 'model_live') {
+      const health = settingJson(db, 'model_health', {})[n.model_id];
+      if (health && health.status === 'green')
+        return { state: 'acted', detail: 'Health is green (inference-proven); routing rank already boosts this model.' };
+      return { state: 'logged', detail: 'Live signal recorded; health is not green yet, so routing rank is unchanged until a real request proves it.' };
+    }
+    if (kind === 'model_vanished') {
+      // Auto-use: bench the vanished model so Auto stops wasting attempts
+      // on it (discovery also demotes; this is idempotent belt-and-braces).
+      const modelId = n.model_id
+        || (String(n.desc || '').match(/^(\S+)\s+is no longer listed/) || [])[1];
+      if (modelId) {
+        const cds = settingJson(db, 'model_cooldowns', {});
+        if (!cds[modelId] || cds[modelId].until < Date.now())
+          cds[modelId] = { until: Date.now() + 6 * 3600e3,
+            reason: 'No longer listed by its provider', at: iso() };
+        db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)')
+          .run('model_cooldowns', JSON.stringify(cds));
+        return { state: 'acted', detail: 'Model benched (cooldown) — Auto routes around it until it returns or you re-add it.' };
+      }
+      return { state: 'logged', detail: 'Vanished-model signal recorded; model id unknown, nothing benched.' };
+    }
+    if (kind === 'expiry')
+      return { state: 'acted', detail: 'Routing draws earliest-expiring capacity first, so this pool is used before it is lost.' };
+    if (kind === 'rate_limited' || kind === 'quota')
+      return { state: 'acted', detail: 'Cooldown/circuit is active; Auto already routes around this provider until reset.' };
+    if (kind === 'free_model_available' || kind === 'model_awaiting_approval')
+      return { state: 'waiting', detail: 'Waiting for you: nothing is added until you Connect/Add it in Discovery.' };
+    if (kind === 'update_available')
+      return { state: 'waiting', detail: 'Waiting for you: update installs only when you click Update now.' };
+    if (kind === 'brain')
+      return { state: 'logged', detail: 'Brain advisory logged; deterministic routing unchanged unless a real executed action is named.' };
+    if (kind === 'official_page_changed' || kind === 'catalog_changed')
+      return { state: 'logged', detail: 'Logged for re-verification; catalog/free-tier facts are not auto-changed without your review.' };
+    if (kind === 'update_failed')
+      return { state: 'logged', detail: 'Update check failure logged; will retry on the next scheduled check.' };
+  } catch {}
+  return { state: 'logged', detail: 'Recorded; no automatic routing/health/quota change claimed for this signal.' };
+}
+function notificationActionSummary(db) {
+  ensureNotifColumns(db);
+  const out = { acted: 0, waiting: 0, logged: 0, recent_acted: [] };
+  try {
+    for (const r of db.prepare(`SELECT action_state, COUNT(*) c
+      FROM hub_notifications WHERE dismissed=0 GROUP BY action_state`).all())
+      if (out[r.action_state] !== undefined) out[r.action_state] = r.c;
+    out.recent_acted = db.prepare(`SELECT kind,title,action_detail,at
+      FROM hub_notifications WHERE dismissed=0 AND action_state='acted'
+      ORDER BY at DESC LIMIT 5`).all();
+  } catch {}
+  return out;
+}
+/* Quota/rate-limit signals into the panel: an active provider cooldown or
+ * open circuit is already acted on by routing — surface it as a notice
+ * saying so, once per provider+reset, instead of leaving it invisible. */
+function syncQuotaSignals(db) {
+  let created = 0;
+  try {
+    const nowIso = iso();
+    for (const k of db.prepare(`SELECT provider_id, MIN(cooldown_until) until
+      FROM provider_keys WHERE enabled=1 AND cooldown_until IS NOT NULL
+      AND cooldown_until>? GROUP BY provider_id`).all(nowIso)) {
+      if (notify(db, { kind: 'rate_limited',
+        title: k.provider_id + ' is rate limited — Auto is routing around it',
+        desc: 'Cooldown until ' + k.until + '. Failover uses other providers; no action needed.',
+        provider_id: k.provider_id, page: 'providers',
+        dedupe_key: 'rate:' + k.provider_id + ':' + k.until })) created++;
+    }
+    const circuits = settingJson(db, 'circuit_state', {});
+    for (const [provider, c] of Object.entries(circuits || {})) {
+      if (c && (c.benched || (c.state === 'open' && Date.now() < (c.opened_until || 0)))) {
+        if (notify(db, { kind: 'rate_limited',
+          title: provider + ' circuit open — Auto is routing around it',
+          desc: 'Repeated failures opened the circuit; routing skips this provider until it recovers.',
+          provider_id: provider, page: 'providers',
+          dedupe_key: 'circuit:' + provider + ':' + (c.opened_until || 'benched') })) created++;
+      }
+    }
+  } catch {}
+  return created;
+}
 function notify(db, n) {
+  ensureNotifColumns(db);
   const dedupe = n.dedupe_key || null;
   if (dedupe && db.prepare('SELECT id FROM hub_notifications WHERE dedupe_key=?').get(dedupe))
     return null;
   const id = uid();
-  db.prepare(`INSERT INTO hub_notifications(id,kind,title,desc,model_id,provider_id,page,read,dismissed,dedupe_key,at)
-    VALUES(?,?,?,?,?,?,?,0,0,?,?)`)
+  const action = applyNotificationSignal(db, n);
+  db.prepare(`INSERT INTO hub_notifications(id,kind,title,desc,model_id,provider_id,page,read,dismissed,dedupe_key,at,action_state,action_detail,acted_at)
+    VALUES(?,?,?,?,?,?,?,0,0,?,?,?,?,?)`)
     .run(id, n.kind || 'info', plainTitle(n.kind, n.title), n.desc || '',
-      n.model_id || null, n.provider_id || null, n.page || null, dedupe, iso());
+      n.model_id || null, n.provider_id || null, n.page || null, dedupe, iso(),
+      action.state, action.detail, action.state === 'acted' ? iso() : null);
   return id;
 }
 /* rc.96: an "Update available" notice must vanish by itself once that
@@ -780,6 +893,8 @@ function clearInstalledUpdateNotifications(db, currentVersion) {
   return cleared;
 }
 function notifications(db, limit, currentVersion) {
+  ensureNotifColumns(db);
+  syncQuotaSignals(db);
   clearInstalledUpdateNotifications(db, currentVersion);
   // Migrate legacy alerts + health notifications once (dedupe by key),
   // so read state persists in one store across restarts.
@@ -795,11 +910,23 @@ function notifications(db, limit, currentVersion) {
         desc: n.message || '', model_id: n.model_id, provider_id: n.provider,
         dedupe_key: 'health:' + (n.id || n.model_id + n.at), page: 'models' });
   } catch {}
+  // Backfill action state for notices created before rc.98, applying the
+  // same signal rules (vanished models get benched even retroactively).
+  try {
+    for (const r of db.prepare(`SELECT * FROM hub_notifications
+      WHERE dismissed=0 AND (action_state IS NULL OR action_state='')`).all()) {
+      const a = applyNotificationSignal(db, r);
+      db.prepare(`UPDATE hub_notifications SET action_state=?,action_detail=?,
+        acted_at=? WHERE id=?`)
+        .run(a.state, a.detail, a.state === 'acted' ? iso() : null, r.id);
+    }
+  } catch {}
   const rows = db.prepare(`SELECT * FROM hub_notifications WHERE dismissed=0
     ORDER BY read ASC, at DESC LIMIT ?`).all(limit || 50);
   return rows.map(r => ({ id: r.id, kind: r.kind, title: r.title, desc: r.desc,
     model_id: r.model_id, provider_id: r.provider_id, page: r.page,
-    read: !!r.read, at: r.at }));
+    read: !!r.read, at: r.at, action_state: r.action_state || 'logged',
+    action_detail: r.action_detail || '', acted_at: r.acted_at || null }));
 }
 function markRead(db, id) {
   if (id) db.prepare('UPDATE hub_notifications SET read=1,read_at=? WHERE id=?').run(iso(), id);
@@ -918,6 +1045,9 @@ function brainSensors(db, hooks) {
     // (Unknown never triggers SAFE; only an explicit false does.)
     dbTrusted: null, keyTrusted: null, brainTrusted: null,
     cooldownRoutes, free,
+    // rc.98: notification signals the Hub acted on / awaits / logged, so
+    // Brain supervision sees the same truth the panel shows the owner.
+    notificationSignals: notificationActionSummary(db),
     opportunities: [...(pending.pending ? [{ kind: 'approve-model',
       id: 'approve-model:pending', what: pending.pending + ' model(s) waiting for your approval',
       why: 'Discovery found models; nothing is added until you approve.',
@@ -1082,6 +1212,7 @@ module.exports = { ensureSchema, seedTerms, termsOf, approveTerms, termsList,
   syncBuckets, upsertBucket, bucketsFor, bucketView, bucketLabel, reserve, settle,
   routeState, routeBlocked, recordSpeed, recordOutcome, persistFailure, routerStateFromDb,
   buildCandidate, order, logShadow, routerMode, notify, notifications,
+  applyNotificationSignal, notificationActionSummary, syncQuotaSignals,
   clearInstalledUpdateNotifications, versionCmp,
   markRead, dismiss, plainTitle, startBrain, brainStatus, brainPause, brainEnabled, brainSetEnabled,
   brainEvent, brainOutcome, brainScores, diagnose, R2,

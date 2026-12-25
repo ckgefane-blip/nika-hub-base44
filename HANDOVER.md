@@ -1096,3 +1096,16 @@ separation can be undertaken deliberately.
   dialog from unblocked main; restart kills + reforks gateway process.
 - Overview paint coalesced via requestAnimationFrame (one render/frame).
 - Test rc97-utility: child boot, healthz, kill PASS.
+
+### rc.98 notification signals auto-used (2026-12-25)
+- Owner: notifications give real dynamic data; unsure App auto-uses it
+  to enhance performance (algorithm/intelligence function).
+- Audit: signals were used at source (health->rank, vanished->demote,
+  expiry->draw-first, cooldown/circuit->routing) but notification rows
+  were display-only with no acted/logged truth.
+- Now hub_notifications.action_state/detail/acted_at: acted (live-green,
+  vanished benched, expiry, rate-limit/circuit surfaced), waiting
+  (free-model Add, update install — consent unchanged), logged (Brain
+  advisory, catalog/page change, update-check failure).
+- Panel chips + detail; Brain sensors carry counts; backfill old rows.
+- Test rc98-notification-signals 20 PASS.

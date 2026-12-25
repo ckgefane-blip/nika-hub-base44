@@ -48,6 +48,11 @@ function wsPopoverHtml() {
   </div>`
 }
 
+function noteActionHtml(n) {
+  const map = { acted: ['ok', 'Acted \u2713'], waiting: ['warn', 'Waiting for you'], logged: ['', 'Logged'] }
+  const m = map[n.action_state] || map.logged
+  return `<span class="row wrap" data-s="gap:6px;margin-top:6px;align-items:center">${pill(m[0], m[1])}${n.action_detail ? `<span class="note-desc">${esc(n.action_detail)}</span>` : ''}</span>`
+}
 function notificationsHtml() {
   const unread = state.notifications.filter((n) => !n.read).length
   const items = state.notifications.length
@@ -56,13 +61,13 @@ function notificationsHtml() {
           const warn = n.kind === 'warn'
           if (n.kind === 'update_available') {
             const version = String(n.title || '').replace(/^Update available:\s*/, '')
-            return `<div class="note-item${n.read ? ' read' : ''}"><span class="note-ico info">${icon('download',13)}</span><span data-s="min-width:0;flex:1"><span class="note-title">${esc(n.title)}</span><span class="note-desc">${esc(n.desc)}</span><span class="row wrap" data-s="gap:6px;margin-top:8px"><button type="button" class="btn btn-xs btn-primary" data-act="update-apply">Update now</button><button type="button" class="btn btn-xs" data-act="update-dismiss" data-version="${esc(version)}">Dismiss</button></span></span></div>`
+            return `<div class="note-item${n.read ? ' read' : ''}"><span class="note-ico info">${icon('download',13)}</span><span data-s="min-width:0;flex:1"><span class="note-title">${esc(n.title)}</span><span class="note-desc">${esc(n.desc)}</span>${noteActionHtml(n)}<span class="row wrap" data-s="gap:6px;margin-top:8px"><button type="button" class="btn btn-xs btn-primary" data-act="update-apply">Update now</button><button type="button" class="btn btn-xs" data-act="update-dismiss" data-version="${esc(version)}">Dismiss</button></span></span></div>`
           }
           if (n.kind === 'free_model_available') {
-            return `<div class="note-item${n.read ? ' read' : ''}"><span class="note-ico info">${icon('sparkles',13)}</span><span data-s="min-width:0;flex:1"><span class="note-title">${esc(n.title)}</span><span class="note-desc">${esc(n.desc)}</span><span class="row wrap" data-s="gap:6px;margin-top:8px"><button type="button" class="btn btn-xs btn-primary" data-act="note-open" data-id="${n.id}">Connect / Add</button></span></span></div>`
+            return `<div class="note-item${n.read ? ' read' : ''}"><span class="note-ico info">${icon('sparkles',13)}</span><span data-s="min-width:0;flex:1"><span class="note-title">${esc(n.title)}</span><span class="note-desc">${esc(n.desc)}</span>${noteActionHtml(n)}<span class="row wrap" data-s="gap:6px;margin-top:8px"><button type="button" class="btn btn-xs btn-primary" data-act="note-open" data-id="${n.id}">Connect / Add</button></span></span></div>`
           }
           return `<button type="button" class="note-item${n.read ? ' read' : ''}" data-act="note-open" data-id="${n.id}"><span class="note-ico ${warn ? 'warn' : 'info'}">${icon(warn ? 'alert' : 'info', 13)}</span>
-            <span data-s="min-width:0;flex:1"><span class="note-title">${!n.read ? '<span class="unread" aria-hidden="true"></span>' : ''}${esc(n.title)}</span><span class="note-desc">${esc(n.desc)}</span></span></button>`
+            <span data-s="min-width:0;flex:1"><span class="note-title">${!n.read ? '<span class="unread" aria-hidden="true"></span>' : ''}${esc(n.title)}</span><span class="note-desc">${esc(n.desc)}</span>${noteActionHtml(n)}</span></button>`
         })
         .join('')
     : '<div class="pop-note">You are all caught up. New alerts would appear here.</div>'
@@ -70,7 +75,7 @@ function notificationsHtml() {
     <div class="pop-head"><span>Notifications</span>${unread ? `<button type="button" class="btn btn-xs" data-act="mark-all-read">Mark all read</button>` : ''}</div>
     <div class="pop-list">${items}</div>
     <div class="pop-sep"></div>
-    <div class="pop-note">Selecting one marks it read in the Hub.</div>
+    <div class="pop-note">Acted = Hub already used this signal (routing/health/quota). Waiting = your decision needed. Logged = recorded only.</div>
   </div>`
 }
 
