@@ -484,12 +484,26 @@ const aliasModel=m=>m==='claude-hub-auto'?'auto:free-first':(resolveClaudeAlias(
 // usable key, not owner-excluded, not benched, paid only within the
 // owner's ceiling (unknown-price paid fail-closed). No paid/unusable
 // model is ever listed for Claude to pick and then fail on.
+/* Owner manual regulation: Include = allowlist. If the owner Includes any
+   model, the client discovery list (Claude picker etc.) and Auto routing
+   use ONLY Included models (plus the NIKA Hub Auto virtual entry).
+   Exclude always hides/blocks. Default (no mark) = normal eligibility,
+   but only while no Include allowlist exists. */
+function includeAllowlist(){const ov=H.modelOverrides(db);
+ const ids=Object.keys(ov).filter(id=>ov[id]==='include');
+ return ids.length?new Set(ids):null;}
+function autoDisplayName(activeModel){
+ return activeModel?'NIKA Hub Auto \u00b7 '+activeModel:'NIKA Hub Auto';}
+function activeAutoModel(){
+ try{const q=H.queue(db);const a=q.active||(q.entries||[]).find(e=>e.status==='active');
+  if(a)return a.upstream_id||a.display_name||a.model_id;}catch{}
+ return null;}
 function discoveryEligible(client){
- const ov=H.modelOverrides(db);const circuits=W.circuits(db);
+ const ov=H.modelOverrides(db);const circuits=W.circuits(db);const allow=includeAllowlist();
  let ms=approvedModels().filter(m=>
   H.modalitiesOf(m).includes('chat')&&!H.chatIncompatible(m)
   &&providerEnabled(m)&&hasUsableKey(m)
-  &&ov[m.id]!=='exclude'&&!circuits[m.provider_id]?.benched
+  &&ov[m.id]!=='exclude'&&(!allow||allow.has(m.id))&&!circuits[m.provider_id]?.benched
   &&!HUB2.routeBlocked(db,m)
   &&paidAllowed(m,1000,1000));
  if(externalPaused())ms=ms.filter(m=>GW.effectiveClass(m)==='local');
@@ -571,6 +585,8 @@ function candidateStages(reqModel,classification,profile,modality='chat',est={})
  const isAuto=!reqModel||reqModel.startsWith('auto:')||!!specific;
  const ov=H.modelOverrides(db);
  if(isAuto)ms=stage(ms,'owner_excluded',m=>ov[m.id]!=='exclude');
+ if(isAuto&&!chain){const allow=includeAllowlist();
+  if(allow)ms=stage(ms,'not_in_owner_include_list',m=>allow.has(m.id));}
  const hard=ms;
  // Soft state: count each cause over the hard-eligible set for the report.
  const softReason=m=>{
@@ -986,7 +1002,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
  releasePaid(reservation.id);
  if(sessionId)db.prepare('INSERT OR REPLACE INTO sticky_sessions VALUES(?,?,?,?)').run(sessionId,client.client_id,m.id,new Date(Date.now()+3600e3).toISOString());
  const attempts=db.prepare('SELECT COUNT(*)c FROM request_attempts WHERE request_id=?').get(rid).c;
- const attribution={request_id:rid,requested_model:b.model,provider:m.provider_id,upstream_model:m.upstream_id,hub_model:m.id,capacity_class:effClass,cost_usd:costUsd,classification,fallback,mapped_to_auto:mappedToAuto,degraded,compressed_tokens:compressed,attempts,session_id:sessionId||null,
+ const attribution={request_id:rid,requested_model:b.model,auto_display_name:(b.model==='claude-hub-auto'||String(b.model||'').startsWith('auto:'))?autoDisplayName(m.upstream_id||m.id):null,provider:m.provider_id,upstream_model:m.upstream_id,hub_model:m.id,capacity_class:effClass,cost_usd:costUsd,classification,fallback,mapped_to_auto:mappedToAuto,degraded,compressed_tokens:compressed,attempts,session_id:sessionId||null,
   router_mode:routerMode,goal:goalInfo?goalInfo.goal:null,goal_source:goalInfo?goalInfo.source:null,router_lane:m._lane||null,router_score:m._score2??null,exact_model:exactId,fallback_allowed:fallbackAllowed,attempt_trail:[...failedAttempts.map(f=>({model_id:f.model_id,provider:f.provider,status:f.status,result:f.model_incompatible?'model_incompatible':'error',error:f.error})),{model_id:m.id,provider:m.provider_id,status:200,result:'ok'}]};
  const headers={'X-NIKA-Request-ID':rid,'X-NIKA-Requested-Model':b.model,'X-Routed-Via':m.provider_id,'X-NIKA-Upstream-Model':m.upstream_id,'X-NIKA-Fallback':String(fallback),'X-NIKA-Degraded':String(degraded),'X-NIKA-Attempts':String(attempts)};
  if(b.stream&&streamState.committed){if(streamState.ping)clearInterval(streamState.ping);
@@ -1089,7 +1105,7 @@ route('GET','/v1/models',(req,res)=>{const client=requireScope(req,res,'models',
  const hasLocal=eligible.some(m=>GW.effectiveClass(m)==='local');
  const virtual=[];
  if(eligible.length)virtual.push(
-  {id:'claude-hub-auto',display_name:'NIKA Hub Auto',description:'NIKA Hub intelligent routing · free first, then limited-time paid, then paid within ceiling',type:'model',capacity_class:'virtual',anthropic_family_tier:'sonnet',is_family_default:true},
+  {id:'claude-hub-auto',display_name:autoDisplayName(activeAutoModel()),active_model:activeAutoModel(),description:'NIKA Hub intelligent routing · free first, then limited-time paid, then paid within ceiling',type:'model',capacity_class:'virtual',anthropic_family_tier:'sonnet',is_family_default:true},
   {id:'auto:free-first',display_name:'Auto · Free first',description:'NIKA Hub intelligent routing · free first',type:'model',capacity_class:'virtual'},
   {id:'auto:best',display_name:'Auto · Best',description:'NIKA Hub intelligent routing · best measured',type:'model',capacity_class:'virtual'},
   {id:'auto:goal',display_name:'NIKA Hub Goal Auto',description:'NIKA Hub Goal Auto · routes by goal/intent (coding, reasoning, agent, vision, fast, heavy, general) · free first, then limited-time paid, then paid within ceiling',type:'model',capacity_class:'virtual'});
@@ -1418,7 +1434,7 @@ route('GET','/api/routing/queue',(req,res)=>{const q=H.queue(db);
    shadow_disagreements:db.prepare('SELECT COUNT(*)c FROM hub_shadow_log WHERE agree=0').get().c,
    shadow_total:db.prepare('SELECT COUNT(*)c FROM hub_shadow_log').get().c};
  }catch(e){hub2={mode,error:e.message};}
- send(res,200,{...q,router_mode:mode,hub2,brain:HUB2.brainStatus(db)});});
+ send(res,200,{...q,auto_display_name:autoDisplayName(activeAutoModel()),active_model:activeAutoModel(),router_mode:mode,hub2,brain:HUB2.brainStatus(db)});});
 route('GET','/api/brain',(req,res)=>send(res,200,{brain:HUB2.brainStatus(db),
  router_mode:HUB2.routerMode(db)}));
 route('POST','/api/brain/pause',async(req,res)=>{const b=await body(req);
