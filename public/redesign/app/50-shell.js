@@ -52,6 +52,10 @@ function notificationsHtml() {
     ? state.notifications
         .map((n) => {
           const warn = n.kind === 'warn'
+          if (n.kind === 'update_available') {
+            const version = String(n.title || '').replace(/^Update available:\s*/, '')
+            return `<div class="note-item${n.read ? ' read' : ''}"><span class="note-ico info">${icon('download',13)}</span><span data-s="min-width:0;flex:1"><span class="note-title">${esc(n.title)}</span><span class="note-desc">${esc(n.desc)}</span><span class="row wrap" data-s="gap:6px;margin-top:8px"><button type="button" class="btn btn-xs btn-primary" data-act="update-apply">Update now</button><button type="button" class="btn btn-xs" data-act="update-dismiss" data-version="${esc(version)}">Dismiss</button></span></span></div>`
+          }
           return `<button type="button" class="note-item${n.read ? ' read' : ''}" data-act="note-open" data-id="${n.id}"><span class="note-ico ${warn ? 'warn' : 'info'}">${icon(warn ? 'alert' : 'info', 13)}</span>
             <span data-s="min-width:0;flex:1"><span class="note-title">${!n.read ? '<span class="unread" aria-hidden="true"></span>' : ''}${esc(n.title)}</span><span class="note-desc">${esc(n.desc)}</span></span></button>`
         })

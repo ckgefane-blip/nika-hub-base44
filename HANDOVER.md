@@ -683,3 +683,17 @@ went stale behind the console. This session replaces that filter with an ignore 
     run `.github/workflows/build-windows-installer.yml` on `rc77-installer-branding-2`,
     or — until that file is on `main` — push a change to the workflow file. It publishes
     an artifact only; publishing stays step 5 above.
+
+
+### Session 2026-12-25 — updater console controls and Cloudflare Account ID repair (in progress)
+
+Baseline branch head: `0f84ae66a73beecbab1472d84ec87f461c2f49b0`. Partial implementation checkpoint; not a test-ready release.
+
+| Area | Change | Verification |
+| --- | --- | --- |
+| In-app updates | Restored Settings → General controls for checking/applying updates; update bell entries receive explicit Update now and Dismiss actions. | Source-level change only; runtime tests not yet run. |
+| Cloudflare connect | Added a dedicated Account ID field separate from the API token; sends `account_id` and validates it before submission. | Source-level change only; no live Cloudflare account/key available here. |
+| Cloudflare manual model route | Manual model and additional-key endpoints pass `account_id` into the Cloudflare endpoint builder. | Source-level change only; live discovery/inference not exercised. |
+| Provider reliability | Earlier commits `47be3e1` and `0f84ae6` narrowed provider-wide 403 classification and added scheduled/auth-retry update checks. | Full provider failover acceptance suite remains outstanding. |
+
+No release/feed publication or installer replacement was performed. Continue provider/model reliability audit, regression tests, full updater route/UI checks, and a complete handover before owner testing.

@@ -109,7 +109,7 @@ function openRule(id, prefillTarget) {
 function openConnect() {
   closeTransient()
   ui.drawer = null
-  ui.connect = { step: 1, query: '', providerId: null, key: '', showKey: false, busy: false, error: '', selected: [] }
+  ui.connect = { step: 1, query: '', providerId: null, key: '', showKey: false, busy: false, error: '', selected: [], accountId: '' }
   ui.modal = { type: 'connect' }
   paint({ focus: '#connectSearch' })
 }
@@ -218,7 +218,7 @@ function toggleProvider(id) {
   if (!rec.hasCredentials) {
     closeTransient()
     ui.drawer = null
-    ui.connect = { step: 2, query: '', providerId: id, key: '', showKey: false, busy: false, error: '', selected: [] }
+    ui.connect = { step: 2, query: '', providerId: id, key: '', showKey: false, busy: false, error: '', selected: [], accountId: '' }
     ui.modal = { type: 'connect' }
     paint({ focus: '#connectKey' })
     return
@@ -1199,6 +1199,11 @@ document.addEventListener('click', function (e) {
     case 'connect-check': {
       const c = ui.connect
       if (!c) break
+      if (c.providerId === 'cloudflare' && !/^[A-Za-z0-9_-]{8,64}$/.test(String(c.accountId || '').trim())) {
+        c.error = 'Enter the Cloudflare Account ID in its own field. It is not the API token.'
+        paint({ focus: '#connectAccountId' })
+        break
+      }
       if (!c.key || c.key.trim().length < 8) {
         c.error = 'Paste the provider’s API key first — the Hub tests it when the provider is added.'
         paint({ focus: '#connectKey' })
@@ -1209,7 +1214,7 @@ document.addEventListener('click', function (e) {
          own model list; that answer is the catalogue the next step shows. */
       c.busy = true
       paint()
-      hubPost('/api/connect/' + encodeURIComponent(c.providerId), { api_key: c.key.trim() })
+      hubPost('/api/connect/' + encodeURIComponent(c.providerId), { api_key: c.key.trim(), ...(c.providerId === 'cloudflare' ? { account_id: c.accountId.trim() } : {}) })
         .then((r) => {
           const models = Array.isArray(r.models) ? r.models : []
           ui.connect.models = models
@@ -1416,6 +1421,8 @@ document.addEventListener('input', function (e) {
     paint({ focus: '#connectSearch' })
   } else if (id === 'connectKey' && ui.connect) {
     ui.connect.key = el.value
+  } else if (id === 'connectAccountId' && ui.connect) {
+    ui.connect.accountId = el.value
   } else if (id === 'budgetLimit' && ui.budgetDraft) {
     ui.budgetDraft.limit = el.value
   } else if (id === 'calcIn') {
