@@ -746,3 +746,5 @@ No release/feed publication or installer replacement was performed. Continue pro
 
 - The first full test pass reached `tests/rc62.test.mjs` and correctly showed the new 403 case was being pre-empted by the same provider's cooldown after the preceding Auto failover test. The test now uses a separate, fresh mock provider for the direct 403 assertion so it tests the intended terminal error classification rather than cooldown eligibility.
 - The earlier suites through `rc61` passed in that run; the full run stopped at this one test and has not yet completed.
+
+- Adjusted the generic-403 regression to isolate the single model under test and send it through the same Claude Messages Auto route; this avoids the exact-model pin/cooldown gate masking the upstream 403 being tested.
