@@ -77,7 +77,7 @@ jobs:
           # ${__FILEDIR__}/lang with a backslash, which only resolves on Linux
           # if that literal file name exists. On Windows this is not needed.
           ln -sf lang/Yoruba.nlf 'lang\Yoruba.nlf'
-          makensis "-DUNPACKED=$PWD/../dist/win-unpacked" \
+          makensis -V2 "-DUNPACKED=$PWD/../dist/win-unpacked" \
                    "-DOUTFILE=$PWD/../release/NIKA-AI-HUB-Setup-$VERSION.exe" \
                    installer.nsi
           rm -f 'lang\Yoruba.nlf'
@@ -91,6 +91,7 @@ jobs:
           sha=$(sha256sum "$exe" | cut -d' ' -f1)
           echo "MEASURED version=$VERSION size=$size sha256=$sha"
           echo "$sha  $(basename "$exe")" > "release/NIKA-AI-HUB-Setup-$VERSION.exe.sha256"
+          cat "release/NIKA-AI-HUB-Setup-$VERSION.exe.sha256"
           {
             echo "NIKA Hub Windows installer - build information"
             echo "version:        $VERSION"
