@@ -78,7 +78,7 @@ r=await post('/api/update/settings',{manifest_url:'http://evil.example.com/x.jso
 r=await post('/api/update/settings',{manifest_url:'http://127.0.0.1:18441/update.json'});ok('update feed saved',r.j.feed_set===true);
 r=await j('/api/update/check');ok('update available semver',r.j.status==='update_available'&&r.j.latest==='9.9.9'&&r.j.download_url.includes('setup.exe'));
 ok('settings update field UI',settingsView.includes('id="updateFeedUrl"')&&settingsView.includes('data-act="update-feed-save"'));
-ok('bell update notification starts the existing popup installer flow',eventsSource.includes("kind === 'update_available') applyHubUpdate()")&&eventsSource.includes("function applyHubUpdate()")&&eventsSource.includes("pollUpdateProgress()"));
+ok('bell update notification starts the existing popup installer flow',eventView.includes("kind === 'update_available') applyHubUpdate()")&&eventView.includes("function applyHubUpdate()")&&eventView.includes("pollUpdateProgress()"));
 ok('manual Add Model command palette action',overlayView.includes("label: 'Add model manually'"));
 console.log(`\nwave8: ${pass} pass, ${fail} fail`);
 srv.kill();mock.close();process.exit(fail?1:0);
