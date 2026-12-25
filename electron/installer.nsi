@@ -25,7 +25,7 @@ Unicode True
 !include "LogicLib.nsh"
 
 !define APPNAME "NIKA Hub"
-!define APPVERSION "1.0.0-rc.83"
+!define APPVERSION "1.0.0-rc.84"
 !define /date INSTALLDATE "%Y%m%d"
 ; EstimatedSize KB = unpacked payload (measured du -sk win-unpacked); update per release. Standard for all OTSI installers incl. Studio.
 !define ESTIMATEDSIZE_KB 370824
@@ -46,8 +46,8 @@ SetCompressor lzma
 SetCompressorDictSize 4
 BrandingText "${APPNAME} ${APPVERSION} - ${PUBLISHER} - $(BrandSub)"
 ; Setup exe metadata (Properties > Details): owner/publisher OTSI Ltd.
-VIProductVersion "1.0.0.83"
-VIFileVersion "1.0.0.83"
+VIProductVersion "1.0.0.84"
+VIFileVersion "1.0.0.84"
 VIAddVersionKey "CompanyName" "${PUBLISHER}"
 VIAddVersionKey "ProductName" "${APPNAME}"
 VIAddVersionKey "FileDescription" "${APPNAME} Setup - private gateway for Jael"
@@ -82,6 +82,16 @@ VIAddVersionKey "FileVersion" "${APPVERSION}"
 ; finish pages, no language dialog. Normal double-click Setup unchanged.
 Var UpdateMode
 Var UpdateParams
+Var CloseResult
+Var StageDir
+Var BackupDir
+Var HadExisting
+Var FinaliseFail
+Var OldDisplayVersion
+Var HadReg
+Var FailedDir
+Var UniqueSuffix
+Var PathCounter
 !include "FileFunc.nsh"
 Function SkipIfUpdate
   ${If} $UpdateMode == 1
@@ -167,6 +177,7 @@ LangString ClosingHub ${LANG_ARABIC} "إغلاق NIKA Hub قيد التشغيل 
 LangString ClosingHub ${LANG_SIMPCHINESE} "安装前正在关闭运行中的 NIKA Hub..."
 LangString ClosingHub ${LANG_HINDI} "इंस्टॉल करने से पहले चल रहा NIKA Hub बंद किया जा रहा है..."
 LangString ClosingHub ${LANG_YORUBA} "Ń pa NIKA Hub tó ń ṣiṣẹ́ dé ṣáájú fífi sípò..."
+LangString HubStillRunning ${LANG_ENGLISH} "NIKA Hub is still running and its files are locked. Nothing has been overwritten. Close NIKA Hub (including the system-tray icon), then click Retry. Cancel stops Setup and leaves your current version and data untouched."
 LangString DataKept ${LANG_ENGLISH} "NIKA Hub closed. Your data is preserved."
 LangString DataKept ${LANG_RUSSIAN} "NIKA Hub закрыт. Ваши данные сохранены."
 LangString DataKept ${LANG_SPANISHINTERNATIONAL} "NIKA Hub cerrado. Sus datos se conservan."
@@ -236,60 +247,78 @@ LangString UnFinishTitle ${LANG_YORUBA} "NIKA Hub has been removed"
 LangString UnFinishText ${LANG_YORUBA} "NIKA Hub was removed from this computer.$\r$\n$\r$\nYour data, provider keys and settings were kept in your Windows user profile, so installing NIKA Hub again finds them exactly as you left them.$\r$\n$\r$\nClick Finish to close Setup."
 
 ; ---------------------------------------------------------------------------
-; Upgrade lock fix (rc.7): the App closes to the system tray, so it is
-; usually still running when a new Setup starts, and Windows then refuses
-; to overwrite the locked exe ("Error opening file for writing").
-; Close ONLY the Hub image before extracting: graceful taskkill first
-; (WM_CLOSE), wait, then force if the tray app is still alive, wait until
-; the process is really gone. Owner data lives in the per-user app-data
-; folder (outside $INSTDIR) and is never touched here.
+; Upgrade lock fix (rc.7, hardened rc.84): the App closes to the system
+; tray, so it is usually still running when Setup starts and Windows
+; refuses to overwrite the locked exe ("Unable to open file for writing",
+; owner rc.83). Verified install-dir shutdown + staged swap below.
 ; ---------------------------------------------------------------------------
 !macro CloseRunningHub UN
 Function ${UN}CloseRunningHub
   Push $0
   Push $1
   Push $2
-  ; rc.47: nsExec runs console tools (cmd/tasklist/taskkill) HIDDEN.
-  ; Plain ExecWait flashes a visible console window per call, and this
-  ; function polls in a loop and runs twice per install, so owners saw
-  ; many PowerShell/console windows during reinstall/update. nsExec
-  ; captures output with no window at all. $0 = exit code, $2 = output.
-  ; Is the Hub running at all? (tray instance included: same image name)
-  nsExec::ExecToStack '"$SYSDIR\cmd.exe" /c tasklist /FI "IMAGENAME eq ${EXENAME}" /NH | find /I "${EXENAME}" >nul'
+  ; rc.84 exe-lock fix. Root cause of the rc.83 failure: the old code
+  ; force-killed by image name for ~30 s and then proceeded REGARDLESS,
+  ; so File /r hit the still-locked exe ("Unable to open file for
+  ; writing") with an Abort/Retry/Ignore dialog. Now:
+  ;  - close-running-hub.ps1 closes ONLY processes whose executable is
+  ;    under $INSTDIR (main exe + Electron helpers), never same-name
+  ;    processes elsewhere, never Setup itself, never taskkill /T
+  ;    (tree-kill would kill Setup, launched by the Hub, before install);
+  ;  - graceful --quit-for-update signal, then WM_CLOSE, then force of
+  ;    the verified install-dir PIDs, each with a bounded wait;
+  ;  - $CloseResult=0 only when NO install-dir process remains, i.e.
+  ;    exe/DLL locks are verifiably released. Callers abort/retry BEFORE
+  ;    overwriting or deleting anything when it is 1.
+  ; Owner data lives outside $INSTDIR and is never touched here.
+  StrCpy $CloseResult 1
+  DetailPrint "$(ClosingHub)"
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  File "/oname=$PLUGINSDIR\close-running-hub.ps1" "close-running-hub.ps1"
+  System::Call 'kernel32::GetCurrentProcessId()i.r1'
+  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\close-running-hub.ps1" -InstallDir "$INSTDIR" -ExeName "${EXENAME}" -ExcludePid $1 -SetupPath "$EXEPATH"'
   Pop $0
   Pop $2
   ${If} $0 == 0
-    DetailPrint "$(ClosingHub)"
-    ; 1) Graceful close request (no /F). NEVER /T: in-app update launches
-    ;    Setup from the Hub, so /T (kill process tree) kills Setup itself
-    ;    before it installs. /IM alone kills every Hub process (same image);
-    ;    Setup has a different image name and survives.
-    nsExec::ExecToStack '"$SYSDIR\taskkill.exe" /IM "${EXENAME}"'
-    Pop $0
-    Pop $2
-    Sleep 2000
-    ; 2) Still alive (close-to-tray intercepts WM_CLOSE)? Force it,
-    ;    repeatedly, until the image is really gone (max ~30 s) so the
-    ;    exe/port locks are released before extraction and relaunch.
-    StrCpy $1 0
-    ${Do}
-      nsExec::ExecToStack '"$SYSDIR\cmd.exe" /c tasklist /FI "IMAGENAME eq ${EXENAME}" /NH | find /I "${EXENAME}" >nul'
-      Pop $0
-      Pop $2
-      ${If} $0 != 0
-        ${ExitDo}
-      ${EndIf}
-      nsExec::ExecToStack '"$SYSDIR\taskkill.exe" /F /IM "${EXENAME}"'
-      Pop $0
-      Pop $2
-      Sleep 1000
-      IntOp $1 $1 + 1
-    ${LoopWhile} $1 < 30
+    StrCpy $CloseResult 0
     DetailPrint "$(DataKept)"
+  ${Else}
+    DetailPrint "NIKA Hub still running ($2). Nothing overwritten yet."
   ${EndIf}
   Pop $2
   Pop $1
   Pop $0
+FunctionEnd
+Function ${UN}CloseHubWithRetry
+  Push $3
+  StrCpy $3 0
+  close_retry:
+  Call ${UN}CloseRunningHub
+  ${If} $CloseResult == 0
+    Goto close_done
+  ${EndIf}
+  IntOp $3 $3 + 1
+  ${If} ${Silent}
+    ${If} $3 < 3
+      Sleep 2000
+      Goto close_retry
+    ${EndIf}
+  ${Else}
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(HubStillRunning)" IDRETRY close_retry
+  ${EndIf}
+  ; Still locked: stop BEFORE any overwrite/delete. In update mode put
+  ; the old Hub back on screen; it and all owner data are untouched.
+  !if "${UN}" == ""
+    Banner::destroy
+    ${If} $UpdateMode == 1
+    ${AndIf} ${FileExists} "$INSTDIR\${EXENAME}"
+      Exec '"$INSTDIR\${EXENAME}"'
+    ${EndIf}
+  !endif
+  Abort
+  close_done:
+  Pop $3
 FunctionEnd
 !macroend
 !insertmacro CloseRunningHub ""
@@ -353,7 +382,7 @@ Function .onInit
     ; progress visible — owner sees App close, Setup progress, reopen.
   ${Else}
     !insertmacro MUI_LANGDLL_DISPLAY
-    Call CloseRunningHub
+    Call CloseHubWithRetry
   ${EndIf}
 FunctionEnd
 
@@ -436,7 +465,7 @@ Function UpdateGUIInit
 FunctionEnd
 
 Function un.onInit
-  Call un.CloseRunningHub
+  Call un.CloseHubWithRetry
 FunctionEnd
 
 ; rc.77: paint the installing / removing page in the installer palette.
@@ -486,50 +515,197 @@ Section "Install"
     Banner::show /NOUNLOAD "NIKA Hub update$\r$\nInstalling, please wait..."
   ${EndIf}
   ; Belt and braces: user may have relaunched the Hub from the tray
-  ; while sitting on the Welcome/Directory pages.
-  Call CloseRunningHub
-  SetOutPath "$INSTDIR"
+  ; while sitting on the Welcome/Directory pages. Aborts BEFORE any
+  ; overwrite if install-dir processes cannot be verifiably closed.
+  Call CloseHubWithRetry
+  ; rc.84 staged install: extract + verify in a sibling staging folder,
+  ; then swap directories by rename. The running/locked exe is never
+  ; overwritten in place, a failed extraction leaves the current install
+  ; byte-identical, and a failed swap rolls the old folder back. Owner
+  ; data/credentials/settings/database live outside $INSTDIR, untouched.
+  ; Unique staging/backup paths per run (tick + Setup PID + counter):
+  ; a pre-existing folder is NEVER recursively deleted on the strength
+  ; of a marker file alone (rc.84 correction). If the unique name is
+  ; somehow taken, pick another; leave whatever was there untouched.
+  System::Call 'kernel32::GetTickCount()i.r9'
+  System::Call 'kernel32::GetCurrentProcessId()i.r8'
+  StrCpy $UniqueSuffix "$R9-$R8"
+  StrCpy $PathCounter 0
+  stage_name:
+  StrCpy $StageDir "$INSTDIR.nika-staging-$UniqueSuffix"
+  ${If} $PathCounter > 0
+    StrCpy $StageDir "$StageDir-$PathCounter"
+  ${EndIf}
+  IfFileExists "$StageDir\*.*" 0 stage_name_ok
+    IntOp $PathCounter $PathCounter + 1
+    Goto stage_name
+  stage_name_ok:
+  StrCpy $PathCounter 0
+  backup_name:
+  StrCpy $BackupDir "$INSTDIR.nika-backup-$UniqueSuffix"
+  ${If} $PathCounter > 0
+    StrCpy $BackupDir "$BackupDir-$PathCounter"
+  ${EndIf}
+  IfFileExists "$BackupDir\*.*" 0 backup_name_ok
+    IntOp $PathCounter $PathCounter + 1
+    Goto backup_name
+  backup_name_ok:
+  ; Capture prior registration so a finalisation rollback restores it
+  ; exactly (version string included), not just the folder.
+  StrCpy $HadReg 0
+  ReadRegStr $OldDisplayVersion HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "DisplayVersion"
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "DisplayName"
+  ${If} $0 != ""
+    StrCpy $HadReg 1
+  ${EndIf}
+  ${GetParent} $INSTDIR $R8
+  CreateDirectory "$R8"
+  CreateDirectory "$StageDir"
+  ClearErrors
+  FileOpen $4 "$StageDir\.nika-staging" w
+  IfErrors stage_create_failed
+  FileWrite $4 "NIKA Hub staging ${APPVERSION} $UniqueSuffix"
+  FileClose $4
+  Goto stage_created
+  stage_create_failed:
+    Banner::destroy
+    MessageBox MB_OK|MB_ICONSTOP "Setup could not create its staging folder $StageDir. Nothing was overwritten; your current version and data are untouched."
+    ${If} $UpdateMode == 1
+    ${AndIf} ${FileExists} "$INSTDIR\${EXENAME}"
+      Exec '"$INSTDIR\${EXENAME}"'
+    ${EndIf}
+    Abort
+  stage_created:
+  SetOutPath "$StageDir"
   File /r "${UNPACKED}/*.*"
   ; rc.56: large payload files may ship split as .partNNN (build-cell
   ; mmap limit corrupts makensis on >~12MB inputs; rc.55 shipped zero-byte
   ; payload files and would not open). Reassemble + verify + clean parts.
   ; No-op when payload was not split (normal Windows build).
   !macro Reassemble NAME ID
-    IfFileExists "$INSTDIR\${NAME}.part000" 0 reasm_done_${ID}
+    IfFileExists "$StageDir\${NAME}.part000" 0 reasm_done_${ID}
       DetailPrint "Assembling ${NAME}..."
-      nsExec::ExecToStack '"$SYSDIR\cmd.exe" /c copy /b "$INSTDIR\${NAME}.part*" "$INSTDIR\${NAME}" >nul'
+      nsExec::ExecToStack '"$SYSDIR\cmd.exe" /c copy /b "$StageDir\${NAME}.part*" "$StageDir\${NAME}" >nul'
       Pop $0
       Pop $2
-      Delete "$INSTDIR\${NAME}.part*"
+      Delete "$StageDir\${NAME}.part*"
     reasm_done_${ID}:
   !macroend
   !insertmacro Reassemble "NIKA AI HUB.exe" exe
   !insertmacro Reassemble "dxcompiler.dll" dxc
   !insertmacro Reassemble "icudtl.dat" icu
   !insertmacro Reassemble "resources.pak" pak
-  IfFileExists "$INSTDIR\${EXENAME}" verify_asar 0
+  ; Staged payload must be complete AND non-empty before any swap; a
+  ; zero-byte exe/asar (rc.55 class) aborts with the old install intact.
+  !macro VerifyStaged REL ID
+    IfFileExists "$StageDir\${REL}" staged_exists_${ID} 0
+      Goto staged_bad
+    staged_exists_${ID}:
+    ClearErrors
+    FileOpen $4 "$StageDir\${REL}" r
+    IfErrors staged_bad
+    FileSeek $4 0 END $5
+    FileClose $4
+    ${If} $5 == 0
+      Goto staged_bad
+    ${EndIf}
+  !macroend
+  !insertmacro VerifyStaged "${EXENAME}" exe
+  !insertmacro VerifyStaged "resources\app.asar" asar
+  IfFileExists "$StageDir\.nika-staging" staged_ok 0
+  staged_bad:
+    RMDir /r "$StageDir"
     Banner::destroy
-    MessageBox MB_OK|MB_ICONSTOP "NIKA Hub install incomplete: ${EXENAME} missing. Your data is preserved; please run Setup again."
+    MessageBox MB_OK|MB_ICONSTOP "NIKA Hub install incomplete: the staged payload failed verification. Your current version and data are untouched; please run Setup again."
+    ${If} $UpdateMode == 1
+    ${AndIf} ${FileExists} "$INSTDIR\${EXENAME}"
+      Exec '"$INSTDIR\${EXENAME}"'
+    ${EndIf}
     Abort
-  verify_asar:
-  IfFileExists "$INSTDIR\resources\app.asar" verify_done 0
+  staged_ok:
+  Delete "$StageDir\.nika-staging"
+  ; Swap: current install -> backup, staging -> install. Directory rename
+  ; is the lock probe: if anything still holds the old folder open, the
+  ; first rename fails and we abort with the old install untouched
+  ; (one close-and-retry first), never an Ignore-the-exe dialog.
+  StrCpy $HadExisting 0
+  IfFileExists "$INSTDIR\*.*" 0 swap_fresh
+    StrCpy $HadExisting 1
+    ClearErrors
+    Rename "$INSTDIR" "$BackupDir"
+    IfErrors 0 swap_moved
+    Call CloseRunningHub
+    ClearErrors
+    Rename "$INSTDIR" "$BackupDir"
+    IfErrors 0 swap_moved
+    RMDir /r "$StageDir"
     Banner::destroy
-    MessageBox MB_OK|MB_ICONSTOP "NIKA Hub install incomplete: app.asar missing. Your data is preserved; please run Setup again."
+    MessageBox MB_OK|MB_ICONSTOP "NIKA Hub files are still locked, so Setup stopped before overwriting anything. Your current version and data are untouched. Close NIKA Hub (including the system-tray icon) and run Setup again."
+    ${If} $UpdateMode == 1
+    ${AndIf} ${FileExists} "$INSTDIR\${EXENAME}"
+      Exec '"$INSTDIR\${EXENAME}"'
+    ${EndIf}
     Abort
-  verify_done:
-
+    swap_moved:
+    FileOpen $4 "$BackupDir\.nika-backup" w
+    FileWrite $4 "NIKA Hub previous install $UniqueSuffix, kept until finalisation verified"
+    FileClose $4
+  swap_fresh:
+  ClearErrors
+  Rename "$StageDir" "$INSTDIR"
+  IfErrors 0 swap_done
+    ; Roll back: restore the previous install folder exactly as it was.
+    ${If} $HadExisting == 1
+      Rename "$BackupDir" "$INSTDIR"
+    ${EndIf}
+    RMDir /r "$StageDir"
+    Banner::destroy
+    MessageBox MB_OK|MB_ICONSTOP "Setup could not move the new version into place and rolled back. Your previous version and data are untouched; please run Setup again."
+    ${If} $UpdateMode == 1
+    ${AndIf} ${FileExists} "$INSTDIR\${EXENAME}"
+      Exec '"$INSTDIR\${EXENAME}"'
+    ${EndIf}
+    Abort
+  swap_done:
+  SetOutPath "$INSTDIR"
+  ; FINALISATION (rc.84 correction): $BackupDir is KEPT until every
+  ; critical step below succeeds — exe/app.asar verification in place,
+  ; Uninstall.exe creation, install marker, essential registration
+  ; (written AND read back). Any failure restores the previous install
+  ; and registration; the backup is deleted only once the new install
+  ; is fully finalised. Owner data is outside $INSTDIR throughout.
+  StrCpy $FinaliseFail ""
+  IfFileExists "$INSTDIR\${EXENAME}" fin_exe_ok 0
+    StrCpy $FinaliseFail "executable missing after swap"
+    Goto finalise_failed
+  fin_exe_ok:
+  IfFileExists "$INSTDIR\resources\app.asar" fin_asar_ok 0
+    StrCpy $FinaliseFail "app.asar missing after swap"
+    Goto finalise_failed
+  fin_asar_ok:
   ; rc.73: recreate the uninstaller BEFORE registering it, so a broken
   ; previous install (Uninstall.exe missing or corrupt) ends up with a
-  ; real file and a registration that points at it. Overwrites any stale
-  ; copy; retried once if the first write did not land.
+  ; real file and a registration that points at it. Retried once; a
+  ; second failure is now a finalisation failure (rollback), not a
+  ; warning that leaves a half-registered install.
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfFileExists "$INSTDIR\Uninstall.exe" uninst_ready 0
     Sleep 500
     WriteUninstaller "$INSTDIR\Uninstall.exe"
     IfFileExists "$INSTDIR\Uninstall.exe" uninst_ready 0
-      MessageBox MB_OK|MB_ICONEXCLAMATION "NIKA Hub is installed, but Setup could not create Uninstall.exe in $INSTDIR. Uninstall registration may be incomplete — close any program locking that folder and run Setup again. Your data is preserved."
+      StrCpy $FinaliseFail "Uninstall.exe could not be created"
+      Goto finalise_failed
   uninst_ready:
-
+  ClearErrors
+  FileOpen $4 "$INSTDIR\.nika-ai-hub-install" w
+  IfErrors fin_marker_failed
+  FileWrite $4 "${APPNAME} ${APPVERSION} by ${PUBLISHER}"
+  FileClose $4
+  IfFileExists "$INSTDIR\.nika-ai-hub-install" fin_marker_ok 0
+  fin_marker_failed:
+    StrCpy $FinaliseFail "installation marker could not be created"
+    Goto finalise_failed
+  fin_marker_ok:
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "DisplayName" "${APPNAME}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "DisplayVersion" "${APPVERSION}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "Publisher" "${PUBLISHER}"
@@ -543,9 +719,17 @@ Section "Install"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "InstallDate" "${INSTALLDATE}"
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "NoModify" 1
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "NoRepair" 1
-  FileOpen $4 "$INSTDIR\.nika-ai-hub-install" w
-  FileWrite $4 "${APPNAME} ${APPVERSION} by ${PUBLISHER}"
-  FileClose $4
+  ; Read back the essential registration; a silent registry failure must
+  ; not be reported as a successful install.
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "DisplayVersion"
+  ReadRegStr $1 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "InstallLocation"
+  ReadRegStr $2 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "UninstallString"
+  ${If} $0 != "${APPVERSION}"
+  ${OrIf} $1 != "$INSTDIR"
+  ${OrIf} $2 == ""
+    StrCpy $FinaliseFail "uninstall registration could not be verified"
+    Goto finalise_failed
+  ${EndIf}
   ; Chosen installer language -> App first launch adopts it.
   StrCpy $2 "en"
   ${If} $LANGUAGE == 1049
@@ -582,6 +766,12 @@ Section "Install"
   nsExec::ExecToStack '"$SYSDIR\ie4uinit.exe" -show'
   Pop $0
   Pop $2
+  ; Fully finalised: only NOW may the previous installation be removed
+  ; (reboot-ok if a scanner still holds a file in it).
+  ${If} $HadExisting == 1
+    Delete "$BackupDir\.nika-backup"
+    RMDir /r /REBOOTOK "$BackupDir"
+  ${EndIf}
   ; In-app update runs Setup silently (/S), which skips the finish page
   ; and its "Start now" checkbox — so a silent install must relaunch the
   ; Hub itself, or the App closes for the update and never reopens.
@@ -592,10 +782,64 @@ Section "Install"
     DetailPrint "Reopening NIKA Hub..."
     Exec '"$INSTDIR\${EXENAME}"'
   ${EndIf}
+  Goto install_done
+  finalise_failed:
+  ; Restore the previous installation and registration. The new folder
+  ; is renamed aside first (never deleted in place), the backup renamed
+  ; back, prior registration rewritten, and only then is the failed
+  ; folder removed. If a rename itself fails, the backup is KEPT and
+  ; its path reported — nothing is silently discarded.
+  Banner::destroy
+  DetailPrint "Finalisation failed: $FinaliseFail. Restoring previous version..."
+  ${If} $HadExisting == 1
+    StrCpy $PathCounter 0
+    failed_name:
+    StrCpy $FailedDir "$INSTDIR.nika-failed-$UniqueSuffix"
+    ${If} $PathCounter > 0
+      StrCpy $FailedDir "$FailedDir-$PathCounter"
+    ${EndIf}
+    IfFileExists "$FailedDir\*.*" 0 failed_name_ok
+      IntOp $PathCounter $PathCounter + 1
+      Goto failed_name
+    failed_name_ok:
+    ClearErrors
+    Rename "$INSTDIR" "$FailedDir"
+    IfErrors 0 fin_moved_aside
+      MessageBox MB_OK|MB_ICONSTOP "Setup could not finish ($FinaliseFail) and could not move the incomplete install aside. Your previous version is preserved at $BackupDir and your data is untouched. Close NIKA Hub and run Setup again."
+      Abort
+    fin_moved_aside:
+    ClearErrors
+    Rename "$BackupDir" "$INSTDIR"
+    IfErrors 0 fin_restored
+      Rename "$FailedDir" "$INSTDIR"
+      MessageBox MB_OK|MB_ICONSTOP "Setup could not finish ($FinaliseFail) and could not restore the previous folder. It is preserved at $BackupDir and your data is untouched. Close NIKA Hub and run Setup again."
+      Abort
+    fin_restored:
+    Delete "$INSTDIR\.nika-backup"
+    RMDir /r "$FailedDir"
+  ${Else}
+    ; Fresh install that failed finalisation: remove the incomplete
+    ; folder this run swapped in, leaving no partial installation.
+    RMDir /r "$INSTDIR"
+  ${EndIf}
+  ${If} $HadReg == 1
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "DisplayVersion" "$OldDisplayVersion"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "InstallLocation" "$INSTDIR"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  ${Else}
+    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\NIKA Hub"
+  ${EndIf}
+  MessageBox MB_OK|MB_ICONSTOP "Setup could not finish ($FinaliseFail), so it restored your previous version. Your data, keys and settings are untouched. Please run Setup again."
+  ${If} $UpdateMode == 1
+  ${AndIf} ${FileExists} "$INSTDIR\${EXENAME}"
+    Exec '"$INSTDIR\${EXENAME}"'
+  ${EndIf}
+  Abort
+  install_done:
 SectionEnd
 
 Section "Uninstall"
-  Call un.CloseRunningHub
+  Call un.CloseHubWithRetry
   ; Safety: never RMDir /r a folder that is not a NIKA Hub install
   ; (e.g. user pointed Setup at an existing unrelated folder).
   IfFileExists "$INSTDIR\.nika-ai-hub-install" un_marker_ok 0
