@@ -867,3 +867,16 @@ No release/feed publication or installer replacement was performed. Continue pro
 - RC.83 build regression run 51725042833 correctly exposed stale release-version assertions in the classifier and rc.63 installer-version tests (plus rc.60 current-build fixtures). Updated those current-version expectations to rc.83; historical rc.81 fixtures remain unchanged. Wave 8 Cloudflare tests all passed in that run. A fresh full regression/build run is required.
 
 - Full RC.83 regression run 51725196727 passed the Cloudflare Wave 8 tests but found a series of historical test assertions still pinning the current app/installer version to RC.82. Updated all current-version assertions/fixtures in rc.55, rc.57–rc.70, rc.73, rc.74 and rc.76 to RC.83; historical RC.81 fixtures are retained. A fresh full regression run is required before accepting the build.
+
+
+### RC.83 published and regression gate passed — 2026-12-25
+
+- Published release: `v1.0.0-rc.83` — https://github.com/ckgefane-blip/nika-hub-base44/releases/tag/v1.0.0-rc.83
+- Installer: `NIKA-AI-HUB-Setup-1.0.0-rc.83.exe`, 120,103,688 bytes.
+- Installer SHA-256: `796803f622827b22d18666d69df92f72efb052c569f897ca0815af5d8a0f4a97`.
+- Manifest: `update-manifest.json`, SHA-256 `8fdd466851421abc4bb8b6f7c6c2ca24eb9cf8f9c13f48c9bfa7e15e821953c4`.
+- Release workflow run 51725042780 completed successfully: Electron payload, branded installer compilation, manifest generation from the measured installer, release publication, and published latest-feed verification all passed.
+- Full application regression gate passed on final RC.83 source/test fixtures in build workflow run 51725674491, including Wave 8 Cloudflare token verification, invalid-token versus permission-denied handling, visible permission guidance, and the updated RC.83 version assertions.
+- Current canonical branch commit before this handover update: `6d46423104eea1d6c46378910e0a4f3406fa0917`. `main` remains untouched.
+- Owner-side acceptance remains: install/update to RC.83, then test Cloudflare Workers AI using an active API token with Account > Workers AI > Read and Account > Workers AI > Edit permissions, scoped to the same Account ID. The real credential and inference have not been tested by CI and are not claimed as verified.
+- If an installed RC.82 app still reports RC.82 as latest after this publication, inspect its saved update-feed override and reset it to the official default GitHub Releases feed.
