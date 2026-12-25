@@ -611,6 +611,21 @@ built the installer from GitHub alone, four times; the last run is the record.
 | Manual dispatch | **not exercised from here** — GitHub only offers `workflow_dispatch` for a file on the default branch and `main` has no workflows; all four builds started from the push trigger |
 | Windows install | **not verified** — no Windows machine; the build is unsigned |
 
+### Session 2026-12-25 — the installer build now follows application-source pushes
+
+The trigger filtered on `on.push.paths` with one entry, the workflow file itself, so an
+ordinary application-source push to the canonical branch built nothing and the installer
+went stale behind the console. This session replaces that filter with an ignore list.
+
+| Check | Result |
+| --- | --- |
+| Trigger rule now | a push to `rc77-installer-branding-2` that changes **anything outside `**.md` and `docs/**`** builds the installer; `workflow_dispatch` is unchanged |
+| Workflow change | `on.push.paths: [.github/workflows/build-windows-installer.yml]` → `on.push.paths-ignore: ['**.md', 'docs/**']`; build steps, `permissions: contents: read`, concurrency and artifact naming are untouched |
+| Why an ignore list | a new source file or directory triggers a build without editing the workflow; a push mixing docs with source still builds, so only a purely documentary push is skipped |
+| Application change | **none in this commit** — the workflow file and this document only |
+| Run (workflow-file push) | `51704861442` → **success**, event `push`, commit `01770ec`, 01:51:49Z → 01:54:38Z |
+| Artifact | `nika-ai-hub-windows-installer-1.0.0-rc.81` — 120,101,280 bytes, digest `sha256:17f26ac7…c829`, expires 2027-01-24 |
+
 ---
 
 ## 7. Exact next steps
