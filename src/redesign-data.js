@@ -508,6 +508,8 @@ function buildHubData(db, port, setting) {
     desc: str(n.desc),
     page: str(n.page),
     read: !!n.read,
+    action_state: str(n.action_state) || 'logged',
+    action_detail: str(n.action_detail),
   }));
 
   /* ----- budgets: one row per agent the Hub keeps an amount for ----- */
