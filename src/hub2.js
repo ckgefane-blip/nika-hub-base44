@@ -527,8 +527,8 @@ function routerStateFromDb(db) {
   const st = R2.createState();
   const nowMs = Date.now();
   for (const r of db.prepare('SELECT * FROM hub_route_state').all()) {
-    if (r.cooled_until && r.cooled_until > nowMs) st.cooledPools.set(r.provider_id, r.cooled_until);
-    if (r.exhausted) { st.exhausted.add(r.provider_id); }
+    if (r.cooled_until && r.cooled_until > nowMs) st.cooledPools.set(r.provider_id + ':' + r.route_id, r.cooled_until);
+    if (r.exhausted) { st.exhausted.add(r.provider_id + ':' + r.route_id); }
     if (r.dead) st.routeDead.add(r.route_id);
     if (r.suspect) st.suspect.add(r.route_id);
     if (r.context_cap) st.contextCaps.set(r.route_id, r.context_cap);
@@ -1300,3 +1300,14 @@ module.exports.classifyGoal = classifyGoal;
 module.exports.GOALS = GOALS;
 module.exports.syncPendingApprovals = syncPendingApprovals;
 module.exports.MODE_DESCRIPTIONS = MODE_DESCRIPTIONS;
+
+/* Stage 1: dead/exhausted/suspect clear on recheck, key change, manual refresh. */
+function clearRouteFlags(db, providerId, reason) {
+  try {
+    const info = providerId
+      ? db.prepare('UPDATE hub_route_state SET dead=0,exhausted=0,suspect=0,cooled_until=NULL,blocked_until=NULL,updated_at=? WHERE provider_id=?').run(iso(), providerId)
+      : db.prepare('UPDATE hub_route_state SET dead=0,exhausted=0,suspect=0,cooled_until=NULL,blocked_until=NULL,updated_at=?').run(iso());
+    return { cleared: info.changes || 0, reason: reason || 'recheck' };
+  } catch { return { cleared: 0, reason: reason || 'recheck' }; }
+}
+module.exports.clearRouteFlags = clearRouteFlags;

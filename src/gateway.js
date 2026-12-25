@@ -19,31 +19,21 @@ function parsePricing(raw){
  return{price_in:pin,price_out:pout,known,
   anyPositive:(pin||0)>0||(pout||0)>0,
   allZero:known&&(pin||0)===0&&(pout||0)===0};}
+const S1=require('./stage1');
 const FREE_SUFFIX_PROVIDERS=new Set(['openrouter','kilo']);
 const isFreeSuffix=id=>/:free$/i.test(String(id||'').trim());
 function classifyDiscovered(providerId,upstreamId,raw,fallbackClass){
  const pricing=parsePricing(raw);
- // Unknown price/class fails closed as paid — never inherit free.
- const fb=['free','limited_time_paid','paid','local'].includes(fallbackClass)?fallbackClass:'paid';
- let cls=fb;
- if(fb==='local')cls='local';
- else if(isFreeSuffix(upstreamId)||pricing.allZero)cls='free';
- else if(pricing.anyPositive)
-  cls=(fb==='limited_time_paid'&&!FREE_SUFFIX_PROVIDERS.has(providerId))?'limited_time_paid':'paid';
- else if(FREE_SUFFIX_PROVIDERS.has(providerId))cls='paid';
+ const model={provider_id:providerId,upstream_id:upstreamId,
+  capacity_class:fallbackClass,price_in:pricing.price_in,price_out:pricing.price_out};
+ const cls=fallbackClass==='local'?'local':S1.categoryOf(model,pricing);
  return{capacity_class:cls,
   price_in:cls==='free'||cls==='local'?0:pricing.price_in,
   price_out:cls==='free'||cls==='local'?0:pricing.price_out,
   pricing_known:pricing.known};}
 function effectiveClass(m){
- if(!m)return'paid';const cls=m.capacity_class||'paid';
- if(!['free','limited_time_paid','paid','local'].includes(cls))return'paid';
- if(cls==='local')return'local';
- if(isFreeSuffix(m.upstream_id))return'free';
- if((m.price_in||0)>0||(m.price_out||0)>0)
-  return cls==='limited_time_paid'&&!FREE_SUFFIX_PROVIDERS.has(m.provider_id)?'limited_time_paid':'paid';
- if(cls==='free'&&FREE_SUFFIX_PROVIDERS.has(m.provider_id))return'paid';
- return cls;}
+ if(!m)return'unknown';if(m.capacity_class==='local')return'local';
+ return S1.categoryOf(m);}
 function costUsd(model,tokensIn,tokensOut){
  const cls=effectiveClass(model);
  if(cls==='free'||cls==='local')return 0;

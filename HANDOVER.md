@@ -1109,3 +1109,27 @@ separation can be undertaken deliberately.
   advisory, catalog/page change, update-check failure).
 - Panel chips + detail; Brain sensors carry counts; backfill old rows.
 - Test rc98-notification-signals 20 PASS.
+
+## Stage 1 safety/truth (2026-12-26, local branch stage1-safety-truth, NOT pushed/packaged)
+- Base 91fee6a rc.98. Billing: per-provider ON/OFF switch, default OFF, owner
+  alone decides, never auto; OFF blocks Paid/Limited/Unknown traffic. Separate
+  confirmed-no-billing attestation enables Unknown manual use after warning;
+  both reset on key rotation.
+- Free needs evidence (zero price/:free/dated official rule in src/stage1.js);
+  no provider-preset inheritance, no add-path Free default. Mistral Unknown
+  (not Paid), Cerebras Limited (trial), Cloudflare recurring allowance Free,
+  NVIDIA Unknown (prototype-only licence). Unknown never enters Auto.
+- Include/Exclude Auto-only; client /v1/models lists all connected chat models
+  labelled category/type/state/cooldown/blocked (Claude picker cannot show
+  search/badges/grouping — display_name/description carry the truth).
+- Included red-health bypass removed; dead/exhausted/suspect clear on
+  recheck/key-change/manual refresh; empty 200 = failure; cooldown key
+  provider:model; paid spend calendar-month.
+- Reclassification: GET /api/stage1/reclassify-preview, POST .../reclassify-apply
+  backs up DB file first (nika.db.pre-stage1-<ts>.bak); restore = stop Hub,
+  replace nika.db with backup, restart. Not applied to owner data.
+- Tests: stage1-safety-truth 19 PASS; stale rc87/88 version assertions updated
+  to rc98 (classifier,rc55,rc57-59,rc61-66,rc63,rc70,rc76,rc88-kpi PASS; rc62
+  1 FAIL remains). Baseline 91fee6a: 107 files 44 PASS/61 FAIL/2 TIMEOUT.
+- Release test gate: docs/STAGE1-PROPOSED-RELEASE-TEST-GATE.diff only.
+- Stage 2 (verified shortlist) NOT started; needs separate approval.
