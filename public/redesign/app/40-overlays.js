@@ -394,6 +394,35 @@ function connectModalHtml() {
   return modalFrame((active ? 'Add models from ' : 'Choose models from ') + provider.name, 'Nothing is added automatically. Select the models you want the gateway to reach.', body, footer, { wide: true, headExtra })
 }
 
+
+function manualModelModalHtml() {
+  const d = ui.manualModel || {}
+  const providerId = d.providerId || (D.catalog[0] && D.catalog[0].id) || 'custom'
+  const preset = D.catalog.find((p) => p.id === providerId)
+  const active = state.providers.find((p) => p.id === providerId)
+  const isCustom = providerId === 'custom'
+  const isCloudflare = providerId === 'cloudflare'
+  const needsBaseUrl = isCustom || (!!preset && preset.account_specific && !isCloudflare)
+  const options = D.catalog.map((p) => '<option value="' + esc(p.id) + '"' + (providerId === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('')
+  let body = '<div class="form-stack">'
+  body += '<div class="field"><label for="manualModelProvider">Provider</label><select id="manualModelProvider" class="select">' + options + '<option value="custom"' + (isCustom ? ' selected' : '') + '>Custom endpoint</option></select><div class="help">Choose a catalogue provider or add a model from your own compatible endpoint.</div></div>'
+  if (isCustom) body += '<div class="field"><label for="manualModelProviderName">Provider name</label><input id="manualModelProviderName" class="input" value="' + esc(d.providerName || '') + '" placeholder="e.g. My local model server"></div>'
+  if (needsBaseUrl) body += '<div class="field"><label for="manualModelBaseUrl">' + (isCustom ? 'Base URL' : 'Account base URL') + '</label><input id="manualModelBaseUrl" class="input mono" value="' + esc(d.baseUrl || '') + '" placeholder="https://…/v1 or http://127.0.0.1:1234/v1"><div class="help">Use the exact OpenAI-compatible endpoint base URL. Localhost is allowed for local models.</div></div>'
+  if (isCloudflare) body += '<div class="field"><label for="manualModelAccountId">Cloudflare Account ID</label><input id="manualModelAccountId" class="input mono" value="' + esc(d.accountId || '') + '" placeholder="Paste the Account ID from your Cloudflare dashboard" autocomplete="off" spellcheck="false"><div class="help">This is separate from your API token. The Hub stores it separately and uses it to build the Workers AI endpoint.</div></div>'
+  body += '<div class="field"><label for="manualModelId">Model ID</label><input id="manualModelId" class="input mono" value="' + esc(d.modelId || '') + '" placeholder="Exact model ID from the provider"><div class="help">Enter the exact upstream model ID. The Hub tests it against the provider before adding it.</div></div>'
+  body += '<div class="field"><label for="manualModelDisplayName">Display name <span class="muted">(optional)</span></label><input id="manualModelDisplayName" class="input" value="' + esc(d.displayName || '') + '" placeholder="Friendly name shown in the model list"></div>'
+  body += '<div class="row wrap" data-s="gap:10px"><div class="field" data-s="flex:1;min-width:180px"><label for="manualModelCapacity">Capacity class</label><select id="manualModelCapacity" class="select"><option value="free"' + ((d.capacityClass || 'free') === 'free' ? ' selected' : '') + '>Free</option><option value="limited_time_paid"' + (d.capacityClass === 'limited_time_paid' ? ' selected' : '') + '>Limited-time paid</option><option value="paid"' + (d.capacityClass === 'paid' ? ' selected' : '') + '>Paid</option><option value="local"' + (d.capacityClass === 'local' ? ' selected' : '') + '>Local</option></select></div>'
+  body += '<div class="field" data-s="flex:1;min-width:180px"><label for="manualModelContextLimit">Context limit <span class="muted">(optional)</span></label><input id="manualModelContextLimit" class="input mono" type="number" min="1" value="' + esc(d.contextLimit || '') + '" placeholder="e.g. 128000"></div></div>'
+  body += '<div class="field"><label for="manualModelApiKey">API key <span class="muted">(optional if already connected)</span></label><input id="manualModelApiKey" class="input" type="password" value="' + esc(d.apiKey || '') + '" placeholder="' + (active && active.status === 'connected' ? 'Leave blank to use the existing vault key' : 'Paste the provider API key') + '" autocomplete="off" spellcheck="false"><div class="help">' + (active && active.status === 'connected' ? 'The Hub uses the existing encrypted key when this is blank.' : 'If the provider has no enabled vault key, enter one here. It is stored encrypted.') + '</div></div>'
+  body += '<div class="field"><label for="manualModelQuotaTokens">Token quota <span class="muted">(optional)</span></label><input id="manualModelQuotaTokens" class="input mono" type="number" min="0" value="' + esc(d.quotaTokens || '') + '" placeholder="Owner-stated token capacity"></div>'
+  body += '<label class="row" data-s="gap:8px"><input type="checkbox" id="manualModelAddAnyway"' + (d.addAnyway ? ' checked' : '') + '><span>Add anyway if the provider does not list or answer this model</span></label>'
+  body += '<div class="callout">' + icon('info', 15) + '<span>Adding a model does <b>not</b> connect its provider. A new provider and any unverified key remain disconnected until you explicitly connect them.</span></div>'
+  if (d.error) body += '<div class="error-text" role="alert">' + esc(d.error) + '</div>'
+  body += '</div>'
+  const footer = '<span class="left">The Hub tests the model before adding it.</span><button type="button" class="btn btn-sm" data-act="close-modal"' + (d.busy ? ' disabled' : '') + '>Cancel</button><button type="button" class="btn btn-sm btn-primary" data-act="manual-model-submit"' + (d.busy || !String(d.modelId || '').trim() ? ' disabled' : '') + '>' + (d.busy ? icon('refresh', 13, 'spin') + ' Testing…' : icon('plus', 13) + ' Test & add model') + '</button>'
+  return modalFrame('Add model manually', 'Add a model that is not available in the provider catalogue. The provider connection state is not changed.', body, footer, { wide: true })
+}
+
 function discoveryModalHtml() {
   const list = state.discovery
     .map((d) => {
@@ -506,6 +535,8 @@ function modalHtml() {
       return connectModalHtml()
     case 'discovery':
       return discoveryModalHtml()
+    case 'manual-model':
+      return manualModelModalHtml()
     case 'eval':
       return evalModalHtml()
     case 'budget':

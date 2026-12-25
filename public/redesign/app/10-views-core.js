@@ -417,6 +417,7 @@ function viewModels() {
       <div class="head-actions">
       <button type="button" class="btn" data-act="models-check"${ui.modelsChecking ? ' disabled' : ''}>${icon('refresh', 15)} ${ui.modelsChecking ? 'Checking…' : 'Check for new models'}</button>
       <button type="button" class="btn" aria-pressed="${ui.modelsShowLists}" data-act="models-lists">${icon('list', 15)} Model lists${includedCount ? ' · ' + includedCount : ''}</button>
+      <button type="button" class="btn" data-act="open-manual-model">${icon('plus', 15)} Add model manually</button>
       <button type="button" class="btn" data-act="open-discovery">${icon('sparkles', 15)} Discover models${pendingDisc ? `<span class="nav-badge warn">${pendingDisc}</span>` : ''}</button>
       <button type="button" class="btn btn-primary" data-act="open-connect">${icon('plus', 15)} Add provider</button></div></div>
     <div class="filter-bar">
