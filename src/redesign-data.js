@@ -690,6 +690,8 @@ function buildHubData(db, port, setting) {
     rules,
     conditions,
     queue,
+    autoDisplay: str(routing.autoDisplay) || 'NIKA Hub Auto',
+    activeModel: str(routing.activeModel) || null,
     activity,
     evals,
     evalSuites,

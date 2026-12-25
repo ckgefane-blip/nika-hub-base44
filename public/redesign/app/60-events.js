@@ -489,6 +489,47 @@ document.addEventListener('click', function (e) {
         .finally(() => { ui.playgroundBusy = false; paint() })
       break
     }
+    case 'models-lists':
+      ui.modelsShowLists = !ui.modelsShowLists
+      paint()
+      break
+    case 'lists-mode':
+      ui.listsMode = el.dataset.value
+      paint()
+      break
+    case 'list-inc':
+      state.modelLists[el.dataset.id] = true
+      paint()
+      break
+    case 'list-exc':
+      state.modelLists[el.dataset.id] = false
+      paint()
+      break
+    case 'list-default':
+      delete state.modelLists[el.dataset.id]
+      paint()
+      break
+    case 'lists-clear':
+      state.modelLists = {}
+      paint()
+      break
+    case 'lists-apply': {
+      const jobs = state.models.map((m) => {
+        const mark = state.modelLists[m.id]
+        const want = mark === true ? 'include' : mark === false ? 'exclude' : 'reset'
+        if ((m.override || 'reset') === want) return null
+        return hubPost('/api/models/override', { model_id: m.id, override: want })
+          .then(() => { m.override = want === 'reset' ? null : want })
+      }).filter(Boolean)
+      Promise.all(jobs).then(() => {
+        const inc = Object.values(state.modelLists).filter(Boolean).length
+        toast('Model list applied', inc
+          ? 'Allowlist active: client list + NIKA Hub Auto now use only your ' + inc + ' Included model(s). Refresh the Claude model picker.'
+          : 'No Include allowlist: client list shows all eligible models except Excluded. Refresh the Claude model picker.', 'ok')
+        paint()
+      }).catch((e) => toast('Model list not applied', e.message, 'err'))
+      break
+    }
     case 'toggle-collapse':
       state.collapsed = !state.collapsed
       paint()
@@ -2092,5 +2133,16 @@ document.addEventListener('keydown', function (e) {
     }
   }, 1000)
 })()
+
+/* Realtime Auto display: NIKA Hub Auto name is preserved, active model
+   appended. Poll the live queue; update in place without a full repaint. */
+setInterval(function () {
+  hubGet('/api/routing/queue').then(function (q) {
+    if (!q || !q.auto_display_name) return
+    D.autoDisplay = q.auto_display_name
+    D.activeModel = q.active_model || null
+    document.querySelectorAll('[data-auto-display]').forEach(function (el) { el.textContent = q.auto_display_name })
+  }).catch(function () {})
+}, 15000)
 
 boot()

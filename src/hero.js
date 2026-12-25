@@ -468,7 +468,7 @@ function queue(db,opts={}){
  const entries=ordered.map((r,i)=>{
   const isActive=i===0&&!r.status;
   const status=isActive?'active':(r.status||'queued');
-  return {position:i+1,model_id:r.m.id,provider:r.m.provider_id,
+  return {position:i+1,model_id:r.m.id,provider:r.m.provider_id,upstream_id:r.m.upstream_id,
    display_name:r.m.display_name,capacity_class:GW.effectiveClass(r.m),
    modality:modalityOf(r.m),status,
    quota_remaining:r.known?r.pool.quota_tokens:null,
@@ -488,7 +488,7 @@ function queue(db,opts={}){
    "SELECT MAX(at)a FROM request_attempts WHERE model_id=? AND status='ok'").get(e.model_id)?.a||null;
   const lastBad=db.prepare(
    "SELECT MAX(at)a FROM request_attempts WHERE model_id=? AND status='error'").get(e.model_id)?.a||null;
-  active={model_id:e.model_id,provider:e.provider,display_name:e.display_name,
+  active={model_id:e.model_id,provider:e.provider,upstream_id:e.upstream_id,display_name:e.display_name,
    status:'active',quota_remaining:e.quota_remaining,quota_total:e.quota_total,
    reset_at:e.reset_at,health:e.health,cooldown_until:e.cooldown_until,
    last_success_at:lastOk,last_failure_at:lastBad};}

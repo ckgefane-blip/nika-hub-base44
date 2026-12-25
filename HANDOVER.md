@@ -1068,3 +1068,15 @@ separation can be undertaken deliberately.
   titles, quiet accent line atop panels/KPI strips, short teal rule under
   page titles. Theme tokens only — light and dark both in brand, no layout
   or behaviour change.
+
+### rc.95 manual model regulation + live Auto name (2026-12-25)
+
+- Model lists Include/Exclude were dead (no handlers, state never seeded).
+  Now wired id-keyed, seeded from saved overrides, Default button added,
+  Apply saves via /api/models/override.
+- Include = allowlist governing client discovery list + Auto routing;
+  Exclude always hides; Default normal eligibility if no Include list.
+- Auto display preserves name, appends active model:
+  `NIKA Hub Auto · <active model>` in /v1/models display_name, routing
+  queue (auto_display_name/active_model), attribution, Overview map and
+  Live queue panel, realtime poll 15s. Protocol model field unchanged.
