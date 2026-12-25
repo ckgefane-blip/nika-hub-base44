@@ -796,3 +796,14 @@ No release/feed publication or installer replacement was performed. Continue pro
 - The corrected full regression gate and installer build are pending a fresh CI run. No release/feed publication or change to `main` occurred.
 
 - The remaining Wave 8 dropdown assertion used an embeddings-only model ID while checking the chat model picker. The test now uses a chat-capable local model for the local group assertion; embeddings are intentionally not listed in the chat picker.
+
+### Final rc.82 build — ready for owner testing
+
+- GitHub Actions run: https://github.com/ckgefane-blip/nika-hub-base44/actions/runs/51717335798
+- Code commit built: `2b437f09f4292c6b419ad2f62e336fd14c059fa1`; branch: `rc77-installer-branding-2`.
+- Automated checks passed: JavaScript syntax checks; `tests/run.mjs`; refactored Wave 8 smoke test; every `tests/*.test.mjs` regression test; Windows installer compilation and artifact upload.
+- Installer artifact: `NIKA-AI-HUB-Setup-1.0.0-rc.82.exe` (120,103,326 bytes).
+- SHA-256: `ab02ae2c0247dc418204caf0d9ebdad992e6b35abec86c3287f5b5d8c1fe01d5`.
+- The installer is unsigned because CI has no Authenticode certificate; Windows SmartScreen may show an unknown-publisher warning.
+- Build-only artifact; no GitHub Release was published and the live update feed was not changed.
+- Still outstanding: owner-side Windows install/upgrade validation and the real Claude Desktop → Hub → Auto model inference/failover acceptance test. Automated tests do not substitute for those machine-level checks.
