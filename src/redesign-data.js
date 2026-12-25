@@ -16,6 +16,7 @@
  */
 
 const B44 = require('./base44');
+const HUB2 = require('./hub2');
 
 /* ------------------------------------------------------------------ utils -- */
 
@@ -168,8 +169,30 @@ function buildHubData(db, port, setting) {
       quotaLabel: preset ? preset.subtitle : (str(p.capacityNote) || 'Unknown'),
       checked: str(p.checked) || 'Never checked',
       note: str(p.statusReason),
+      /* Data-terms consent, exactly as recorded: approved only by the
+         owner's explicit action in the Data terms control. */
+      terms: {
+        approved: !!(p.terms && p.terms.approved),
+        approvedAt: (p.terms && p.terms.approvedAt) || null,
+        approvedBy: (p.terms && p.terms.approvedBy) || null,
+        notes: str(p.terms && p.terms.notes),
+        termsClass: str(p.termsClass) || 'unknown',
+        needsReconfirm: !!(p.terms && p.terms.needsReconfirm)
+          || str(p.termsClass) === 'needs_reconfirm',
+        allowedClasses: p.terms && p.terms.approved ? ['public', 'internal'] : ['public'],
+      },
+      termsApproved: !!(p.terms && p.terms.approved),
     };
   });
+
+  /* One-screen re-confirmation of the owner's 2026-12-23 approval: listed
+     only when at least one of those six providers exists here and is still
+     unapproved. Groq was not in that approval and is never listed.
+     Building this payload approves nothing. */
+  const termsReconfirmation = safe(() => HUB2.termsReconfirmation(db), null) || {
+    show: false, provenance_date: HUB2.TERMS_RECONFIRM.provenanceDate,
+    providers: [], excluded: HUB2.TERMS_RECONFIRM.excluded.map((x) => ({ ...x })),
+  };
 
   /* ----- models: approved models, with the real 'today' usage per model ----- */
   /* rangeFactors below is 1 for every range, so these numbers are exactly what
@@ -525,10 +548,45 @@ function buildHubData(db, port, setting) {
     budget: num(L.budgets && L.budgets.monthlyUsd),
   };
 
+  /* Brain card payload: real brainStatus, or honest Unknown/off shape.
+   * Mode is advisory; score is reliability (quality not measured). */
+  const brainRaw = safe(() => require('./hub2').brainStatus(db), null);
+  const brain = brainRaw ? {
+    available: !!brainRaw.available,
+    enabled: !!brainRaw.enabled,
+    paused: !!brainRaw.paused,
+    mode: str(brainRaw.mode) || 'UNKNOWN',
+    modeDescription: str(brainRaw.mode_description),
+    modeEffect: str(brainRaw.mode_effect),
+    scoreLabel: str(brainRaw.score_label) || 'reliability score (answer quality not measured)',
+    learning: {
+      totalOutcomes: num(brainRaw.learning && brainRaw.learning.totalOutcomes) || 0,
+      successes: num(brainRaw.learning && brainRaw.learning.successes) || 0,
+      failures: num(brainRaw.learning && brainRaw.learning.failures) || 0,
+      routes: num(brainRaw.learning && brainRaw.learning.routes) || 0,
+      qualitySamples: num(brainRaw.learning && brainRaw.learning.qualitySamples) || 0,
+      recording: !!(brainRaw.learning && brainRaw.learning.recording),
+      adaptive: !!(brainRaw.learning && brainRaw.learning.adaptive),
+    },
+    voice: arr(brainRaw.voice).slice(0, 3).map((v) => ({
+      level: str(v.level), what: str(v.what), did: str(v.did), at: str(v.at),
+    })),
+    dormant: brainRaw.dormant || null,
+  } : {
+    available: false, enabled: false, paused: false, mode: 'UNKNOWN',
+    modeDescription: 'Brain status unavailable.', modeEffect: 'advisory',
+    scoreLabel: 'reliability score (answer quality not measured)',
+    learning: { totalOutcomes: 0, successes: 0, failures: 0, routes: 0,
+      qualitySamples: 0, recording: false, adaptive: false },
+    voice: [], dormant: null,
+  };
+
   return {
+    brain,
     stats: totals,
     catalog,
     seedProviders,
+    termsReconfirmation,
     /* Catalogue entries with no provider record: available/detected only,
        each with its own explicit Connect control. */
     detectedProviders: arr(L.detected).map((d) => ({

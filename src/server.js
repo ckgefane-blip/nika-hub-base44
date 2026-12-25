@@ -1,7 +1,7 @@
 'use strict';
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {openDb,id,now,seedDefaults,TABLES}=require('./db');const {seedCatalog,getKeyUrl,searchTerms}=require('./catalog');
-const C=require('./core');const GW=require('./gateway');const D=require('./discovery');const W=require('./wave4');const W5=require('./wave5');const AC=require('./autoclients');const PORTLIB=require('./port');const H=require('./hero');const B44=require('./base44');const REDESIGN=require('./redesign');const P567=require('./phase567');const HUB2=require('./hub2');const LIFE=require('./lifecycle');
+const C=require('./core');const GW=require('./gateway');const D=require('./discovery');const W=require('./wave4');const W5=require('./wave5');const AC=require('./autoclients');const PORTLIB=require('./port');const H=require('./hero');const B44=require('./base44');const REDESIGN=require('./redesign');const P567=require('./phase567');const HUB2=require('./hub2');const LIFE=require('./lifecycle');const CF=require('./cloudflare');
 const LOCAL_AUTH=require('./localauth');const AUTHPAGE=require('./authpage');
 const APP_VERSION=(()=>{try{return require('../package.json').version}catch{return 'Unknown'}})();
 const CS=require('./clientstatus');const PIN=require('./pinned');
@@ -242,12 +242,18 @@ function modelEntry(m){const pool=db.prepare('SELECT * FROM capacity_pools WHERE
 function upsertProvider(pid,name,baseUrl,kind,enabled,terms){
  const ex=db.prepare('SELECT * FROM providers WHERE id=?').get(pid);
  const on=enabled===null||enabled===undefined?(ex?ex.enabled:0):(enabled?1:0);
- if(ex)db.prepare('UPDATE providers SET name=?,base_url=?,kind=?,enabled=?,terms_reviewed=? WHERE id=?')
-  .run(name||ex.name,baseUrl||ex.base_url,kind||ex.kind,on,
-   terms===null||terms===undefined?ex.terms_reviewed:(terms?1:0),pid);
+ /* Data-terms consent is never set or cleared here: connecting, re-testing
+  * or re-adding a provider must not zero terms_reviewed or invent an
+  * approval. Only the Data terms control (approveTerms) writes it. The one
+  * exception is an endpoint change, which flags the approval for
+  * re-confirmation (suspended, public-only) in hub2. */
+ if(ex){const nextUrl=baseUrl||ex.base_url;
+  try{HUB2.flagTermsForBaseUrlChange(db,pid,ex.base_url,nextUrl);}catch{}
+  db.prepare('UPDATE providers SET name=?,base_url=?,kind=?,enabled=? WHERE id=?')
+  .run(name||ex.name,nextUrl,kind||ex.kind,on,pid);}
  else db.prepare(`INSERT INTO providers(id,name,base_url,kind,enabled,terms_reviewed,created_at)
-   VALUES(?,?,?,?,?,?,?)`)
-  .run(pid,name,baseUrl,kind||'openai-compat',on,terms?1:0,now());
+   VALUES(?,?,?,?,?,0,?)`)
+  .run(pid,name,baseUrl,kind||'openai-compat',on,now());
  return db.prepare('SELECT * FROM providers WHERE id=?').get(pid);}
 function upsertModel(f){
  const ex=db.prepare('SELECT * FROM models WHERE id=?').get(f.id);
@@ -349,7 +355,7 @@ async function upstreamRaw(model,opts={}){
   const buf=Buffer.from(await r.arrayBuffer());
   const text=buf.toString('utf8');
   let json=null;try{json=JSON.parse(text)}catch{}
-  if(!(r.status>=200&&r.status<300)){const msg=json?.error?.message||json?.message||text.slice(0,300)||('upstream '+r.status);
+  if(!(r.status>=200&&r.status<300)){const msg=CF.cfErrors(json)||json?.error?.message||json?.message||text.slice(0,300)||('upstream '+r.status);
    const quota=/quota|rate.?limit|insufficient|exceeded|billing|credit|balance/i.test(msg);
    // Model-incompatible 400/404/422 (live rc.27: "This model only supports
    // Interactions API" INVALID_ARGUMENT) is the MODEL's fault, not the
@@ -419,6 +425,8 @@ function externalPaused(){return setting('external_routing_paused')==='1';}
 const CONFIDENTIAL_POLICIES=['local_only','approved_cloud'];
 function confidentialRouting(){const v=String(setting('confidential_routing')||'local_only');
  return CONFIDENTIAL_POLICIES.includes(v)?v:'local_only';}
+const termsControlText=()=>HUB2.TERMS_CONTROL;
+const termsBlockedMessage=(classification)=>'Internal material only goes to a local model or a provider you approved for data terms, and no such provider is eligible for this '+(classification||'internal')+' request. Approve one in '+termsControlText()+', or send this as public. Nothing was sent to an unapproved provider.';
 function localOnlyEnforced(classification){
  if(!C.localOnly(classification))return false;
  if(classification==='restricted')return true;
@@ -509,6 +517,7 @@ function claudeDiscoveryEntry(m){
 // yellow health are always routable.
 function candidateStages(reqModel,classification,profile,modality='chat',est={}){
  reqModel=aliasModel(reqModel);profile=aliasModel(profile);
+ classification=HUB2.normalizeTermsClass(classification);
  const excluded={};const bump=(k,n)=>{if(n>0)excluded[k]=(excluded[k]||0)+n;};
  const stage=(ms,k,keep)=>{const out=ms.filter(keep);bump(k,ms.length-out.length);return out;};
  const all=approvedModels();
@@ -521,6 +530,18 @@ function candidateStages(reqModel,classification,profile,modality='chat',est={})
  if(clsLocalOnly||externalPaused()||reqModel==='auto:private')
   ms=stage(ms,clsLocalOnly?'local_only':'external_paused',
    m=>GW.effectiveClass(m)==='local');
+ /* THE data-terms gate — the single point every inference path passes
+  * (chat in legacy/shadow/new, embeddings, every modality, fusion panel
+  * and judge, Quality Lab), because they all build candidates here.
+  * Public: any provider. Internal: local or owner-approved. Confidential:
+  * local-only above, or approved-or-local when the owner chose
+  * approved_cloud. Restricted: local only, approval never opens it.
+  * It is a HARD stage: last-resort soft-state recovery can never cross it. */
+ const termsApproved=HUB2.termsApprovedSet(db);
+ const confRouting=confidentialRouting();
+ ms=stage(ms,'provider_terms_not_approved',m=>HUB2.termsAllows(classification,
+  {local:GW.effectiveClass(m)==='local',approved:termsApproved.has(m.provider_id),
+   confidentialRouting:confRouting}));
  // Specific chat model name -> preference + auto mapping (see above).
  // Other modalities keep exact scope.
  const specific=modality==='chat'&&reqModel&&!reqModel.startsWith('auto:')
@@ -572,6 +593,7 @@ function candidateStages(reqModel,classification,profile,modality='chat',est={})
   if(i>0){const [m]=ranked.splice(i,1);ranked.unshift(m);}}
  const list=ranked; // rc.52: degraded_mode never truncates failover pool
  return {list,approved:all.length,excluded,last_resort:lastResort,
+  terms_excluded:excluded.provider_terms_not_approved||0,
   soft_excluded:lastResort?softCounts:{},classification,
   requested_model:reqModel||null,
   mapped_to_auto:!!specific&&!exactPrimary,
@@ -648,7 +670,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
     ?HUB2.classifyGoal(b.nika?.goal||b.nika?.intent,
       [...canon.messages].reverse().find(m=>m.role==='user')?.content||''):null;
   if(goalInfo)b._goal=goalInfo;
-  const ordered2=HUB2.order(db,cands,{classification,reqModel:b.model,profile,body:b,
+  const ordered2=HUB2.order(db,cands,{classification,confidentialRouting:confidentialRouting(),reqModel:b.model,profile,body:b,
    est:est2,overrides:H.modelOverrides(db),healthOf:mid=>H.healthOf(db,mid),
    poolFor,ceilingUsd:+setting('paid_ceiling_usd')||0,spentUsd:paidSpentUsd()+reservedUsd(),
    exactId,fallbackAllowed,brainScores:HUB2.brainScores(),
@@ -669,17 +691,24 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
      {request_id:rid,eligibility:{exact_model:exactId,modality:H.modalityOf(exactRow),classification}});}
    releasePaid(reservation.id);
    db.prepare("INSERT INTO requests(id,client_id,requested_model,classification,status,modality,error,latency_ms,created_at,hub_version,boot_id) VALUES(?,?,?,?,?,'chat',?,?,?,?,?)").run(rid,client.client_id,b.model,classification,'blocked','blocked: see eligibility in response / Activity',Date.now()-started,now(),APP_VERSION,BOOT_ID);
+   if(exactRow&&!HUB2.termsAllows(classification,{local:GW.effectiveClass(exactRow)==='local',
+     approved:HUB2.termsOf(db,exactRow.provider_id).approved_internal===1,
+     confidentialRouting:confidentialRouting()})&&!clsLocalOnly)
+    return ierr(res,403,'provider_terms_not_approved',
+     'Exact model '+exactId+' belongs to a provider you have not approved for data terms, so this '+classification+' request was not sent to it and no substitute was used. Approve it in '+termsControlText()+', allow fallback (nika.allow_fallback), or send this as public.',
+     {request_id:rid,eligibility:{approved:stages.approved,excluded:stages.excluded,
+      router_rejected:routerRejected,classification,requested_model:b.model,
+      exact_model:exactId,provider:exactRow.provider_id}});
    return ierr(res,403,'exact_model_unavailable',
     'Exact model '+exactId+' is not eligible right now and no substitute was used. Allow fallback (nika.allow_fallback) to route to another model.',
     {request_id:rid,eligibility:{approved:stages.approved,excluded:stages.excluded,
      router_rejected:routerRejected,classification,requested_model:b.model,
      exact_model:exactId,paid_ceiling_usd:+setting('paid_ceiling_usd')||0}});}
-  if(routerMode==='new'&&classification==='internal'&&!cands.length&&routerRejected.length&&routerRejected.every(r=>r.reason==='TERMS_NOT_APPROVED')){
+  if(!cands.length&&routerRejected.length&&routerRejected.every(r=>r.reason==='TERMS_NOT_APPROVED')&&!clsLocalOnly){
    releasePaid(reservation.id);
-   db.prepare("INSERT INTO requests(id,client_id,requested_model,classification,status,modality,error,latency_ms,created_at,hub_version,boot_id) VALUES(?,?,?,?,?,'chat',?,?,?,?,?)").run(rid,client.client_id,b.model,classification,'blocked','blocked: see eligibility in response / Activity',Date.now()-started,now(),APP_VERSION,BOOT_ID);
-   return ierr(res,403,'provider_terms_not_approved',
-    'Internal material only goes to providers you approved for data terms. Approve a provider in Providers, or send this as public.',
-    {request_id:rid,eligibility:{router_rejected:routerRejected,classification}});}
+   db.prepare("INSERT INTO requests(id,client_id,requested_model,classification,status,modality,error,latency_ms,created_at,hub_version,boot_id) VALUES(?,?,?,?,?,'chat',?,?,?,?,?)").run(rid,client.client_id,b.model,classification,'blocked','provider_terms_not_approved',Date.now()-started,now(),APP_VERSION,BOOT_ID);
+   return ierr(res,403,'provider_terms_not_approved',termsBlockedMessage(classification),
+    {request_id:rid,eligibility:{router_rejected:routerRejected,classification,excluded:stages.excluded}});}
  }
  // Sticky session: keep a conversation on the model that served it (if still eligible)
  const sessionId=req.headers['x-nika-session']||b.nika?.session_id;
@@ -690,13 +719,17 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
  if(!cands.length){releasePaid(reservation.id);const elig={approved:stages.approved,excluded:stages.excluded,router_rejected:routerRejected,classification,classification_trace:classDetail,requested_model:b.model||null,paid_ceiling_usd:+setting('paid_ceiling_usd')||0};
   db.prepare("UPDATE requests SET status='blocked',error=?,latency_ms=? WHERE id=?").run((clsLocalOnly?'classification_blocked':'no_eligible_model')+' | eligibility '+JSON.stringify(elig),Date.now()-started,rid);
   try{db.prepare('INSERT INTO request_attempts VALUES(?,?,?,?,?,?,?,?)').run(id(),rid,null,b.model,'blocked',JSON.stringify(elig).slice(0,900),Date.now()-started,now());}catch{}
-  const blockedCode=clsLocalOnly||externalPaused()?'classification_blocked':'no_eligible_model';
-  const blockedMsg=clsLocalOnly
+  const termsBlocked=!clsLocalOnly&&!externalPaused()&&stages.terms_excluded>0
+   &&['internal','confidential'].includes(classification);
+  const blockedCode=clsLocalOnly||externalPaused()?'classification_blocked'
+   :termsBlocked?'provider_terms_not_approved':'no_eligible_model';
+  const blockedMsg=termsBlocked?termsBlockedMessage(classification)
+   :clsLocalOnly
    ?'Confidential/restricted is local-only and no eligible local model is available. Fail-closed — raised by '+classificationReason(classDetail)+'. Add a local model, or allow confidential traffic to your approved providers in Settings → Privacy.'
    :externalPaused()
     ?'External routing is paused by the owner. Only local models may answer until resumed.'
     :'No eligible approved model. Exclusion reasons are in error.eligibility.excluded (approved='+stages.approved+').';
-  return ierr(res,blockedCode==='classification_blocked'?403:503,blockedCode,blockedMsg,{request_id:rid,eligibility:elig});}
+  return ierr(res,blockedCode==='no_eligible_model'?503:403,blockedCode,blockedMsg,{request_id:rid,eligibility:elig});}
  let messages=canon.messages;
  let compressed=0;
  if(b.nika?.compress||setting('compression')==='1'){const c=C.compressMessages(messages);messages=c.messages;compressed=c.tokens_saved;
@@ -754,7 +787,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
    H.setModelHealth(db,m,{status:'green',proof:'inference',latency_ms:Date.now()-t0,reason:'Live — answered a real request'});
    HUB2.recordSpeed(db,m,ttftMs,Date.now()-t0,'inference');
    HUB2.recordOutcome(db,m,true);
-   HUB2.brainOutcome({id:rid+':'+m.id,providerId:m.provider_id,modelId:m.id,
+   HUB2.brainOutcome({id:rid+':'+m.id+':'+ki,providerId:m.provider_id,modelId:m.id,
     status:200,latencyMs:Date.now()-t0});
    if(leases.length){const u=GW.normalizeResult(j).usage;
     HUB2.settle(db,leases,'success',u.total_tokens||null);leases=[];}
@@ -787,7 +820,15 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
       committed:!!e.committed},{request:{estIn:Math.ceil(text.length/4),
       maxOut:b.max_tokens||b.max_output_tokens||512}});
     HUB2.persistFailure(db,m,verdict);
-    HUB2.brainEvent({type:'error',status:e.status||null,code:e.code||null,
+    // Failure outcomes feed Brain learning (reliability discriminates);
+    // brainOutcome is a no-op while Brain is off/paused. Bad-request
+    // (400/422) is the request's fault and client-gone is neither, so
+    // neither penalises the route. Same id as the success outcome and
+    // the diagnosis event, so one attempt is counted once.
+    if(e.status!==400&&e.status!==422)
+     HUB2.brainOutcome({id:rid+':'+m.id+':'+ki,providerId:m.provider_id,modelId:m.id,
+      status:e.status||0,latencyMs:Date.now()-t0});
+    HUB2.brainEvent({type:'error',id:rid+':'+m.id+':'+ki,status:e.status||null,code:e.code||null,
      message:String(e.message).slice(0,200),providerId:m.provider_id,
      modelId:m.id,keyId:e.key_id||null});}
    lastKeyErr=e;
@@ -1023,7 +1064,7 @@ route('GET','/v1/models',(req,res)=>{const client=requireScope(req,res,'models',
   claude_discovery:{eligible_models:eligible.length,
    internal_approved_models:eligible.filter(m=>{const t=HUB2.termsOf(db,m.provider_id);return !!(t&&t.approved_internal);}).length,
    picker_entries:data.filter(d=>recognizablyClaude(d.id)).length,
-   terms_note:'Models with terms_status="public_only" accept public traffic only; approve provider data terms under Providers → Manage for internal traffic.',
+   terms_note:'Models with terms_status="public_only" accept public traffic only; approve provider data terms in '+termsControlText()+' for internal traffic.',
    note:'Claude Desktop shows recognizably-Claude IDs only; claude-hub-* aliases carry truthful display names and resolve to the exact model.'},
   empty_message:eligible.length?null:(approvedModels().length
    ?'No approved model is currently eligible (check provider keys, paid ceiling and owner exclusions in NIKA Hub).'
@@ -1062,9 +1103,11 @@ route('POST','/v1/embeddings',async(req,res)=>{const c=requireScope(req,res,'inf
  releasePaid(reservation.id);
  db.prepare("UPDATE requests SET status=?,error=? WHERE id=?").run(cands.length?'error':'blocked',cands.length?String(lastErr?.message||'failed'):'no_eligible_model',rid);
  // Fail closed: never fabricate a hash embedding.
- if(!cands.length)return err(res,localOnlyEnforced(classification)?403:503,localOnlyEnforced(classification)?'classification_blocked':'no_eligible_model',
+ if(!cands.length){const tb=!localOnlyEnforced(classification)&&['internal','confidential'].includes(classification);
+  return err(res,localOnlyEnforced(classification)||tb?403:503,localOnlyEnforced(classification)?'classification_blocked':tb?'provider_terms_not_approved':'no_eligible_model',
   localOnlyEnforced(classification)?'Confidential/restricted is local-only and no eligible local embedding model is available. Fail-closed — no fake embedding was generated.'
-   :'No eligible approved embedding model (check $0 paid ceiling, allowed classes, quota and key). No fake embedding was generated.',{request_id:rid});
+   :tb?termsBlockedMessage(classification)+' No fake embedding was generated.'
+   :'No eligible approved embedding model (check $0 paid ceiling, allowed classes, quota and key). No fake embedding was generated.',{request_id:rid});}
  if(lastErr?.status===429){const ra=Math.max(1,+lastErr.retry_after||60);
   return err(res,429,'quota_exhausted',String(lastErr.message),{request_id:rid,retryable:true,retry_after:ra,headers:{'Retry-After':String(ra)}});}
  return err(res,502,'provider_failure',String(lastErr?.message||'Embedding providers failed'),{request_id:rid,retryable:true});});
@@ -1138,6 +1181,7 @@ async function resetToDefault(req,res){const b=await body(req);
  try{
   for(const t of TABLES)if(t!=='schema_version')
    db.prepare('DELETE FROM '+t).run();
+  HUB2.clearTerms(db); // approvals die with their providers; never resurrect
   seedDefaults(db);seedCatalog(db);W5.seedSuites(db,id,now);
   db.exec('COMMIT');
  }catch(e){try{db.exec('ROLLBACK')}catch{}throw e;}
@@ -1171,10 +1215,12 @@ route('POST','/api/reset-scope',async(req,res)=>{const b=await body(req);
   return resetToDefault({on:(ev,cb)=>{if(ev==='data')cb(JSON.stringify({confirm:'RESET TO DEFAULT'}));if(ev==='end')cb();}},res);}
  if(scope==='config'){
   const instanceId=setting('instance_id');
+  const termsMigration=setting(HUB2.TERMS_SEED_MIGRATION_KEY);
   const before=count('settings');
   db.exec('BEGIN');try{db.prepare('DELETE FROM settings').run();
    seedDefaults(db);
    if(instanceId)db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('instance_id',instanceId);
+   if(termsMigration)db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run(HUB2.TERMS_SEED_MIGRATION_KEY,termsMigration);
    db.exec('COMMIT');}catch(e){try{db.exec('ROLLBACK')}catch{}throw e;}
   audit('owner','system.reset_config','settings',before+' settings reset');
   return send(res,200,{ok:true,scope,settings_reset:before,
@@ -1191,6 +1237,7 @@ route('POST','/api/reset-scope',async(req,res)=>{const b=await body(req);
    'fallback_chains','discovery_proposals','models','provider_keys','providers',
    'client_tokens','clients','response_cache','paid_reservations'])
    db.prepare('DELETE FROM '+t).run();
+  HUB2.clearTerms(db); // approvals die with their providers; never resurrect
   for(const k of ['model_overrides','health_notifications','model_health',
    'model_cooldowns','auto_clients_state','circuit_state','bandit_stats'])
    db.prepare('DELETE FROM settings WHERE k=?').run(k);
@@ -1345,11 +1392,30 @@ route('POST','/api/notifications/dismiss',async(req,res)=>{const b=await body(re
  if(!b.id)return err(res,400,'id_required','Notification id required');
  send(res,200,HUB2.dismiss(db,b.id));});
 route('GET','/api/providers/terms',(req,res)=>send(res,200,{terms:HUB2.termsList(db),
- note:'Internal material only goes to approved providers. Unknown terms = public material only.'}));
+ reconfirmation:HUB2.termsReconfirmation(db),
+ note:'Internal material only goes to a local model or a provider you approved for data terms ('+termsControlText()+'). Unknown terms = public material only.'}));
+/* One-screen re-confirmation of the 2026-12-23 approval: the owner's one
+ * click approves exactly the listed existing IDs. Validated in hub2 —
+ * Groq and any other provider are refused here; nothing is silent. */
+route('POST','/api/providers/terms/reconfirm',async(req,res)=>{const b=await body(req);
+ if(b.approved_internal!==true)
+  return err(res,400,'approved_internal_required','approved_internal must be true to re-confirm the listed providers. Nothing was approved.');
+ if(!Array.isArray(b.provider_ids)||!b.provider_ids.length
+   ||b.provider_ids.some(x=>typeof x!=='string'||!x.trim()))
+  return err(res,400,'provider_ids_required','provider_ids must list the provider IDs shown on the re-confirmation screen. Nothing was approved.');
+ try{const terms=HUB2.reconfirmTerms(db,b.provider_ids,'owner');
+  audit('owner','provider.terms_reconfirm',b.provider_ids.join(','),'2026-12-23 approval re-confirmed');
+  send(res,200,{ok:true,approved:b.provider_ids,terms,
+   reconfirmation:HUB2.termsReconfirmation(db)});}
+ catch(e){err(res,e.status||400,e.code||'terms_reconfirm_failed',e.message);}});
 route('POST','/api/providers/:id/terms',async(req,res,p)=>{const b=await body(req);
- const t=HUB2.approveTerms(db,p.id,!!b.approved_internal,'owner');
+ if(typeof b.approved_internal!=='boolean')
+  return err(res,400,'approved_internal_required','approved_internal must be true (approve for internal material) or false (withdraw approval). Nothing was changed.');
+ if(!db.prepare('SELECT id FROM providers WHERE id=?').get(p.id))
+  return err(res,404,'provider_not_found','Provider not found: '+p.id+'. Nothing was changed.');
+ const t=HUB2.approveTerms(db,p.id,b.approved_internal,'owner');
  audit('owner','provider.terms',p.id,b.approved_internal?'approved_internal':'public_only');
- send(res,200,{ok:true,terms:t});});
+ send(res,200,{ok:true,terms:t,reconfirmation:HUB2.termsReconfirmation(db)});});
 route('GET','/api/router',(req,res)=>send(res,200,{mode:HUB2.routerMode(db),
  modes:['legacy','shadow','new'],
  shadow:db.prepare('SELECT * FROM hub_shadow_log ORDER BY at DESC LIMIT 20').all(),
@@ -1389,7 +1455,7 @@ route('GET','/api/providers',(req,res)=>send(res,200,{providers:db.prepare('SELE
 route('POST','/api/providers',async(req,res)=>{const b=await body(req);const pid=b.id||id();
  /* Adding an endpoint is not connecting it: a new provider row is created
     disabled and its credential is stored disabled, until an explicit Connect. */
- upsertProvider(pid,b.name,b.base_url,b.kind||'openai-compat',null,b.terms_reviewed?1:0);
+ upsertProvider(pid,b.name,b.base_url,b.kind||'openai-compat',null,null);
  if(b.api_key)insertKey(pid,{...b,enabled:false});
  audit('owner','provider.add',pid);send(res,201,{id:pid});});
 function recordDiscovered(prov,raw,fallbackClass,score){
@@ -1578,7 +1644,7 @@ route('POST','/api/models/manual',async(req,res)=>{const b=await body(req);
     state is preserved and only an explicit Connect can switch it on. */
  if(providerId==='cloudflare'&&test.ok&&b.account_id)db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('provider_account_id:cloudflare',String(b.account_id).trim());
  upsertProvider(providerId,providerName,test.ok?baseUrl:(exProv?exProv.base_url:baseUrl),
-  'openai-compat',exProv?null:0,b.terms_reviewed?1:0);
+  'openai-compat',exProv?null:0,null);
  let keyMetaOut=null;
  if(b.api_key){
   if(test.ok&&!b.add_key)db.prepare('DELETE FROM provider_keys WHERE provider_id=? AND label=?').run(providerId,b.label||'main');
@@ -2184,7 +2250,10 @@ async function runQualitySuite(suite,opts={}){const prompts=JSON.parse(suite.pro
   models_total:totalEligible,models_run:runs.length,cap,
   note:job.cancelled?'Cancelled by owner — partial results recorded.'
    :totalEligible>cap?'All-models run capped at '+cap+' of '+totalEligible+' eligible models.'
-   :cands.length?'Measured against live approved models':'No eligible models — nothing measured, no fake score',
+   :cands.length?'Measured against live approved models'
+   :['internal','confidential'].includes(cls)&&!localOnlyEnforced(cls)
+    ?'No eligible models — nothing measured, no fake score. '+termsBlockedMessage(cls)
+    :'No eligible models — nothing measured, no fake score',
   eval_spend_usd:spend};}
 route('POST','/api/quality/suites/:id/run',async(req,res,p)=>{const suite=db.prepare('SELECT * FROM quality_suites WHERE id=?').get(p.id);
  if(!suite)return err(res,404,'not_found','Suite');const b=await body(req);
@@ -2294,41 +2363,57 @@ async function testAndDiscover(prov,keyRow,capacityClass){
  const headers=keyRow?GW.providerAuthHeaders(prov.id,C.dec(vkey,keyRow.secret_enc)):{};
  const isCf=prov.id==='cloudflare'||/api\.cloudflare\.com/.test(prov.base_url);
  const isLocal=prov.base_url.includes('127.0.0.1')||prov.base_url.includes('localhost');
- const cfErrors=j=>Array.isArray(j?.errors)?j.errors.map(x=>[x.code,x.message].filter(v=>v!==undefined&&v!==null&&v!=='').join(': ')).filter(Boolean).join('; '):'';
- // Verify Cloudflare tokens independently before testing account access. A
- // valid token denied by the account endpoint is a scope/permission problem,
- // not evidence that the owner mistyped the secret.
- if(isCf&&keyRow){
-  const verifyUrl=new URL('/client/v4/user/tokens/verify',prov.base_url).toString();
-  const vr=await PIN.pinnedFetch(verifyUrl,{method:'GET',headers,signal:AbortSignal.timeout(10000),timeout:10000},isLocal);
+ const cfErrors=CF.cfErrors;
+ // rc.84: token verify is diagnostic only, endpoint by token type; the
+ // connect gate is models/search + a 1-token chat ping (below).
+ let cfVerify=null;
+ if(isCf&&keyRow){try{
+  const token=C.dec(vkey,keyRow.secret_enc);
+  const vr=await PIN.pinnedFetch(CF.cfVerifyUrl(prov.base_url,token),{method:'GET',headers,signal:AbortSignal.timeout(10000),timeout:10000},isLocal);
   const vj=await vr.json().catch(()=>({}));
-  if(!vr.ok||vj.success===false||vj.result?.status!=='active'){
-   const detail=cfErrors(vj)||vj.error?.message||('Cloudflare token verification returned HTTP '+vr.status);
-   if(keyRow.id)db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=0,last_error=? WHERE id=?').run(now(),String(detail).slice(0,300),keyRow.id);
-   throw Object.assign(new Error('Cloudflare token verification failed. Check that this is an active Cloudflare API Token. Cloudflare: '+detail),
-    {status:vr.status||401,stage:'auth'});
-  }
- }
- const listUrl=isCf?prov.base_url.replace(/\/$/,'').replace(/\/ai\/v1$/,'/ai/models/search')
-  :prov.base_url.replace(/\/$/,'')+'/models';
- const r=await PIN.pinnedFetch(listUrl,{method:'GET',headers,signal:AbortSignal.timeout(15000),timeout:15000},isLocal);
- const j=await r.json().catch(()=>({}));
- if(!r.ok){if(keyRow&&keyRow.id)db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=0,last_error=? WHERE id=?')
-   .run(now(),String(cfErrors(j)||j.error?.message||('upstream '+r.status)).slice(0,300),keyRow.id);
-  let detail=cfErrors(j)||j.error?.message||('upstream '+r.status);
-  let stage='upstream';
-  if(isCf&&(r.status===401||r.status===403)){
-   stage='permission';
-   detail='Cloudflare verified that the API token is active, but denied access to the Workers AI account/model catalogue (HTTP '+r.status+'). Check that the Account ID belongs to the same account the token is scoped to, and that the token has Account > Workers AI > Read and Account > Workers AI > Edit permissions. Cloudflare response: '+detail;
-  }else if(r.status===401||r.status===403)stage='auth';
-  throw Object.assign(new Error(detail),{status:r.status,stage});}
+  cfVerify={ok:!!(vr.ok&&vj.result?.status==='active'),status:vr.status,detail:cfErrors(vj)||null};
+ }catch(e){cfVerify={ok:false,detail:String(e.message).slice(0,200)};}}
+ let j=null,cfFound=0;
+ if(isCf){let page=1,all=[];
+  for(;page<=20;page++){
+   const r=await PIN.pinnedFetch(CF.cfSearchUrl(prov.base_url,page,100),{method:'GET',headers,signal:AbortSignal.timeout(15000),timeout:15000},isLocal);
+   const pj=await r.json().catch(()=>({}));
+   if(!r.ok){let detail=cfErrors(pj)||pj.error?.message||('upstream '+r.status);
+    if(keyRow&&keyRow.id)db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=0,last_error=? WHERE id=?').run(now(),String(detail).slice(0,300),keyRow.id);
+    const stage=(r.status===401||r.status===403)?'permission':'upstream';
+    throw Object.assign(new Error(stage==='permission'?CF.cfPermissionHint(r.status,detail):detail),{status:r.status,stage,cf_verify:cfVerify});}
+   const res=pj.result||[];all=all.concat(res);
+   const info=pj.result_info||{};const total=info.total_count||all.length;
+   if(all.length>=total||res.length<100)break;}
+  const filt=CF.cfChatModels(all);cfFound=filt.found;
+  j={result:filt.chat.map(m=>({name:m.id,task:m.task}))};
+  // Chat ping gate: discovery alone never proves inference.
+  if(filt.chat.length&&keyRow){
+   const pingModel=filt.chat[0].id;
+   const pr=await PIN.pinnedFetch(prov.base_url.replace(/\/$/,'')+'/chat/completions',
+    {method:'POST',headers:{...headers,'Content-Type':'application/json'},signal:AbortSignal.timeout(20000),timeout:20000,
+     body:JSON.stringify({model:pingModel,messages:[{role:'user',content:'ping'}],max_tokens:1})},isLocal);
+   const pj2=await pr.json().catch(()=>({}));
+   if(!(pr.status>=200&&pr.status<300)){
+    const detail=cfErrors(pj2)||pj2.error?.message||('chat ping HTTP '+pr.status);
+    const scope=CF.cfErrorScope(pr.status,pj2);
+    throw Object.assign(new Error('Cloudflare models listed but chat inference failed ('+scope+'): '+detail),
+     {status:pr.status,stage:scope==='provider'?'permission':'upstream',cf_verify:cfVerify});}}
+ }else{
+  const listUrl=prov.base_url.replace(/\/$/,'')+'/models';
+  const r=await PIN.pinnedFetch(listUrl,{method:'GET',headers,signal:AbortSignal.timeout(15000),timeout:15000},isLocal);
+  j=await r.json().catch(()=>({}));
+  if(!r.ok){if(keyRow&&keyRow.id)db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=0,last_error=? WHERE id=?')
+    .run(now(),String(cfErrors(j)||j.error?.message||('upstream '+r.status)).slice(0,300),keyRow.id);
+   let detail=cfErrors(j)||j.error?.message||('upstream '+r.status);
+   throw Object.assign(new Error(detail),{status:r.status,stage:(r.status===401||r.status===403)?'auth':'upstream'});}}
  /* Evidence only: a re-test never enables a key or a provider. */
  if(keyRow&&keyRow.id)db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=1,last_error=NULL WHERE id=?').run(now(),keyRow.id);
  let added=0;const raws=(isCf?(j.result||[]).map(m=>({id:m.name||m.id}))
   :(j.data||j.models||[])).filter(m=>typeof m==='string'||m?.id);
  const models=raws.map(m=>typeof m==='string'?m:m.id);
  for(const raw of raws)if(recordDiscovered(prov,raw,capacityClass||'unknown',70))added++;
- return {models_found:models.length,proposals_added:added,models:models.slice(0,50)};}
+ return {models_found:isCf?cfFound:models.length,chat_models:isCf?models.length:undefined,proposals_added:added,models:models.slice(0,50),cf_verify:cfVerify||undefined};}
 route('GET','/api/connect/presets',(req,res)=>{
  const presets=db.prepare('SELECT * FROM catalog_presets ORDER BY verified DESC,name').all().map(pr=>{
   const prov=db.prepare('SELECT * FROM providers WHERE id=?').get(pr.id);
@@ -2350,7 +2435,7 @@ route('POST','/api/connect/:presetId',async(req,res,p)=>{const b=await body(req)
  const candidate=b.api_key?{secret_enc:C.enc(vkey,b.api_key)}:null;
  try{const out=await testAndDiscover(prov,candidate,b.capacity_class||preset.capacity_class);
   if(preset.id==='cloudflare'&&b.account_id)db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('provider_account_id:cloudflare',String(b.account_id).trim());
-  upsertProvider(preset.id,preset.name,baseUrl,'openai-compat',1,b.terms_reviewed?1:0);
+  upsertProvider(preset.id,preset.name,baseUrl,'openai-compat',1,null);
   let keyRow=null;
   if(b.api_key){const kid=id();
    if(!b.add_key)db.prepare('DELETE FROM provider_keys WHERE provider_id=? AND label=?').run(preset.id,b.label||'main');
@@ -2369,7 +2454,7 @@ route('POST','/api/connect/:presetId',async(req,res,p)=>{const b=await body(req)
  catch(e){audit('owner','provider.connect_failed',preset.id,String(e.message).slice(0,200));
   const life=LIFE.stateOf(db,preset.id);
   const preserved=!!life&&life.state==='connected';
-  if(!existing)upsertProvider(preset.id,preset.name,baseUrl,'openai-compat',0,b.terms_reviewed?1:0);
+  if(!existing)upsertProvider(preset.id,preset.name,baseUrl,'openai-compat',0,null);
   send(res,200,{ok:false,provider:preset.id,connected:preserved,verified:preserved,
    preserved_working_connection:preserved,stage:e.stage||'network',
    error:String(e.message).slice(0,300),...providerModelsDetail(preset.id),
@@ -3044,8 +3129,11 @@ async function runFusion(b,client,classification){
   panel=b.models.slice(0,4).map(mid=>{
    const c=modalityCandidates('fusion',mid,classification);
    if(!c.length)throw Object.assign(new Error(
-    'Panel model is not eligible under current policy: '+mid),
-    {code:'no_eligible_model',status:403});
+    'Panel model is not eligible under current policy: '+mid
+    +(!localOnlyEnforced(classification)&&['internal','confidential'].includes(classification)
+      ? '. '+termsBlockedMessage(classification):'')),
+    {code:!localOnlyEnforced(classification)&&['internal','confidential'].includes(classification)
+      ?'provider_terms_not_approved':'no_eligible_model',status:403});
    return c[0];});
  }else panel=modalityCandidates('fusion','auto:best',classification)
   .slice(0,Math.max(2,Math.min(4,+b.n||3)));
@@ -3053,7 +3141,9 @@ async function runFusion(b,client,classification){
  const fusionReservation=reservePaid(panel,Math.ceil(JSON.stringify(messages).length/4)*panel.length,512*panel.length);
  panel=fusionReservation.cands;
  if(panel.length<2)throw Object.assign(new Error(
-  'Fusion needs at least 2 eligible approved chat models. Connect or add models first.'),
+  'Fusion needs at least 2 eligible approved chat models. Connect or add models first.'
+  +(!localOnlyEnforced(classification)&&['internal','confidential'].includes(classification)
+    ? ' '+termsBlockedMessage(classification):'')),
   {code:'fusion_unavailable',status:403});
  const rid=id(),started=Date.now();
  db.prepare("INSERT INTO requests(id,client_id,requested_model,classification,status,modality,created_at,hub_version,boot_id) VALUES(?,?,?,?,?,'fusion',?,?,?)")
@@ -3090,6 +3180,9 @@ async function runFusion(b,client,classification){
  let synthesis=null,judge=null;
  if(b.judge_model){
   const jc=modalityCandidates('fusion',b.judge_model,classification);
+  if(!jc.length)judge={error:'Judge model is not eligible under current policy: '+b.judge_model
+   +(!localOnlyEnforced(classification)&&['internal','confidential'].includes(classification)
+     ? '. '+termsBlockedMessage(classification):'')};
   if(jc.length){const jm=jc[0];
    const judgePrompt='Synthesize one best answer from these attributed answers. '
     +'Keep facts, note disagreement, do not invent sources.\n\n'
@@ -3165,10 +3258,12 @@ async function runModality(modality,b,client){
   .run(rid,client.client_id,requested,classification,'running',modality,now(),APP_VERSION,BOOT_ID);
  if(!cands.length){releasePaid(reservation.id);
   db.prepare("UPDATE requests SET status='blocked',error='no_eligible_model' WHERE id=?").run(rid);
+  const tb=!localOnlyEnforced(classification)&&['internal','confidential'].includes(classification);
   throw Object.assign(new Error(localOnlyEnforced(classification)
    ?'Confidential/restricted is local-only and no eligible local '+modality+' model is available. Fail-closed.'
+   :tb?termsBlockedMessage(classification)
    :'No eligible approved '+modality+' model. Connect a provider or add a '+modality+' model first (check $0 paid ceiling, quota and key scope).'),
-   {code:localOnlyEnforced(classification)?'classification_blocked':'no_eligible_model',
+   {code:localOnlyEnforced(classification)?'classification_blocked':tb?'provider_terms_not_approved':'no_eligible_model',
     status:403,request_id:rid});}
  let lastErr=null;const failed=[];
  for(let i=0;i<Math.min(cands.length,20);i++){
@@ -3314,7 +3409,7 @@ route('POST','/api/providers/:id/keys',async(req,res,p)=>{
  const needsKey=preset?preset.auth!=='none':true;
  if(needsKey&&!b.api_key)return err(res,400,'api_key_required','Paste your API key.');
  if(!prov){db.prepare('INSERT INTO providers VALUES(?,?,?,?,?,?,?)')
-  .run(p.id,preset.name,baseUrl,'openai-compat',0,b.terms_reviewed?1:0,now());
+  .run(p.id,preset.name,baseUrl,'openai-compat',0,0,now());
   prov=db.prepare('SELECT * FROM providers WHERE id=?').get(p.id);}
  let keyRow=null;
  if(b.api_key){

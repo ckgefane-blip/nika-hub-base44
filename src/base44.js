@@ -144,9 +144,10 @@ function liveData(db, port, setting) {
       capacity: cap && cap.total > 0 ? Math.max(0, Math.min(100, Math.round(cap.remaining / cap.total * 100))) : null,
       capacityLabel: cap && cap.total > 0 ? Math.round(cap.remaining / cap.total * 100) + '%' : 'Unknown',
       terms: (() => { try { const t = q('SELECT * FROM hub_provider_terms WHERE provider_id=?', p.id)[0];
-        return t ? { approved: !!t.approved_internal, approvedAt: t.approved_at, approvedBy: t.approved_by, notes: t.notes }
-          : { approved: false, approvedAt: null, approvedBy: null, notes: 'Not approved — public material only' }; }
-        catch { return { approved: false, approvedAt: null, approvedBy: null, notes: 'Not approved — public material only' }; } })(),
+        return t ? { approved: !!t.approved_internal, approvedAt: t.approved_at, approvedBy: t.approved_by, notes: t.notes,
+            needsReconfirm: t.terms_class === 'needs_reconfirm' }
+          : { approved: false, approvedAt: null, approvedBy: null, needsReconfirm: false, notes: 'Not approved — public material only' }; }
+        catch { return { approved: false, approvedAt: null, approvedBy: null, needsReconfirm: false, notes: 'Not approved — public material only' }; } })(),
       get termsApproved() { return this.terms.approved; },
       termsClass: (() => { try { const t = q('SELECT terms_class FROM hub_provider_terms WHERE provider_id=?', p.id)[0];
         return t ? t.terms_class : 'unknown'; } catch { return 'unknown'; } })(),
@@ -387,7 +388,7 @@ function liveData(db, port, setting) {
         note: failing ? 'Last request failed (' + (lr.status || 'error') + ')' +
             (lr.error ? ': ' + String(lr.error).slice(0, 180) : '') +
             (/terms|TERMS_NOT_APPROVED|provider_terms/.test(String(lr.error||''))
-              ? ' — approve a provider for internal material under Providers → Manage, then retry.' : '')
+              ? ' — approve a provider for internal material in Providers → select the provider → Configuration → Data terms → Approve for internal material, then retry.' : '')
           : connected ? 'Connected — last real request succeeded on ' + bootCtx.version +
             (lr && lr.upstream_model ? ' via ' + (lr.provider || '') + '/' + lr.upstream_model : '') + '.'
           : (lr && assess.stale) ? CS.staleNote(lr, assess, bootCtx) +
@@ -619,7 +620,7 @@ function liveData(db, port, setting) {
   const unapproved = providers.filter(p=>p.apiKeySet && !p.termsApproved).map(p=>p.name);
   if (unapproved.length && providers.some(p=>p.apiKeySet))
     healthReasons.push({ code:'terms_unapproved',
-      label: 'Internal material is blocked from ' + unapproved.length + ' provider(s) you have not approved for data terms (' + unapproved.join(', ') + '). Approve under Manage on each provider, or send as public.',
+      label: 'Internal material is blocked from ' + unapproved.length + ' provider(s) you have not approved for data terms (' + unapproved.join(', ') + '). Approve each one in Providers → select the provider → Configuration → Data terms → Approve for internal material, or send as public.',
       action:'providers', actionLabel:'Review terms' });
   if (!providers.length || !models.length) healthReasons.push({ code:'setup',
     label: !providers.length ? 'No provider connected yet.' : 'No approved model yet — Add a model from a connected provider.',

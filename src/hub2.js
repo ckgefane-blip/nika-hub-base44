@@ -1,5 +1,14 @@
 'use strict';
-/* NIKA Hub rc.49 — Routing 2.0 + Brain stages 1-3 integration layer.
+/* NIKA Hub rc.49 — Routing 2.0 + Brain integration layer (rc.84 honesty:
+ * Brain OFF = no learning recording, no supervision cycles, no adaptive
+ * score in router2 (q neutral/undefined). Modes are advisory labels;
+ * deterministic routing is unchanged by a mode. Most Brain actions are
+ * LOG-ONLY here (see BRAIN_EXECUTED_ACTIONS) and voice says so. Judge
+ * and prediction are retired/not wired; reflex decideRoute is a pure
+ * library only (router2 is the request path); guardrails are wired in
+ * order() below as a post-order assertion filter. The adaptive score
+ * is a reliability score — no per-request answer-quality signal exists,
+ * so it is never labelled quality unless quality samples were supplied.
  * Wraps the pure cores (src/router2.js, src/brain.mjs) with persistence:
  * hub_* tables, quota buckets + leases, provider data-terms approval,
  * shadow-mode disagreement log, Brain supervision (10s cycle), voice and
@@ -79,34 +88,87 @@ CREATE INDEX IF NOT EXISTS hub_notif_read ON hub_notifications(read,dismissed);
 }
 
 /* Provider data-terms: internal material only to owner-approved providers.
- * Existing providers start UNAPPROVED (terms_class 'unknown') unless the
- * owner already marked terms_reviewed — that recorded owner action counts,
- * nothing is invented. Unapproved = public material only. */
+ * A provider starts UNAPPROVED (terms_class 'unknown', public material only).
+ * Consent is recorded ONLY by an explicit owner action through approveTerms
+ * (the Providers -> provider -> Configuration -> Data terms control, or the
+ * one-screen re-confirmation below). Connecting a provider, adding a model,
+ * seeding, or the legacy terms_reviewed flag never creates an approval. */
+const TERMS_CONTROL = 'Providers → select the provider → Configuration → Data terms → Approve for internal material';
+/* Owner approval given 2026-12-23 for exactly these six providers (Groq was
+ * NOT in it). It is provenance for a re-confirmation screen only: nothing is
+ * approved from this list until the owner clicks that screen's button, and
+ * only providers that exist in this database and are still unapproved are
+ * listed there. */
+const TERMS_RECONFIRM = Object.freeze({
+  provenanceDate: '2026-12-23',
+  providers: Object.freeze([
+    { id: 'cerebras', name: 'Cerebras' },
+    { id: 'openrouter', name: 'OpenRouter' },
+    { id: 'cloudflare', name: 'Cloudflare' },
+    { id: 'google', name: 'Google' },
+    { id: 'mistral', name: 'Mistral' },
+    { id: 'nvidia', name: 'NVIDIA' },
+  ]),
+  excluded: Object.freeze([{ id: 'groq', name: 'Groq' }]),
+});
+const TERMS_SEED_MIGRATION_KEY = 'terms_seed_migration_rc84';
 function seedTerms(db) {
   const provs = db.prepare('SELECT id,terms_reviewed FROM providers').all();
   const ins = db.prepare(`INSERT OR IGNORE INTO hub_provider_terms
     (provider_id,terms_class,approved_internal,approved_at,approved_by,notes,updated_at)
     VALUES(?,?,?,?,?,?,?)`);
   for (const p of provs) {
-    // rc.52: terms_reviewed was hard-coded true by the old connect UI.
-    // It was never an owner approval for internal material — seed Unknown.
+    // terms_reviewed was hard-coded true by the old connect UI. It was never
+    // an owner approval for internal material — seed Unknown. INSERT OR
+    // IGNORE: an existing row (approved or not) is never rewritten here.
     ins.run(p.id, 'unknown', 0, null, null,
-      'Data terms not approved by owner — public material only until approved in Manage', iso());
+      'Data terms not approved by owner — public material only until approved in ' + TERMS_CONTROL, iso());
   }
-  // Invalidate approvals auto-carried in rc.49-rc.51 (not owner clicks).
-  try { db.prepare(`UPDATE hub_provider_terms SET terms_class='unknown',
-    approved_internal=0, approved_at=NULL, approved_by=NULL,
-    notes='Previous approved label was auto-carried from the old connect flag, not an owner approval — removed in rc.52. Public material only until you approve in Manage.',
-    updated_at=? WHERE notes='Carried from existing terms_reviewed flag'`).run(iso());
-    db.prepare('UPDATE providers SET terms_reviewed=0').run();
-  } catch {}
+  /* One-time migration (rc.84): invalidate approvals auto-carried in
+   * rc.49-rc.51 from the old connect flag (not owner clicks), exactly once,
+   * recorded by a settings marker. Only those providers' terms_reviewed
+   * mirror is cleared — never every provider's, and never again on later
+   * seedTerms/termsList/startup calls, so a real owner approval and its
+   * mirror survive restarts and re-seeding. */
+  try {
+    const done = db.prepare('SELECT v FROM settings WHERE k=?')
+      .get(TERMS_SEED_MIGRATION_KEY);
+    if (!done) {
+      const carried = db.prepare(`SELECT provider_id FROM hub_provider_terms
+        WHERE notes='Carried from existing terms_reviewed flag'`).all();
+      for (const r of carried) {
+        db.prepare(`UPDATE hub_provider_terms SET terms_class='unknown',
+          approved_internal=0, approved_at=NULL, approved_by=NULL,
+          notes='Previous approved label was auto-carried from the old connect flag, not an owner approval — removed in rc.52. Public material only until you approve in ${TERMS_CONTROL}.',
+          updated_at=? WHERE provider_id=?`).run(iso(), r.provider_id);
+        db.prepare('UPDATE providers SET terms_reviewed=0 WHERE id=?')
+          .run(r.provider_id);
+      }
+      /* Do not burn the one-time migration on an empty database (fresh
+       * install / schema creation before any provider exists): leave the
+       * marker unset until there is a provider population to migrate. */
+      if (carried.length || provs.length)
+        db.prepare('INSERT OR REPLACE INTO settings(k,v) VALUES(?,?)')
+          .run(TERMS_SEED_MIGRATION_KEY, iso());
+    }
+  } catch { /* settings unavailable (unit DB): seeding above still stands */ }
 }
 function termsOf(db, providerId) {
   let row = db.prepare('SELECT * FROM hub_provider_terms WHERE provider_id=?').get(providerId);
   if (!row) { seedTerms(db); row = db.prepare('SELECT * FROM hub_provider_terms WHERE provider_id=?').get(providerId); }
   return row || { provider_id: providerId, terms_class: 'unknown', approved_internal: 0 };
 }
-function approveTerms(db, providerId, approved, by) {
+function providerExists(db, providerId) {
+  try { return !!db.prepare('SELECT id FROM providers WHERE id=?').get(providerId); }
+  catch { return false; }
+}
+function approveTerms(db, providerId, approved, by, notes) {
+  if (!providerExists(db, providerId))
+    throw Object.assign(new Error('Provider not found: ' + providerId),
+      { code: 'provider_not_found', status: 404 });
+  if (typeof approved !== 'boolean')
+    throw Object.assign(new Error('approved_internal must be true or false'),
+      { code: 'approved_internal_required', status: 400 });
   db.prepare(`INSERT INTO hub_provider_terms(provider_id,terms_class,approved_internal,approved_at,approved_by,notes,updated_at)
     VALUES(?,?,?,?,?,?,?) ON CONFLICT(provider_id) DO UPDATE SET
     terms_class=excluded.terms_class,approved_internal=excluded.approved_internal,
@@ -114,10 +176,70 @@ function approveTerms(db, providerId, approved, by) {
     notes=excluded.notes,updated_at=excluded.updated_at`)
     .run(providerId, approved ? 'approved' : 'unknown', approved ? 1 : 0,
       approved ? iso() : null, approved ? (by || 'owner') : null,
-      approved ? 'Owner approved this provider for internal material'
-               : 'Approval withdrawn — public material only', iso());
+      notes || (approved ? 'Owner approved this provider for internal material'
+               : 'Approval withdrawn — public material only'), iso());
   try { db.prepare('UPDATE providers SET terms_reviewed=? WHERE id=?').run(approved?1:0, providerId); } catch {}
   return termsOf(db, providerId);
+}
+/* The one-screen re-confirmation state: only the six 2026-12-23 providers
+ * that exist in this database AND are still unapproved. Empty => no screen.
+ * Groq is never listed. Reading this approves nothing. */
+function termsReconfirmation(db) {
+  seedTerms(db);
+  const providers = [];
+  for (const p of TERMS_RECONFIRM.providers) {
+    const row = db.prepare('SELECT id,name FROM providers WHERE id=?').get(p.id);
+    if (!row) continue;
+    if (termsOf(db, p.id).approved_internal === 1) continue;
+    providers.push({ id: p.id, name: p.name }); // canonical provenance name
+  }
+  return { show: providers.length > 0, provenance_date: TERMS_RECONFIRM.provenanceDate,
+    providers, excluded: TERMS_RECONFIRM.excluded.map(x => ({ ...x })) };
+}
+/* The owner's one click on that screen. Approves exactly the listed IDs the
+ * caller sends — each must exist and be one of the six; anything else
+ * (including Groq) is refused and nothing is approved. Never called by
+ * seeding, startup, connect, or routing. */
+function reconfirmTerms(db, providerIds, by) {
+  const allowed = new Set(TERMS_RECONFIRM.providers.map(p => p.id));
+  const ids = [...new Set((providerIds || []).map(x => String(x || '').trim()).filter(Boolean))];
+  if (!ids.length)
+    throw Object.assign(new Error('provider_ids must list the providers to approve'),
+      { code: 'provider_ids_required', status: 400 });
+  for (const id of ids) {
+    if (!allowed.has(id))
+      throw Object.assign(new Error(id + ' was not in the 2026-12-23 approval and cannot be approved from the re-confirmation screen; approve it individually in ' + TERMS_CONTROL + ' if you choose.'),
+        { code: 'not_in_reconfirmation', status: 400 });
+    if (!providerExists(db, id))
+      throw Object.assign(new Error('Provider not found: ' + id),
+        { code: 'provider_not_found', status: 404 });
+  }
+  return ids.map(id => approveTerms(db, id, true, by || 'owner',
+    'Owner re-confirmed the 2026-12-23 data-terms approval for internal material'));
+}
+/* An endpoint change is a new data destination: a prior approval does not
+ * carry to it. Flag the provider needs_reconfirm and suspend the approval
+ * (public-only) until the owner approves again in the Data terms control.
+ * Same URL (trailing slash aside) or a never-approved provider: no change. */
+function flagTermsForBaseUrlChange(db, providerId, oldUrl, newUrl) {
+  const norm = (u) => String(u || '').trim().replace(/\/+$/, '');
+  if (!oldUrl || !newUrl || norm(oldUrl) === norm(newUrl)) return false;
+  let row = null;
+  try { row = db.prepare('SELECT * FROM hub_provider_terms WHERE provider_id=?').get(providerId); } catch {}
+  if (!row || row.approved_internal !== 1) return false;
+  db.prepare(`UPDATE hub_provider_terms SET terms_class='needs_reconfirm',
+    approved_internal=0, approved_at=NULL, approved_by=NULL,
+    notes=?, updated_at=? WHERE provider_id=?`)
+    .run('Provider endpoint (base URL) changed — data-terms approval suspended until you re-confirm in ' + TERMS_CONTROL + '. Public material only until then.',
+      iso(), providerId);
+  try { db.prepare('UPDATE providers SET terms_reviewed=0 WHERE id=?').run(providerId); } catch {}
+  return true;
+}
+/* Reset (full / connections) removes providers, so their approvals go too:
+ * a provider recreated later under the same id must not resurrect consent. */
+function clearTerms(db) {
+  try { return db.prepare('DELETE FROM hub_provider_terms').run().changes; }
+  catch { return 0; }
 }
 function termsList(db) {
   seedTerms(db);
@@ -127,7 +249,40 @@ function termsList(db) {
       enabled: !!r.enabled, terms_class: r.terms_class,
       approved_internal: !!r.approved_internal, approved_at: r.approved_at,
       approved_by: r.approved_by, notes: r.notes,
+      needs_reconfirm: r.terms_class === 'needs_reconfirm',
       allowed_classes: r.approved_internal ? ['public', 'internal'] : ['public'] }));
+}
+function termsApprovedSet(db) {
+  try {
+    return new Set(db.prepare(
+      'SELECT provider_id FROM hub_provider_terms WHERE approved_internal=1')
+      .all().map(r => r.provider_id));
+  } catch { return new Set(); }
+}
+/* The single terms-gate rule, shared by candidateStages (every modality,
+ * legacy/shadow/new), HUB2.order and router2:
+ *   public       -> any provider
+ *   internal     -> local, or owner-approved for data terms
+ *   confidential -> local only, unless the owner set confidential routing
+ *                   to approved_cloud, then local or approved (never
+ *                   an unapproved cloud provider)
+ *   restricted   -> local only, always (approval never opens it)
+ *   anything else-> treated as confidential (fail closed, as the classifier
+ *                   normalizes unknown labels to confidential) */
+function normalizeTermsClass(classification) {
+  const c = String(classification || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (['public', 'internal', 'confidential', 'restricted'].includes(c)) return c;
+  if (['local_only', 'localonly', 'private', 'secret', 'top_secret'].includes(c)) return 'restricted';
+  return 'confidential';
+}
+function termsAllows(classification, opts) {
+  const o = opts || {};
+  if (o.local) return true;
+  const cls = normalizeTermsClass(classification);
+  if (cls === 'public') return true;
+  if (cls === 'restricted') return false;
+  if (cls === 'confidential' && o.confidentialRouting !== 'approved_cloud') return false;
+  return o.approved === true;
 }
 
 /* ---------------- quota buckets ----------------
@@ -413,7 +568,11 @@ function buildCandidate(db, m, ctx) {
   if (caps.json !== false) capabilities.push('json');
   const buckets = bucketsFor(db, m).map(b => ({
     id: b.id, kind: b.kind, limit: b.limit_v, used: b.used, reserved: b.reserved }));
-  const learning = ctx.brainScores && ctx.brainScores[m.provider_id + ':' + m.id];
+  // Brain OFF (or paused): q stays undefined = router2 neutral prior.
+  // Callers pass brainScores={} when off (brainScores() gates on the
+  // setting); ctx.brainEnabled===false is a second, explicit gate.
+  const learning = ctx.brainEnabled === false ? null
+    : ctx.brainScores && ctx.brainScores[m.provider_id + ':' + m.id];
   return {
     id: m.id, providerId: m.provider_id, modelId: m.upstream_id,
     poolId: m.provider_id + ':' + m.id, approved: true,
@@ -425,10 +584,15 @@ function buildCandidate(db, m, ctx) {
     expiresAt: pool && pool.expires_at ? Date.parse(pool.expires_at) : null,
     priceInPerM: m.price_in, priceOutPerM: m.price_out,
     hasKey: true, // hard-filtered upstream (usable key / keyless local)
+    termsApproved: termsOf(db, m.provider_id).approved_internal === 1,
     privacyOk: local || termsOf(db, m.provider_id).approved_internal === 1,
     unstable: health.status === 'yellow' || health.status === 'red',
     health: health.status === 'red' ? 'unstable' : health.status,
     q: learning && learning.samples >= 3 ? learning.score : undefined,
+    qKind: learning && learning.samples >= 3
+      ? (learning.scoreKind || 'reliability') : undefined,
+    qLabel: learning && learning.samples >= 3
+      ? (learning.scoreLabel || 'reliability score (answer quality not measured)') : undefined,
     ok: rs ? rs.ok_count : 0, fail: rs ? rs.fail_count : 0,
     ttftMs: rs && rs.ttft_ms != null ? rs.ttft_ms
       : (health.latency_ms != null ? health.latency_ms : null),
@@ -441,14 +605,23 @@ function buildCandidate(db, m, ctx) {
  * reqModel, profile, body, est, overrides, healthOf, poolFor, ceilingUsd,
  * spentUsd, exactId, fallbackAllowed, brainScores} */
 function order(db, models, ctx) {
-  const restricted = ['confidential', 'restricted'].includes(ctx.classification);
-  const internal = ctx.classification === 'internal';
+  const classification = normalizeTermsClass(ctx.classification);
+  const confidentialRouting = ctx.confidentialRouting === 'approved_cloud'
+    ? 'approved_cloud' : 'local_only';
+  const localOnly = classification === 'restricted'
+    || (classification === 'confidential' && confidentialRouting !== 'approved_cloud')
+    || ctx.reqModel === 'auto:private';
   const cands = models.map(m => buildCandidate(db, m, ctx));
-  // Terms gate is a hard gate in the new router: internal material only to
-  // approved providers; restricted already local-only upstream.
+  // Terms gate (defence in depth behind candidateStages, which is the
+  // single point every modality/mode passes): internal and
+  // confidential-to-approved-cloud only to approved providers or local;
+  // restricted/confidential-local-only never leaves the machine.
   const termsRejected = [];
   const gated = cands.filter(c => {
-    if (internal && !c.local && !c.privacyOk) { termsRejected.push(c); return false; }
+    if (!termsAllows(classification,
+      { local: c.local, approved: c.termsApproved, confidentialRouting })) {
+      termsRejected.push(c); return false;
+    }
     return true;
   });
   const ceilingMicro = Math.max(0, Math.round(((ctx.ceilingUsd || 0) - (ctx.spentUsd || 0)) * 1e6));
@@ -458,9 +631,10 @@ function order(db, models, ctx) {
     requiredCapabilities: ctx.requiredCapabilities || [],
     pinnedRouteId: ctx.exactId && !ctx.fallbackAllowed ? ctx.exactId : null,
     fallbackRouteIds: ctx.chainOrder || null,
-    localOnly: restricted || ctx.reqModel === 'auto:private',
+    localOnly,
     localFirst: ctx.reqModel === 'auto:private',
-    privacy: restricted ? 'restricted' : 'normal',
+    privacy: classification === 'restricted' ? 'restricted' : 'normal',
+    classification, confidentialRouting,
     allowPaid: ceilingMicro > 0,
     ceilingMicro,
     activeRouteId: ctx.activeRouteId || null,
@@ -470,7 +644,43 @@ function order(db, models, ctx) {
     { state, includeRejected: true });
   let list = ordered.map(r => ({ ...r.candidate._model,
     _lane: r.lane, _score2: Math.round(r.score.S * 1000) / 1000,
-    _scoreParts: r.score }));
+    _scoreParts: r.score, _candidate: r.candidate }));
+  // Guardrails wired (rc.84): re-check every ordered candidate against
+  // the pure Brain guardrails. This can only DROP a candidate that
+  // violates a hard rule (restricted->external, exact substitution,
+  // owner exclusion, paid with no ceiling headroom); it never promotes,
+  // reorders, or uses the advisory Brain mode. Router2/terms rejections
+  // above keep their original reasons.
+  const guardrailRejected = [];
+  if (Brain && typeof Brain.checkGuardrails === 'function') {
+    const excludedIds = Object.keys(ctx.overrides || {})
+      .filter(id => ctx.overrides[id] === 'exclude');
+    list = list.filter(m => {
+      const c = m._candidate;
+      const check = Brain.checkGuardrails({
+        classification,
+        localOnly: classification === 'restricted' || ctx.reqModel === 'auto:private',
+        confidentialApproved: classification === 'confidential' && confidentialRouting === 'approved_cloud' && c.termsApproved,
+        destination: c.local ? 'local' : 'external',
+        model: c.id, provider: c.providerId,
+        exactModel: ctx.exactId && !ctx.fallbackAllowed ? ctx.exactId : null,
+        excludedModels: excludedIds,
+        paid: !c.local && c.canBill !== false,
+      }, {
+        mode: 'NORMAL', // advisory Brain mode never gates routing
+        paidAllowed: ceilingMicro > 0,
+        ceiling: (ctx.ceilingUsd || 0), spent: (ctx.spentUsd || 0),
+        approvedModels: cands.map(x => x.id),
+      });
+      if (!check.allowed) {
+        guardrailRejected.push({ id: m.id,
+          reason: 'GUARDRAIL:' + check.violations[0].rule });
+        return false;
+      }
+      return true;
+    });
+  }
+  for (const m of list) delete m._candidate;
   // Exact + fallback allowed: exact first, then the rest in router order.
   if (ctx.exactId && ctx.fallbackAllowed) {
     const i = list.findIndex(m => m.id === ctx.exactId);
@@ -478,7 +688,8 @@ function order(db, models, ctx) {
   }
   return { list, req,
     rejected: [...rejected.map(r => ({ id: r.candidate.id, reason: r.reject })),
-      ...termsRejected.map(c => ({ id: c.id, reason: 'TERMS_NOT_APPROVED' }))] };
+      ...termsRejected.map(c => ({ id: c.id, reason: 'TERMS_NOT_APPROVED' })),
+      ...guardrailRejected] };
 }
 function logShadow(db, requestId, legacyList, newList) {
   try {
@@ -562,7 +773,117 @@ function dismiss(db, id) {
 }
 
 /* ---------------- Brain wiring ---------------- */
-let brain = null, brainTimer = null, lastCycle = null;
+let brain = null, brainTimer = null, lastCycle = null, brainDb = null;
+let lastSensors = null;
+/* Actions this adapter really executes. Everything else the Brain asks
+ * for is written to hub_router_events and reported loggedOnly, so voice
+ * says logged/recommended — never executed. Deterministic router2 /
+ * route-state / key-cooldown handling is what actually benches routes. */
+const BRAIN_EXECUTED_ACTIONS = Object.freeze(['health-check', 'release-stale-lease']);
+/* Internet probe: cached DNS lookup, refreshed at most every 60s in the
+ * background. Unknown (null) until a probe completes — never assumed
+ * online. DNS success is labelled as a DNS probe, not full internet. */
+const internetProbe = { value: null, checkedAt: null, error: null, inFlight: false };
+function refreshInternetProbe(probeFn) {
+  if (internetProbe.inFlight) return Promise.resolve(internetProbe);
+  if (!probeFn && internetProbe.checkedAt
+      && Date.now() - internetProbe.checkedAt < 60_000) {
+    return Promise.resolve(internetProbe);
+  }
+  internetProbe.inFlight = true;
+  const run = probeFn
+    ? Promise.resolve().then(probeFn)
+    : require('dns').promises.lookup('dns.google').then(() => true);
+  return run.then((ok) => {
+    internetProbe.value = ok !== false;
+    internetProbe.error = null;
+  }).catch((e) => {
+    internetProbe.value = false;
+    internetProbe.error = String((e && e.message) || e).slice(0, 200);
+  }).finally(() => {
+    internetProbe.checkedAt = Date.now();
+    internetProbe.inFlight = false;
+  }).then(() => internetProbe);
+}
+/* Real sensor snapshot from existing Hub data only; unknown stays null.
+ * Exported for tests. hooks: {approvedModels, providerEnabled,
+ * hasUsableKey, internet} — internet only when a caller measured it. */
+function brainSensors(db, hooks) {
+  const setting = (k) => { try {
+    const r = db.prepare('SELECT v FROM settings WHERE k=?').get(k);
+    return r && r.v; } catch { return null; } };
+  const models = hooks.approvedModels ? hooks.approvedModels() : [];
+  const external = models.filter(m => GW.effectiveClass(m) !== 'local'
+    && (!hooks.providerEnabled || hooks.providerEnabled(m))
+    && (!hooks.hasUsableKey || hooks.hasUsableKey(m)));
+  const local = models.filter(m => GW.effectiveClass(m) === 'local');
+  const nowMs = Date.now();
+  // Cooldown signals already recorded by deterministic routing.
+  let cooldownRoutes = [];
+  try {
+    cooldownRoutes = db.prepare(
+      'SELECT route_id,provider_id,cooled_until FROM hub_route_state WHERE cooled_until>?')
+      .all(nowMs).map(r => ({ routeId: r.route_id, providerId: r.provider_id,
+        until: r.cooled_until }));
+    for (const r of db.prepare(
+      "SELECT id,provider_id,cooldown_until FROM provider_keys WHERE enabled=1 AND cooldown_until IS NOT NULL AND cooldown_until>?")
+      .all(new Date(nowMs).toISOString())) {
+      cooldownRoutes.push({ routeId: null, providerId: r.provider_id,
+        keyId: r.id, until: Date.parse(r.cooldown_until) || null });
+    }
+  } catch {}
+  // Free allowance from capacity pools that state a number; burn from
+  // the last hour of free/limited usage_ledger rows. No rows = unknown
+  // burn (forecast stays unknown, never guessed).
+  let free = { remaining: null, resetAt: null, burnRatePerMinute: null };
+  try {
+    const pools = db.prepare(
+      'SELECT quota_tokens,reset_at FROM capacity_pools WHERE quota_tokens IS NOT NULL').all();
+    if (pools.length) {
+      free.remaining = pools.reduce((a, x) => a + (+x.quota_tokens || 0), 0);
+      const resets = pools.map(x => Date.parse(x.reset_at || '')).filter(t => t > nowMs);
+      free.resetAt = resets.length ? Math.min(...resets) : null;
+      const burn = db.prepare(`SELECT COALESCE(SUM(tokens),0) t, COUNT(*) c
+        FROM usage_ledger WHERE at>? AND capacity_class IN ('free','limited_time_paid')`)
+        .get(new Date(nowMs - 3600e3).toISOString());
+      if (burn && burn.c > 0) free.burnRatePerMinute = burn.t / 60;
+    }
+  } catch {}
+  const unapproved = (() => { try {
+    return termsList(db).filter(t => t.enabled && !t.approved_internal);
+  } catch { return []; } })();
+  const pending = (() => { try { return syncPendingApprovals(db); }
+    catch { return { pending: 0 }; } })();
+  const internet = hooks.internet !== undefined ? hooks.internet
+    : internetProbe.value;
+  const snapshot = {
+    internet, // true | false | null(unknown, probe not done yet)
+    internetProbe: { kind: 'dns', checkedAt: internetProbe.checkedAt,
+      error: internetProbe.error },
+    externalReadyRoutes: external.length,
+    externalReady: external.length > 0,
+    // Approved local models exist; "ready" is not separately measured,
+    // so this is labelled installed/approved, not inference-proven.
+    localReady: local.length > 0, localInstalled: local.length > 0,
+    paidEnabled: (+setting('paid_ceiling_usd') || 0) > 0,
+    ceiling: +setting('paid_ceiling_usd') || 0,
+    // Trust is not measured by a real check today: unknown, not true.
+    // (Unknown never triggers SAFE; only an explicit false does.)
+    dbTrusted: null, keyTrusted: null, brainTrusted: null,
+    cooldownRoutes, free,
+    opportunities: [...(pending.pending ? [{ kind: 'approve-model',
+      id: 'approve-model:pending', what: pending.pending + ' model(s) waiting for your approval',
+      why: 'Discovery found models; nothing is added until you approve.',
+      needs: 'Open Discovery and Add the ones you want.' }] : []),
+    ...unapproved.map(t => ({ kind: 'approve-provider',
+      id: 'approve-provider:' + t.provider_id, providerId: t.provider_id,
+      what: 'Approve ' + t.name + ' for internal material?',
+      why: 'Its data terms are Unknown, so internal requests cannot use it yet — public material only.',
+      needs: 'Approve it in ' + TERMS_CONTROL + ' if you trust its data terms, or leave it public-only.' }))],
+  };
+  lastSensors = snapshot;
+  return snapshot;
+}
 function brainStore(db) {
   return {
     get: (k) => { const r = db.prepare('SELECT v FROM hub_brain_state WHERE k=?').get(k);
@@ -573,33 +894,13 @@ function brainStore(db) {
 }
 function startBrain(db, hooks) {
   if (!Brain || brain) return brain;
+  brainDb = db;
   const setting = (k) => { const r = db.prepare('SELECT v FROM settings WHERE k=?').get(k); return r && r.v; };
   brain = Brain.createBrain({
     clock: { now: () => Date.now() },
     sensors: () => {
-      const models = hooks.approvedModels();
-      const external = models.filter(m => GW.effectiveClass(m) !== 'local'
-        && hooks.providerEnabled(m) && hooks.hasUsableKey(m));
-      const local = models.filter(m => GW.effectiveClass(m) === 'local');
-      const unapproved = termsList(db).filter(t => t.enabled && !t.approved_internal);
-      const pending = syncPendingApprovals(db);
-      return {
-        internet: hooks.internet !== false,
-        externalReadyRoutes: external.length,
-        externalReady: external.length > 0,
-        localReady: local.length > 0, localInstalled: local.length > 0,
-        paidEnabled: (+setting('paid_ceiling_usd') || 0) > 0,
-        dbTrusted: true, keyTrusted: true, brainTrusted: true,
-        opportunities: [...(pending.pending ? [{ kind: 'approve-model',
-          id: 'approve-model:pending', what: pending.pending + ' model(s) waiting for your approval',
-          why: 'Discovery found models; nothing is added until you approve.',
-          needs: 'Open Discovery and Add the ones you want.' }] : []),
-        ...unapproved.map(t => ({ kind: 'approve-provider',
-          id: 'approve-provider:' + t.provider_id, providerId: t.provider_id,
-          what: 'Approve ' + t.name + ' for internal material?',
-          why: 'Its data terms are Unknown, so internal requests cannot use it yet — public material only.',
-          needs: 'Approve it in Providers if you trust its data terms, or leave it public-only.' }))],
-      };
+      refreshInternetProbe().catch(() => {}); // cached, background
+      return brainSensors(db, hooks);
     },
     actions: {
       execute: async (action) => {
@@ -609,10 +910,14 @@ function startBrain(db, hooks) {
           const stale = db.prepare("SELECT * FROM hub_leases WHERE status='active' AND expires_at<?")
             .all(iso());
           settle(db, stale.map(l => ({ id: l.id })), 'stale_lease_released');
+          return { ok: true, executed: true };
         }
-        if (action.kind === 'health-check' && hooks.probeHealth)
+        if (action.kind === 'health-check' && hooks.probeHealth) {
           hooks.probeHealth('brain').catch(() => {});
-        return { ok: true };
+          return { ok: true, executed: true }; // probe started
+        }
+        // Log-only: recorded above, NOT executed. Voice must say so.
+        return { ok: true, executed: false, loggedOnly: true };
       },
       notify: (message) => {
         try {
@@ -628,29 +933,65 @@ function startBrain(db, hooks) {
       },
     },
     store: brainStore(db),
+    // No judge is injected: judgement is retired/not wired in the Hub;
+    // deterministic rules only. Prediction likewise retired (brain.mjs).
   });
-  if (setting('brain_paused') === '1') brain.pause();
-  if (setting('brain_enabled') === '1') brain.start(); else brain.pause();
-  const tick = () => { brain.cycle({ type: 'timer' })
-    .then(r => { lastCycle = r; }).catch(() => {}); };
-  if (setting('brain_enabled') === '1') setTimeout(tick, 3000).unref?.();
+  if (setting('brain_enabled') === '1') {
+    if (setting('brain_paused') === '1') brain.pause();
+    brain.start();
+    setTimeout(() => { brain.cycle({ type: 'timer' })
+      .then(r => { lastCycle = r; }).catch(() => {}); }, 3000).unref?.();
+  } else {
+    brain.pause(); // OFF: no timer, no cycles, no learning, no score
+  }
   return brain;
 }
 function brainEnabled(db){ try{return db.prepare("SELECT v FROM settings WHERE k='brain_enabled'").get()?.v==='1';}catch{return false;} }
 function brainSetEnabled(db, enabled){
   db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('brain_enabled', enabled?'1':'0');
-  if (brain){ if(enabled){brain.resume(); brain.start(); brain.cycle({type:'manual'}).catch(()=>{});} else {brain.pause(); brain.stop();} }
+  brainDb = db;
+  if (brain){ if(enabled){brain.resume(); brain.start(); brain.cycle({type:'manual'}).then(r=>{lastCycle=r;}).catch(()=>{});} else {brain.pause(); brain.stop();} }
   return brainStatus(db);
 }
+function brainPausedSetting(db){ try{return db.prepare("SELECT v FROM settings WHERE k='brain_paused'").get()?.v==='1';}catch{return false;} }
+function brainOn(db){ return brainEnabled(db) && !brainPausedSetting(db); }
 function brainStatus(db) {
-  if (!brain) return { available: false, enabled: brainEnabled(db), mode: 'UNKNOWN', paused: false,
-    voice: [], learning: { totalOutcomes: 0, routes: 0 }, recommendations: [] };
+  const honesty = {
+    mode_effect: 'advisory — mode labels supervision only; deterministic routing unchanged except Brain reliability score while on',
+    score_label: 'reliability score (answer quality not measured)',
+    executed_actions: [...BRAIN_EXECUTED_ACTIONS],
+    logged_only_actions: 'all other Brain actions are logged/recommended only, never executed',
+    dormant: { judge: 'retired/not wired — deterministic rules only',
+      prediction: 'retired/not wired',
+      reflex_route: 'pure library only — router2 is the request path',
+      guardrails: 'wired in hub2.order() post-order assertion filter' },
+    sensors: lastSensors ? { internet: lastSensors.internet,
+      internet_probe: lastSensors.internetProbe,
+      external_ready_routes: lastSensors.externalReadyRoutes,
+      local_installed: lastSensors.localInstalled,
+      cooldown_routes: (lastSensors.cooldownRoutes || []).length,
+      free_remaining: lastSensors.free ? lastSensors.free.remaining : null,
+      free_reset_at: lastSensors.free ? lastSensors.free.resetAt : null,
+      free_burn_per_minute: lastSensors.free ? lastSensors.free.burnRatePerMinute : null }
+      : { internet: internetProbe.value,
+          internet_probe: { kind: 'dns', checkedAt: internetProbe.checkedAt,
+            error: internetProbe.error },
+          external_ready_routes: null, local_installed: null,
+          cooldown_routes: null, free_remaining: null,
+          free_reset_at: null, free_burn_per_minute: null },
+  };
+  if (!brain) return { available: false, enabled: brainEnabled(db), mode: 'UNKNOWN', paused: brainPausedSetting(db),
+    voice: [], learning: { totalOutcomes: 0, routes: 0, successes: 0, failures: 0,
+      qualitySamples: 0, scoreKind: 'reliability',
+      scoreLabel: honesty.score_label, recording: false, adaptive: false },
+    recommendations: [], ...honesty };
   const st = brain.getState();
   const voice = db.prepare('SELECT * FROM hub_brain_voice ORDER BY at DESC LIMIT 20').all()
     .map(v => ({ id: v.id, level: v.level, what: v.what, why: v.why, did: v.did,
       needs: v.needs, at: v.at, read: !!v.read }));
   const scores = brain.routeScores();
-  return { available: true, enabled: brainEnabled(db), ...st,
+  return { available: true, enabled: brainEnabled(db), ...st, ...honesty,
+    score_label: (st.learning && st.learning.scoreLabel) || honesty.score_label,
     mode_description: MODE_DESCRIPTIONS[st.mode] || st.mode,
     pending_approvals: syncPendingApprovals(db).pending, voice,
     route_scores: scores,
@@ -666,13 +1007,20 @@ function brainPause(db, paused) {
   return brainStatus(db);
 }
 function brainEvent(event) {
-  if (brain) brain.handleEvent(event).then(r => { lastCycle = r; }).catch(() => {});
+  // OFF stops supervision: no cycles at all while disabled. (Paused but
+  // enabled keeps the pre-existing SAFE-reflex exception inside cycle().)
+  if (!brain || (brainDb && !brainEnabled(brainDb))) return;
+  brain.handleEvent(event).then(r => { lastCycle = r; }).catch(() => {});
 }
 function brainOutcome(outcome) {
-  if (brain) { try { brain.recordOutcome(outcome); } catch {} }
+  if (!brain || (brainDb && !brainOn(brainDb))) {
+    return { recorded: false, reason: 'off' };
+  }
+  try { return brain.recordOutcome(outcome); } catch { return { recorded: false, reason: 'error' }; }
 }
 function brainScores() {
-  if (!brain) return {};
+  // OFF/paused: no adaptive influence — router2 q stays neutral.
+  if (!brain || (brainDb && !brainOn(brainDb))) return {};
   try { return brain.routeScores(); } catch { return {}; }
 }
 function diagnose(error, ctx) {
@@ -681,11 +1029,16 @@ function diagnose(error, ctx) {
 }
 
 module.exports = { ensureSchema, seedTerms, termsOf, approveTerms, termsList,
+  TERMS_CONTROL, TERMS_RECONFIRM, TERMS_SEED_MIGRATION_KEY, termsReconfirmation,
+  reconfirmTerms, flagTermsForBaseUrlChange, clearTerms, termsApprovedSet,
+  normalizeTermsClass, termsAllows, providerExists,
   syncBuckets, upsertBucket, bucketsFor, bucketView, bucketLabel, reserve, settle,
   routeState, routeBlocked, recordSpeed, recordOutcome, persistFailure, routerStateFromDb,
   buildCandidate, order, logShadow, routerMode, notify, notifications,
   markRead, dismiss, plainTitle, startBrain, brainStatus, brainPause, brainEnabled, brainSetEnabled,
-  brainEvent, brainOutcome, brainScores, diagnose, R2 };
+  brainEvent, brainOutcome, brainScores, diagnose, R2,
+  brainSensors, refreshInternetProbe, internetProbe, BRAIN_EXECUTED_ACTIONS,
+  _brainForTest: () => brain };
 
 /* ---------------- Goal Auto (goal/intent routing) ----------------
  * Deterministic, no model call: explicit nika.goal/intent wins; otherwise
@@ -747,12 +1100,12 @@ function syncPendingApprovals(db) {
   } catch { return { pending: 0, notified: 0 }; }
 }
 const MODE_DESCRIPTIONS = {
-  SAFE: 'SAFE — database, key store or Brain integrity untrusted: paid and external routes stopped.',
-  OFFLINE: 'OFFLINE — no internet: local routing, background held, no provider blamed.',
-  LOCAL_ONLY: 'LOCAL_ONLY — no external route ready: local routing only.',
-  CONSERVE: 'CONSERVE — free allowance forecast to run out before reset: background paused, strong model protected.',
-  FRAGILE: 'FRAGILE — exactly one external route ready: local fallback readied.',
-  NORMAL: 'NORMAL — routing normally, free first within your ceiling.',
+  SAFE: 'SAFE (advisory) — a trust sensor reported false. Brain logs a stop recommendation; deterministic ceiling/privacy gates are unchanged.',
+  OFFLINE: 'OFFLINE (advisory) — internet probe failing. Brain logs recommendations; deterministic failover still decides each request.',
+  LOCAL_ONLY: 'LOCAL_ONLY (advisory) — no external route ready in sensors. Deterministic routing is unchanged.',
+  CONSERVE: 'CONSERVE (advisory) — free allowance forecast to run out before reset, from measured pools/burn. Background is not paused by the Brain.',
+  FRAGILE: 'FRAGILE (advisory) — exactly one external route ready in sensors.',
+  NORMAL: 'NORMAL (advisory) — sensors look normal; deterministic routing free-first within your ceiling.',
 };
 module.exports.classifyGoal = classifyGoal;
 module.exports.GOALS = GOALS;

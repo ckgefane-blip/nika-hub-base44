@@ -24,6 +24,35 @@ function reqRowHtml(item) {
   </button>`
 }
 
+/* Brain card (rc.84): accurate state only. Mode is advisory, the score
+   is reliability (answer quality is not measured), OFF means no
+   learning, no supervision and no adaptive score in routing. */
+function brainCardHtml() {
+  const b = state.brain
+  if (!b) return ''
+  const on = Boolean(b.enabled)
+  const learn = b.learning || {}
+  const stateText = !b.available
+    ? 'Unavailable'
+    : on
+      ? b.paused
+        ? 'On — paused (no learning, no adaptive score)'
+        : 'On — learning reliability, advising'
+      : 'Off — no learning, no supervision, no adaptive score'
+  const voice = (b.voice || [])[0]
+  return `<section class="panel" aria-label="NIKA Brain" data-s="margin-bottom:16px">
+    ${panelHead('NIKA Brain', 'Advisory supervision + reliability learning. Deterministic routing decides every request; the mode label changes nothing by itself.', pill(on && !b.paused ? 'ok' : 'muted', on ? (b.paused ? 'Paused' : 'On') : 'Off'))}
+    <div class="panel-pad">
+      <div class="setting-row"><div><div class="setting-row-label">${esc(stateText)}</div>
+      <div class="setting-row-desc">Mode: ${esc(b.mode || 'UNKNOWN')}${b.modeDescription ? ' — ' + esc(b.modeDescription) : ''}</div>
+      <div class="setting-row-desc">Score: ${esc(b.scoreLabel || 'reliability score (answer quality not measured)')} · Outcomes recorded: ${fmtNumber(learn.totalOutcomes || 0)} (${fmtNumber(learn.successes || 0)} success, ${fmtNumber(learn.failures || 0)} failure) across ${fmtNumber(learn.routes || 0)} routes · Quality samples: ${fmtNumber(learn.qualitySamples || 0)}</div>
+      <div class="setting-row-desc">Most Brain actions are logged/recommended only, never executed. Judge and prediction are retired/not wired.</div>
+      ${voice ? `<div class="setting-row-desc">Latest: ${esc(voice.what)} — ${esc(voice.did)}</div>` : ''}
+      </div>${switchBtn(on, 'brain-toggle', 'data-enabled="' + (on ? '1' : '0') + '"', 'Enable NIKA Brain')}</div>
+    </div>
+  </section>`
+}
+
 function viewOverview() {
   const stat = D.stats || {}
   const factor = D.rangeFactors[state.range]
@@ -104,6 +133,7 @@ function viewOverview() {
       <button type="button" class="kpi" data-act="go" data-page="usage"><span class="kpi-label">Spend today</span><div class="kpi-value">${fmtUsd(totalCost)}</div><div class="kpi-meta">${stat.budget ? (stat.budget > 0 ? Math.round((totalCost / stat.budget) * 100) + '% of the ' + fmtUsd(stat.budget) + ' monthly budget' : 'paid routes locked at a $0 ceiling') : 'no monthly budget set'}</div><span class="kpi-arrow">${icon('arrowUpRight', 14)}</span></button>
       <button type="button" class="kpi" data-act="go" data-page="traffic"><span class="kpi-label">Median latency</span><div class="kpi-value">${stat.p50 == null ? '—' : fmtNumber(stat.p50) + '<small>ms</small>'}</div><div class="kpi-meta">${stat.p50 == null ? 'nothing measured yet' : 'measured by the Hub today'}</div><span class="kpi-arrow">${icon('arrowUpRight', 14)}</span></button>
     </div>
+    ${brainCardHtml()}
     <div class="two-col overview-cols" data-s="margin-bottom:16px">
       <section class="panel" aria-label="Gateway map">
         ${panelHead('Gateway map', 'Clients, the gateway and the providers it routes to', `<div class="legend"><span>${dot('ok')} Connected</span><span>${dot('warn')} Limited</span></div>`, 'click a provider')}
@@ -238,6 +268,28 @@ function providerToggle(p) {
   return `<button type="button" class="btn btn-sm btn-primary prov-toggle" data-act="provider-toggle" data-id="${p.id}" aria-label="${label} ${esc(name)}">${label}</button>`
 }
 
+/* One-screen re-confirmation of the owner's 2026-12-23 data-terms approval.
+   Shown only when at least one of those six providers exists in this Hub and
+   is still unapproved (payload: termsReconfirmation). One click approves
+   exactly the listed providers; nothing is approved by showing this, and
+   Groq — not in that approval — is never listed. */
+function termsReconfirmHtml() {
+  const r = state.termsReconfirmation
+  if (!r || !r.show || !r.providers || !r.providers.length || ui.termsReconfirmDismissed) return ''
+  const names = r.providers.map((x) => x.name || x.id).join(', ')
+  return `<section class="panel" aria-label="Data terms re-confirmation" data-s="margin-bottom:16px">
+    <div class="panel-pad">
+      <div class="drawer-section-title"><span>Re-confirm your data-terms approval</span></div>
+      <div class="drawer-section-sub" data-s="margin-top:6px">You approved these providers for internal material on ${esc(r.provenance_date || '2026-12-23')}, but that approval is not recorded in this Hub database, so internal requests to them are being refused: <b>${esc(names)}</b>. Groq is not included — it was not in that approval. Nothing is approved until you click.</div>
+      <div class="row wrap" data-s="gap:8px;margin-top:12px">
+        <button type="button" class="btn btn-sm btn-primary" data-act="terms-reconfirm"${ui.termsReconfirmBusy ? ' disabled' : ''}>${icon('checkCircle', 13)} ${ui.termsReconfirmBusy ? 'Approving…' : 'Approve listed providers for internal material'}</button>
+        <button type="button" class="btn btn-sm" data-act="terms-reconfirm-dismiss"${ui.termsReconfirmBusy ? ' disabled' : ''}>Not now</button>
+      </div>
+      <div class="help" data-s="margin-top:8px">You can also approve or withdraw each provider individually: select it, then Configuration → Data terms.</div>
+    </div>
+  </section>`
+}
+
 function viewProviders() {
   const connected = state.providers.filter((p) => p.status === 'connected').length
   const detected = state.detectedProviders || []
@@ -295,6 +347,7 @@ function viewProviders() {
       <p class="page-sub">Connect once. Every approved model stays within reach. Select a provider to inspect, test, or configure it.</p></div>
       <div class="head-actions"><button type="button" class="btn" data-act="go" data-page="models">${icon('layers', 15)} Models</button>
       <button type="button" class="btn btn-primary" data-act="open-connect">${icon('plus', 15)} Add provider</button></div></div>
+    ${termsReconfirmHtml()}
     <div class="filter-bar">
       <div class="input-icon">${icon('search', 15)}<input class="input" id="providerSearch" placeholder="Search providers…" aria-label="Search providers" value="${esc(ui.providersQuery)}"></div>
       <div class="filter-chips" role="group" aria-label="Filter providers">

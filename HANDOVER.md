@@ -888,3 +888,42 @@ No release/feed publication or installer replacement was performed. Continue pro
 - Backup lifecycle (Technical Lead correction): `$BackupDir` is kept until finalisation fully succeeds — exe/app.asar verified in place, `Uninstall.exe` created, install marker created, essential registration written and read back. Any finalisation failure renames the new folder aside, restores the backup and prior registration, then removes the failed folder; if a restore rename fails the backup is kept and its path reported. Backup deleted only after full finalisation. Owner data/credentials/approvals/settings/database live outside `$INSTDIR` and are untouched; no Brain/routing changes.
 - Tests passed locally 2026-12-25: `tests/rc84-installer-lock.test.mjs` 16 PASS (static ordering + executable filesystem simulation: shutdown failure/Retry/Cancel, same-name-outside filter, staging failure, planted-marker folder untouched, locked swap, swap rollback, finalisation failure at uninstaller/marker/registration restoring old install+registration, data intact). Full CI gate: syntax checks OK, `tests/run.mjs` 52/52, `tests/wave8.mjs` 37/37, all 36 `tests/*.test.mjs` suites PASS. makensis compile succeeded with dummy payload + real branding assets (112,918-byte test Setup) — syntax/compile evidence only, not a shippable installer.
 - Limitations / Windows acceptance OUTSTANDING: simulation mirrors NSIS logic, does not execute NSIS/PowerShell on Windows. Not release-ready until real Windows passes: update over running tray Hub (close/install/relaunch, data intact), locked-file Retry, Cancel leaving old version working, finalisation-failure rollback. No release/feed publication made for rc.84.
+
+### RC.84 Brain honesty — prepared 2026-12-25, NOT owner-accepted
+
+- Brain architecture preserved (`src/brain.mjs` + `src/router2.js` + `src/hub2.js` wiring); deterministic routing unchanged. OFF (`brain_enabled=0`) now truly stops: learning recording (`brainOutcome`/`recordOutcome` no-op), supervision cycles (`brainEvent` gated, timer stopped), and adaptive score influence (`brainScores()` returns `{}` when off/paused, so router2 `q` is neutral/undefined; `buildCandidate` also gates on `brainEnabled===false`).
+- Voice honesty: Hub adapter executes only `health-check` (probe started) and `release-stale-lease`; every other Brain action returns `loggedOnly` and voice says logged/recommended, never executed. Mode voice is deferred until mode actions run, so `did` reflects done vs logged vs failed. State flags (backgroundHeld, paidStopped, disabledKeys) only change on executed actions.
+- Learning: failure outcomes are recorded (server attempt catch + Brain diagnosis, deduped by attempt id; 400/422 bad-request and network failures do not penalise a route), so reliability discriminates success vs failure. No per-request answer-quality signal exists, so the score is labelled **reliability score (answer quality not measured)** everywhere (`scoreKind`/`scoreLabel`, router2 `qKind`, Brain card); `qualityScore` is null until real quality samples are supplied.
+- Sensors are real or Unknown: internet is a cached (60s) DNS probe, `null` until measured (never assumed online); cooldown routes from `hub_route_state`/`provider_keys`; free remaining/reset/burn from `capacity_pools` + last-hour `usage_ledger` (unknown burn = unknown forecast). Trust sensors are `null` (not measured), not hardcoded true.
+- Modes are advisory supervision labels only (`mode_effect` in `/api/brain`, Brain card text); a mode never gates or reorders deterministic routing. The only routing influence while ON is the adaptive reliability score.
+- Dormant parts: guardrails **wired** in `hub2.order()` as a post-order assertion filter (can only drop hard-rule violators, advisory mode not used); judge **retired/not wired** (not injected, deterministic rules only); prediction **retired** (`predict()` always unavailable/retired); reflex `decideRoute` pure library only (router2 is the request path). Stated in code comments, `/api/brain` `dormant`, and the redesign Brain card.
+- Redesign Overview gained a Brain card (on/off switch via `POST /api/brain/enabled`, mode, learning success/failure counts, accurate state) fed by `brainStatus` through `redesign-data`.
+- Tests: `tests/rc84-brain.test.mjs` plus existing `tests/brain.test.mjs`/`tests/router2.test.mjs`. Not pushed/published; owner acceptance outstanding.
+
+### rc.84 recovery (terms + Cloudflare + Brain) — 2026-12-25
+
+- PR #5 merged to rc77-installer-branding-2 (merge c7ff841b). Recovery on
+  branch rc84-recovery, same rc.84, no release/feed publication.
+- Terms: approve/withdraw UI in served redesign drawer (Configuration ->
+  Data terms), real state pill, one-screen re-confirmation for Cerebras/
+  OpenRouter/Cloudflare/Google/Mistral/NVIDIA (2026-12-23 provenance, Groq
+  excluded, never silent), single-point gate in candidateStages all
+  modalities/router modes, seeding one-time migration, consent hardening
+  (API validation, reset clears approvals, base_url change suspends).
+- Cloudflare: verify-by-token-type diagnostic only, discovery pagination +
+  task filter (found vs chat counts), errors[] mapping, permission wording
+  (account-resource first, Read OR Write), connect gate = models/search +
+  1-token chat ping. Live token proof still outstanding.
+- Brain: OFF stops learning/supervision/score (deterministic routing
+  continues), voice logged/recommended never claimed executed, failure
+  learning, reliability-labelled score (quality not measured), real
+  sensors, modes advisory, guardrails wired assertion filter, judge/
+  prediction retired, Brain card in redesign.
+- Evidence: 39/39 tests/*.test.mjs suites, run.mjs 52/52, wave8 37/37,
+  rc84 terms 21, brain 9+, cloudflare 6, installer-lock 16. makensis
+  dummy-payload compile OK (195,970-byte test Setup, not shippable).
+  Served-UI screenshot blocked (headless Chrome policy); served page +
+  payload asserted in tests.
+- NOT release-ready: real Windows update over running tray Hub, locked-file
+  Retry, Cancel/rollback, six-provider live retest, Cloudflare live proof,
+  owner acceptance — all outstanding.
