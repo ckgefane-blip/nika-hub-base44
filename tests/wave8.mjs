@@ -39,7 +39,7 @@ let providersResult=await j('/api/providers');
 ok('manual Cloudflare model add leaves provider disconnected',providersResult.j.providers.some(p=>p.id==='cloudflare'&&Number(p.enabled)===0));
 ok('key never returned',!JSON.stringify(r.j).includes('test-key-123'));
 // manual add custom endpoint local
-r=await post('/api/models/manual',{provider_name:'My Local',base_url:'http://127.0.0.1:18441/v1',model_id:'mock-embed',capacity_class:'local'});
+r=await post('/api/models/manual',{provider_name:'My Local',base_url:'http://127.0.0.1:18441/v1',model_id:'mock-llama-1',capacity_class:'local'});
 ok('manual custom local add',r.j.ok===true&&r.j.model.capacity_class==='local');
 // wrong model id rejected honestly, nothing added
 r=await post('/api/models/manual',{preset_id:'groq',model_id:'does-not-exist',capacity_class:'free'});
@@ -59,7 +59,7 @@ await post('/api/providers/groq/connect',{});
 const tok=fs.readFileSync('/tmp/nika-test8/jael-ai-token.txt','utf8').trim();
 r=await j('/v1/models',{headers:{Authorization:'Bearer '+tok}});
 ok('dropdown free group has manual',r.j.groups.free.some(m=>m.id==='groq/mock-llama-1'));
-ok('dropdown local group has manual',r.j.groups.local.some(m=>m.id==='custom-my-local/mock-embed'));
+ok('dropdown local group has manual',r.j.groups.local.some(m=>m.id==='custom-my-local/mock-llama-1'));
 // overview dynamic values
 r=await j('/api/overview');
 ok('overview proposals numeric',typeof r.j.proposals==='number');

@@ -787,3 +787,10 @@ No release/feed publication or installer replacement was performed. Continue pro
 
 - The first Wave 8 run passed the Cloudflare manual-add path and confirmed the new provider remained disconnected. It also correctly showed that a local manual model is not exposed in the routing dropdown until the owner explicitly connects that local provider. The test now performs that explicit connect before asserting the local model appears.
 - Removed a stale assertion that treated any internal `not_configured` error-code handling in the active event script as a raw UI stub; current updater controls and feed behavior are covered directly by the active Settings source and API checks.
+
+
+### Wave 8 correction — use a chat-capable local fixture
+
+- The next CI run confirmed the local provider was explicitly connected, but the local model still did not appear in the Claude/chat model picker. The fixture used the model ID `mock-embed`, which the Hub correctly classifies as embeddings-only and excludes from a chat picker.
+- Updated only the local test fixture to use the mock's chat-capable `mock-llama-1` model and its matching expected Hub model ID. The Hub's modality eligibility filter is unchanged.
+- The corrected full regression gate and installer build are pending a fresh CI run. No release/feed publication or change to `main` occurred.
