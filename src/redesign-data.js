@@ -17,6 +17,7 @@
 
 const B44 = require('./base44');
 const HUB2 = require('./hub2');
+const HERO = require('./hero');
 
 /* ------------------------------------------------------------------ utils -- */
 
@@ -220,13 +221,41 @@ function buildHubData(db, port, setting) {
      chat-capable, terms-approved, within the paid ceiling, keyed models
      are offered; every excluded model carries its exact reason. */
   const ceiling = num(safe(() => setting('paid_ceiling_usd'), 0)) || 0;
+  /* Unify with the live router: run the same HUB2.order (router2 reject
+     gates incl. SUSPECT/PAID_OFF/dead/exhausted/cooled) over the raw
+     approved models for an internal exact request. A model the router
+     would reject is never offered/recommended in Playground. */
+  const routerRejected = {};
+  const routeStateById = {};
+  safe(() => {
+    for (const r of db.prepare('SELECT * FROM hub_route_state').all())
+      routeStateById[str(r.route_id)] = r;
+    const raw = db.prepare('SELECT * FROM models WHERE approved=1 AND enabled=1').all();
+    const ordered = HUB2.order(db, raw, {
+      classification: 'internal', confidentialRouting: 'local_only',
+      reqModel: 'auto:free-first', profile: 'auto:free-first', body: {},
+      est: { tokens_in: 1000, tokens_out: 512 },
+      overrides: safe(() => HERO.modelOverrides(db), {}),
+      healthOf: (mid) => safe(() => HERO.healthOf(db, mid), { status: 'unknown' }),
+      poolFor: () => null, ceilingUsd: ceiling, spentUsd: 0,
+      exactId: null, fallbackAllowed: true, brainScores: {},
+    });
+    for (const r of ordered.rejected || []) routerRejected[str(r.id)] = str(r.reason);
+    return true;
+  }, false);
   const pgReason = (m) => {
+    const rs = routeStateById[str(m.id)];
+    if (rs && /subscription/i.test(str(rs.last_error)))
+      return 'provider requires a subscription for this model (last upstream error)';
+    if (routerRejected[str(m.id)])
+      return 'router would reject this exact model: ' + routerRejected[str(m.id)];
     if (m.chatCapable === false) return 'not a chat model (' + (str(m.modality) || 'non-chat') + ')';
     if (m.providerEnabled === false) return 'provider not enabled/connected';
     if (!m.apiKeySet && m.effectiveCapacityClass !== 'local') return 'no usable API key';
     if (!m.termsApproved && m.effectiveCapacityClass !== 'local') return 'data terms not approved for internal material';
     const cls = str(m.effectiveCapacityClass) || 'paid';
-    const paidish = cls === 'paid' || (cls === 'limited_time_paid' && ((num(m.priceIn) || 0) > 0 || (num(m.priceOut) || 0) > 0));
+    const priceKnown = m.priceIn !== null && m.priceIn !== undefined || m.priceOut !== null && m.priceOut !== undefined;
+    const paidish = cls !== 'free' && cls !== 'local' && !(cls === 'limited_time_paid' && priceKnown && (num(m.priceIn) || 0) === 0 && (num(m.priceOut) || 0) === 0);
     if (paidish && ceiling <= 0) return 'paid model — paid ceiling is $0';
     if (paidish && m.priceIn === null && m.priceOut === null) return 'paid model — price unknown, fail-closed';
     if (str(m.override) === 'exclude') return 'excluded by owner routing override';
@@ -236,9 +265,13 @@ function buildHubData(db, port, setting) {
   const pgBest = {};
   for (const m of models) {
     if (pgReason(m)) continue;
-    const rank = [m.effectiveCapacityClass === 'free' || m.effectiveCapacityClass === 'local' ? 0 : 1,
+    const rs = routeStateById[str(m.id)] || {};
+    const proven = (str(m.healthProof) === 'inference' || (num(rs.ok_count) || 0) > 0) ? 0 : 1;
+    const rank = [proven,
+      m.effectiveCapacityClass === 'free' || m.effectiveCapacityClass === 'local' ? 0 : 1,
       { green: 0, unknown: 1, yellow: 2 }[str(m.health)] ?? 1,
-      -(num(m.quality) || 0), num(m.latency) === null ? 1e9 : num(m.latency)];
+      (num(rs.fail_count) || 0), -(num(m.quality) || 0),
+      num(m.latency) === null ? 1e9 : num(m.latency)];
     const cur = pgBest[str(m.provider)];
     if (!cur || rank.join('|') < cur.rank.join('|')) pgBest[str(m.provider)] = { id: str(m.id), rank };
   }

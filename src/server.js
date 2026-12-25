@@ -136,7 +136,13 @@ function reservedUsd(){const t=Date.now();
   return db.prepare('SELECT COALESCE(SUM(amount),0)s FROM paid_reservations').get().s;}
  catch{return [...paidReservations.values()].reduce((a,v)=>a+v.amount,0);}}
 function isPaidish(model){const cls=GW.effectiveClass(model);
- return cls==='paid'||(cls==='limited_time_paid'&&GW.costUsd(model,1000,1000)>0); // owner-classified limited-time credits draw at $0; known positive cost counts to ceiling
+ // Unified with router2 canBill (hub2.buildCandidate): only provably-free
+ // (free/local, or limited_time_paid with known $0 prices) cannot bill.
+ // Limited/unknown-price models can bill -> PAID_OFF at $0 ceiling, so
+ // candidateStages, exact reasons and router2 can never disagree.
+ if(cls==='free'||cls==='local')return false;
+ const priceKnown=model.price_in!==null&&model.price_in!==undefined||model.price_out!==null&&model.price_out!==undefined;
+ return !(cls==='limited_time_paid'&&priceKnown&&(model.price_in||0)===0&&(model.price_out||0)===0);
 }function paidAllowed(model,estIn=0,estOut=0){
  if(!isPaidish(model))return true;
  const ceiling=+setting('paid_ceiling_usd')||0;
@@ -355,7 +361,16 @@ async function upstreamRaw(model,opts={}){
   const buf=Buffer.from(await r.arrayBuffer());
   const text=buf.toString('utf8');
   let json=null;try{json=JSON.parse(text)}catch{}
-  if(!(r.status>=200&&r.status<300)){const msg=CF.cfErrors(json)||json?.error?.message||json?.message||text.slice(0,300)||('upstream '+r.status);
+  if(!(r.status>=200&&r.status<300)){const msg=(()=>{const cf=CF.cfErrors(json);if(cf)return cf;
+    const e=json?.error;let base=(typeof e==='string'?e:e?.message)||json?.message||'';
+    const meta=e&&typeof e==='object'?e.metadata:null;
+    let raw=meta?.raw;if(typeof raw==='string'){try{const rj=JSON.parse(raw);raw=rj?.error?.message||rj?.message||raw;}catch{}}
+    const detail=[meta?.provider_name?'via '+meta.provider_name:null,
+      e&&typeof e==='object'&&e.code?'code '+e.code:null,
+      raw&&String(raw)!==String(base)?String(raw).slice(0,300):null].filter(Boolean).join(' · ');
+    if(base&&detail&&!/provider returned error/i.test(base))return base+' ('+detail+')';
+    if(detail)return (base?base+': ':'')+detail;
+    return base||text.slice(0,300)||('upstream '+r.status);})();
    const quota=/quota|rate.?limit|insufficient|exceeded|billing|credit|balance/i.test(msg);
    // Model-incompatible 400/404/422 (live rc.27: "This model only supports
    // Interactions API" INVALID_ARGUMENT) is the MODEL's fault, not the
@@ -621,6 +636,15 @@ function exactIneligibleReason(m,classification){
  if(cd)return {code:'model_cooldown',message:'model cooling down after rate limit/failure until '+new Date(cd.until).toISOString()};
  if(H.healthStatus(db,m.id)==='red'&&H.modelOverrides(db)[m.id]!=='include')
   return {code:'health_red',message:'health red (failing checks): '+(H.healthOf(db,m.id).reason||'unknown')};
+ const rs=HUB2.routeState(db,m.id);
+ if(rs){
+  if(/subscription/i.test(String(rs.last_error||'')))
+   return {code:'subscription_required',message:'provider requires a subscription for this model (last upstream error: '+String(rs.last_error).slice(0,160)+')'};
+  if(rs.suspect)return {code:'router_suspect',message:'router SUSPECT — upstream previously rejected this model as unsupported'+(rs.last_error?': '+String(rs.last_error).slice(0,160):'')};
+  if(rs.dead)return {code:'route_dead',message:'route marked dead after upstream failures'+(rs.last_error?': '+String(rs.last_error).slice(0,160):'')};
+  if(rs.exhausted)return {code:'quota_exhausted',message:'route quota/budget exhausted'};
+  if(rs.blocked_until&&rs.blocked_until>Date.now())return {code:'pair_blocked',message:'provider/model pair temporarily blocked after failures'};
+  if(rs.cooled_until&&rs.cooled_until>Date.now())return {code:'cooled',message:'provider cooling down after rate limit until '+new Date(rs.cooled_until).toISOString()};}
  return null;}
 function candidates(reqModel,classification,profile,modality='chat',est={}){
  return candidateStages(reqModel,classification,profile,modality,est).list;}

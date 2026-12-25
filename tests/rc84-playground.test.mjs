@@ -78,5 +78,60 @@ test('OCR is non-chat; exact refusal carries exact reason', () => {
   assert.doesNotMatch(server, /is not eligible right now and no substitute/);
 });
 
+test('recommended eligibility unified with router: SUSPECT/PAID_OFF/subscription excluded, proven first', () => {
+  const HUB2 = require(path.join(ROOT, 'src/hub2.js'));
+  const { buildHubData } = require(path.join(ROOT, 'src/redesign-data.js'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nika84pg2-'));
+  const db = openDb(path.join(tmp, 't.db'));
+  HUB2.ensureSchema(db);
+  const now = new Date().toISOString();
+  for (const pid of ['google','nvidia','mistral','openrouter']) {
+    db.prepare('INSERT INTO providers VALUES(?,?,?,?,1,1,?)').run(pid, pid, 'https://example.com/v1', 'openai-compat', now);
+    db.prepare("INSERT INTO provider_keys(id,provider_id,label,secret_enc,enabled,created_at) VALUES(?,?, 'k','x',1,?)").run(pid+'-key', pid, now);
+    HUB2.approveTerms(db, pid, true, 'owner');
+  }
+  const model = (pid, up, cls, pin, pout, q) => db.prepare(
+    `INSERT INTO models(id,provider_id,upstream_id,display_name,capacity_class,context_limit,capabilities,approved,enabled,price_in,price_out,quality,source,modality,created_at)
+     VALUES(?,?,?,?,?,128000,'{}',1,1,?,?,?,'test','chat',?)`)
+    .run(pid+'/'+up, pid, up, up, cls, pin, pout, q, now);
+  model('google','models/gemini-3-flash-preview','free',0,0,99);
+  model('google','models/gemini-2.5-flash','free',0,0,80);
+  model('nvidia','bigcode/starcoder2-15b','limited_time_paid',null,null,99);
+  model('nvidia','meta/llama-3.1-8b-instruct','free',0,0,70);
+  model('mistral','codestral-2508','free',0,0,99);
+  model('mistral','mistral-small-latest','free',0,0,70);
+  model('openrouter','google/gemma-4-26b-a4b-it:free','free',0,0,99);
+  model('openrouter','meta-llama/llama-3.3-70b-instruct:free','free',0,0,70);
+  const rs = (id, pid, up, patch) => db.prepare(
+    `INSERT INTO hub_route_state(route_id,provider_id,model_id,ok_count,fail_count,suspect,last_error,updated_at)
+     VALUES(?,?,?,?,?,?,?,?)`).run(id, pid, up, patch.ok||0, patch.fail||0, patch.suspect||0, patch.err||null, now);
+  rs('google/models/gemini-3-flash-preview','google','models/gemini-3-flash-preview',{suspect:1,err:'unsupported'});
+  rs('mistral/codestral-2508','mistral','codestral-2508',{fail:1,err:'You need a subscription to access this API.'});
+  rs('openrouter/meta-llama/llama-3.3-70b-instruct:free','openrouter','meta-llama/llama-3.3-70b-instruct:free',{ok:3});
+  const data = buildHubData(db, 8317, (k) => k === 'paid_ceiling_usd' ? '0' : null);
+  const byId = Object.fromEntries(data.models.map(m => [m.id, m]));
+  assert.equal(byId['google/models/gemini-3-flash-preview'].playgroundEligible, false);
+  assert.match(byId['google/models/gemini-3-flash-preview'].playgroundReason, /SUSPECT/);
+  assert.equal(byId['google/models/gemini-2.5-flash'].playgroundRecommended, true);
+  assert.equal(byId['nvidia/bigcode/starcoder2-15b'].playgroundEligible, false);
+  assert.match(byId['nvidia/bigcode/starcoder2-15b'].playgroundReason, /PAID_OFF|paid ceiling/);
+  assert.equal(byId['nvidia/meta/llama-3.1-8b-instruct'].playgroundRecommended, true);
+  assert.equal(byId['mistral/codestral-2508'].playgroundEligible, false);
+  assert.match(byId['mistral/codestral-2508'].playgroundReason, /subscription/);
+  assert.equal(byId['mistral/mistral-small-latest'].playgroundRecommended, true);
+  // Proven (ok_count>0) beats higher-quality unproven for the ★ pick.
+  assert.equal(byId['openrouter/meta-llama/llama-3.3-70b-instruct:free'].playgroundRecommended, true);
+  assert.equal(byId['openrouter/google/gemma-4-26b-a4b-it:free'].playgroundRecommended, false);
+  db.close();
+});
+test('upstream provider error detail surfaced (OpenRouter metadata)', () => {
+  const server = read('src/server.js');
+  assert.match(server, /metadata/);
+  assert.match(server, /provider_name/);
+  assert.match(server, /provider returned error/);
+  assert.match(server, /subscription_required/);
+  assert.match(server, /router_suspect/);
+});
+
 console.log(`\n${pass} PASS, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);
