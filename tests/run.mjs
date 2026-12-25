@@ -13,8 +13,14 @@ const testData=path.join(os.tmpdir(),'nika-test');
 fs.rmSync(testData,{recursive:true,force:true});
 const env={...process.env,PORT:'18317',NIKA_DATA:testData};
 const srv=spawn(process.execPath,['src/server.js'],{cwd:path.join(path.dirname(fileURLToPath(import.meta.url)),'..'),env,stdio:'pipe'});
-await new Promise(r=>setTimeout(r,800));
-const B='http://127.0.0.1:18317';const token=fs.readFileSync(path.join(testData,'jael-ai-token.txt'),'utf8');
+const B='http://127.0.0.1:18317';
+let serverReady=false;
+for(let i=0;i<120;i++){
+ try{const ready=await fetch(B+'/healthz');if(ready.ok){serverReady=true;break;}}catch{}
+ await new Promise(r=>setTimeout(r,250));
+}
+if(!serverReady){srv.kill('SIGKILL');throw new Error('Hub did not become ready within 30 seconds; see server startup logs.');}
+const token=fs.readFileSync(path.join(testData,'jael-ai-token.txt'),'utf8');
 const j=async(p,o={})=>{const r=await fetch(B+p,o);return{r,j:await r.json().catch(()=>({}))}};
 const H={Authorization:'Bearer '+token,'Content-Type':'application/json'};
 ok('healthz',(await j('/healthz')).j.status==='ok');

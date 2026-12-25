@@ -719,3 +719,8 @@ No release/feed publication or installer replacement was performed. Continue pro
 - The Account ID is also used as a fallback when rebuilding the Cloudflare endpoint on later operations.
 - Added the dedicated Account ID field to both legacy provider-connect and manual Add Model surfaces, and wired the gateway bridge's manual Add Model payload to pass `account_id`.
 - The regression wiring test now checks the legacy surfaces and separate Account ID persistence as well as the redesigned console.
+
+### CI correction — wait for the integration server instead of a fixed startup delay
+
+- The first automated CI run stopped before any test assertions: `tests/run.mjs` read the generated Jael token after a fixed 800 ms delay, before the Hub had finished starting on the hosted runner.
+- Replaced the fixed delay with a bounded `/healthz` readiness loop (30 seconds) and a clear startup failure if the Hub does not become ready. This addresses the observed test-harness race; it does not change application startup behaviour.
