@@ -708,6 +708,7 @@ function liveData(db, port, setting) {
     stream: set('stream_responses') !== '0',
     logPrompts: set('body_capture') === '1' || set('log_prompts') === '1',
     confidentialRouting: set('confidential_routing') === 'approved_cloud' ? 'approved_cloud' : 'local_only',
+    autoLockSeconds: num(set('auto_lock_seconds')) || 0,
     requireKey: set('require_local_key') === '1',
     retention: set('activity_retention') || '30 days',
     telemetry: false, theme, healthState: health, chainDisabled: set('chain_disabled') || '[]'

@@ -105,6 +105,15 @@ function render(opts) {
   .foot{margin-top:24px;padding-top:16px;border-top:1px solid #DCE5ED;font-size:13px;color:#2A3A4A;
     display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
   .foot b{color:#0B1F33;font-weight:600}
+  .bio-btn{margin-top:12px;background:#0B1F33;color:#FFFFFF}
+  .hint-center{text-align:center;margin-top:8px}
+  .hint-center-lg{text-align:center;margin-top:12px}
+  .forgot-wrap{text-align:center;margin-top:12px}
+  .forgot-btn{width:auto;background:transparent;color:#0B1F33;text-decoration:underline;padding:4px}
+  .recovery{margin-top:12px;border-top:1px solid #DCE5ED;padding-top:16px}
+  .recovery[hidden]{display:none}
+  .rec-req{background:#0B1F33;color:#FFFFFF}
+  .field-gap{margin-top:12px}
   @media (max-width:520px){.card{padding:24px 16px 16px}}
 </style>
 </head>
@@ -145,15 +154,15 @@ function render(opts) {
     </div>
     <button type="submit" id="submit">${isSetup ? 'Create account and open NIKA Hub' : 'Sign in'}</button>
   </form>
-  ${o.biometric && !isSetup ? `<button type="button" id="biometric" style="margin-top:12px;background:#0B1F33;color:#FFFFFF">Unlock with Windows Hello</button>
-  <div class="hint" style="text-align:center;margin-top:8px">Biometric unlock is optional — your password always works.</div>` : ''}
-  ${!o.biometric && hasOwner && !isSetup ? `<div class="hint" style="text-align:center;margin-top:12px">Windows Hello unlock: sign in with your password once, then enable it from the account menu (top-right) → Windows Hello unlock. The button appears here after that.</div>` : ''}
-  ${hasOwner && !isSetup ? `<div style="text-align:center;margin-top:12px"><button type="button" id="forgot" style="width:auto;background:transparent;color:#0B1F33;text-decoration:underline;padding:4px">Forgot password? Reset locally</button></div>
-  <div id="recovery" hidden style="margin-top:12px;border-top:1px solid #DCE5ED;padding-top:16px">
+  ${o.biometric && !isSetup ? `<button type="button" id="biometric" class="bio-btn">Unlock with Windows Hello</button>
+  <div class="hint hint-center">Biometric unlock is optional — your password always works.</div>` : ''}
+  ${!o.biometric && hasOwner && !isSetup ? `<div class="hint hint-center-lg">Windows Hello unlock: sign in with your password once, then enable it from the account menu (top-right) → Windows Hello unlock. The button appears here after that.</div>` : ''}
+  ${hasOwner && !isSetup ? `<div class="forgot-wrap"><button type="button" id="forgot" class="forgot-btn">Forgot password? Reset locally</button></div>
+  <div id="recovery" class="recovery" hidden>
     <p class="hint">1. Click below — Hub writes a one-time code file on this PC.<br>2. Open that file, copy the code.<br>3. Enter code + new password. Providers, keys and data are preserved.</p>
-    <button type="button" id="recReq" style="background:#0B1F33;color:#FFFFFF">Write recovery code file</button>
+    <button type="button" id="recReq" class="rec-req">Write recovery code file</button>
     <div class="hint" id="recFile"></div>
-    <div class="field" style="margin-top:12px"><label for="recCode">Recovery code</label><input id="recCode" type="text" autocomplete="one-time-code" spellcheck="false"></div>
+    <div class="field field-gap"><label for="recCode">Recovery code</label><input id="recCode" type="text" autocomplete="one-time-code" spellcheck="false"></div>
     <div class="field"><label for="recPass">New password</label><input id="recPass" type="password" autocomplete="new-password"></div>
     <button type="button" id="recReset">Reset password and sign in</button>
   </div>` : ''}
@@ -295,7 +304,7 @@ function render(opts) {
   });
   var bio=document.getElementById('biometric');
   function b64uToBuf(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';var bin=atob(s),b=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)b[i]=bin.charCodeAt(i);return b.buffer;}
-  function bufToB64u(buf){var b=new Uint8Array(buf),s='';for(var i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+  function bufToB64u(buf){var b=new Uint8Array(buf),s='';for(var i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);return btoa(s).replace(/\\+/g,'-').replace(/\\\//g,'_').replace(/=+$/,'');}
   if(bio)bio.addEventListener('click',function(){
     hide();bio.disabled=true;bio.textContent='Waiting for Windows Hello…';
     fetch('/api/auth/biometric/options',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'})

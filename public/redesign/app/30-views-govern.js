@@ -460,7 +460,12 @@ const SETTINGS_NAV = [
 ]
 
 function ensureSettingsDraft() {
-  if (!ui.settingsDraft) ui.settingsDraft = clone(state.settings)
+  if (!ui.settingsDraft) {
+    ui.settingsDraft = clone(state.settings)
+    const secs = Number(state.settings.autoLockSeconds) || 0
+    ui.settingsDraft.autoLockUnit = secs >= 60 && secs % 60 === 0 ? 'minutes' : 'seconds'
+    ui.settingsDraft.autoLockValue = ui.settingsDraft.autoLockUnit === 'minutes' ? secs / 60 : secs
+  }
   return ui.settingsDraft
 }
 function settingsDirty() {
@@ -541,6 +546,7 @@ function viewSettings() {
       ${settingRow('Require a client token', 'Reject requests that do not present a valid client token.', switchBtn(draft.requireKey, 'setting-toggle', 'data-key="requireKey"', 'Require a client token'))}
       ${settingRow('Confidential traffic', 'Confidential material (personal, financial, health) is local-only and fails closed without a local model. Allowing it sends that material to the providers you approved; credentials (restricted) always stay local.', segHtml(draft.confidentialRouting === 'approved_cloud' ? 'approved_cloud' : 'local_only', [{ value: 'local_only', label: 'Local only' }, { value: 'approved_cloud', label: 'Approved providers' }], 'setting-seg', 'Confidential traffic', 'confidentialRouting'))}
       ${settingRow('Activity retention', 'How long request records are kept on this machine.', `<select class="select" aria-label="Activity retention" data-setting="retention">${['7 days', '30 days', '90 days', 'Until deleted'].map((o) => `<option value="${o}"${draft.retention === o ? ' selected' : ''}>${o}</option>`).join('')}</select>`)}
+      ${settingRow('Auto-lock after inactivity', 'Close the owner account session when there is no activity for this long. 0 = off. You get a warning before it locks; password or Windows Hello unlocks.', `<input class="input num mono" type="number" min="0" aria-label="Auto-lock value" data-setting="autoLockValue" value="${draft.autoLockValue}"><select class="select" aria-label="Auto-lock unit" data-setting="autoLockUnit">${[['seconds','seconds'],['minutes','minutes']].map(([v,l])=>`<option value="${v}"${draft.autoLockUnit===v?' selected':''}>${l}</option>`).join('')}</select>`)}
       ${settingRow('Telemetry', 'This build never contacts a network. Telemetry stays off and cannot be enabled.', pill('muted', 'Always off'))}
     </div>`
   } else if (ui.settingsSection === 'appearance') {

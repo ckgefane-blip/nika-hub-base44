@@ -1196,6 +1196,39 @@ document.addEventListener('click', function (e) {
     }
 
     /* settings */
+    case 'sign-out':
+      hubPost('/api/auth/logout', {}).catch(function () {}).finally(function () { location.replace('/') })
+      break
+    case 'biometric-toggle': {
+      /* Windows Hello enable/disable, wired end to end: status -> register
+         options -> platform credential -> register; remove when enabled.
+         Password sign-in always remains as fallback. */
+      const b64uToBuf = (s) => { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; const bin = atob(s); const b = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i); return b.buffer }
+      const bufToB64u = (buf) => { const b = new Uint8Array(buf); let s = ''; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') }
+      hubGet('/api/auth/biometric/status').then(function (st) {
+        if (st && st.available) {
+          return hubPost('/api/auth/biometric/remove', {}).then(function () {
+            toast('Windows Hello unlock disabled', 'Password sign-in remains available.', 'ok')
+          })
+        }
+        if (!window.PublicKeyCredential || !navigator.credentials) throw new Error('Windows Hello / passkeys are not available in this window. Password sign-in still works.')
+        return hubPost('/api/auth/biometric/register/options', {}).then(function (o) {
+          o.challenge = b64uToBuf(o.challenge)
+          o.user.id = b64uToBuf(o.user.id)
+          o.excludeCredentials = (o.excludeCredentials || []).map(function (c) { return { type: c.type, id: b64uToBuf(c.id) } })
+          return navigator.credentials.create({ publicKey: o })
+        }).then(function (cred) {
+          return hubPost('/api/auth/biometric/register', { response: {
+            id: cred.id,
+            clientDataJSON: bufToB64u(cred.response.clientDataJSON),
+            attestationObject: bufToB64u(cred.response.attestationObject),
+          } })
+        }).then(function () {
+          toast('Windows Hello unlock enabled', 'Next sign-in shows “Unlock with Windows Hello”. Your password always works too.', 'ok')
+        })
+      }).catch(function (e) { toast('Windows Hello unlock', e.message, 'err') })
+      break
+    }
     case 'settings-section':
       ui.settingsSection = el.dataset.id
       paint()
@@ -1223,6 +1256,8 @@ document.addEventListener('click', function (e) {
       body.stream_responses = d.streaming ? '1' : '0'
       body.body_capture = d.logPrompts ? '1' : '0'
       body.require_local_key = d.requireKey ? '1' : '0'
+      const alv = Number(d.autoLockValue)
+      if (isFinite(alv) && alv >= 0) body.auto_lock_seconds = String(alv === 0 ? 0 : Math.max(15, Math.min(86400, Math.round(alv * (d.autoLockUnit === 'minutes' ? 60 : 1)))))
       if (d.confidentialRouting) body.confidential_routing = text(d.confidentialRouting) === 'approved_cloud' ? 'approved_cloud' : 'local_only'
       if (d.retention) body.activity_retention = text(d.retention)
       const hubSettings = D.settings || {}
@@ -2021,5 +2056,41 @@ document.addEventListener('keydown', function (e) {
     saveSidebarWidth(SIDEBAR_DEFAULT)
   }
 })
+
+
+/* rc.92 auto-lock: owner-set idle limit (Settings -> Privacy, seconds or
+   minutes, persisted as auto_lock_seconds; 0 = off). Real user activity
+   resets the timer and pings the Hub (throttled) so the server-side session
+   idle expiry agrees. Warning toast before locking; at expiry the session
+   is closed and the sign-in page returns (password or Windows Hello). */
+;(function autoLockWatcher() {
+  const secs = Number(state.settings && state.settings.autoLockSeconds) || 0
+  if (!secs || secs < 15) return
+  let lastActivity = Date.now()
+  let lastPing = 0
+  let warned = false
+  const warnBefore = Math.min(30, Math.max(5, Math.floor(secs / 4)))
+  function activity() {
+    lastActivity = Date.now()
+    warned = false
+    if (Date.now() - lastPing > 10000) {
+      lastPing = Date.now()
+      hubPost('/api/auth/activity', {}).catch(function () {})
+    }
+  }
+  ;['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(function (ev) {
+    document.addEventListener(ev, activity, { passive: true })
+  })
+  activity()
+  setInterval(function () {
+    const idleFor = (Date.now() - lastActivity) / 1000
+    if (idleFor >= secs) {
+      hubPost('/api/auth/logout', {}).catch(function () {}).finally(function () { location.replace('/') })
+    } else if (!warned && secs - idleFor <= warnBefore) {
+      warned = true
+      toast('Auto-lock soon', 'NIKA Hub locks in ' + Math.ceil(secs - idleFor) + ' seconds without activity. Move the mouse or press a key to stay signed in.', 'warn')
+    }
+  }, 1000)
+})()
 
 boot()
