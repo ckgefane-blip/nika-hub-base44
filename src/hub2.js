@@ -18,6 +18,7 @@
 const crypto = require('crypto');
 const R2 = require('./router2');
 const GW = require('./gateway');
+const FR = require('./free-rank');
 let Brain = null;
 try { Brain = require('./brain.mjs'); } catch (e) { Brain = null; }
 
@@ -588,11 +589,17 @@ function buildCandidate(db, m, ctx) {
     privacyOk: local || termsOf(db, m.provider_id).approved_internal === 1,
     unstable: health.status === 'yellow' || health.status === 'red',
     health: health.status === 'red' ? 'unstable' : health.status,
-    q: learning && learning.samples >= 3 ? learning.score : undefined,
+    // Deterministic intelligence prior always ranks free models (not Brain
+    // learning); Brain reliability score blends in only when Brain is ON
+    // with >=3 samples. Brain OFF still stops learning/adaptive influence.
+    q: (() => { const intel = FR.intelligence(m).value;
+      return learning && learning.samples >= 3
+        ? Math.round((intel * 0.6 + learning.score * 0.4) * 1000) / 1000 : intel; })(),
     qKind: learning && learning.samples >= 3
-      ? (learning.scoreKind || 'reliability') : undefined,
+      ? 'intelligence+reliability' : 'intelligence',
     qLabel: learning && learning.samples >= 3
-      ? (learning.scoreLabel || 'reliability score (answer quality not measured)') : undefined,
+      ? 'intelligence prior + Brain reliability score'
+      : 'intelligence prior (measured quality overrides when available)',
     ok: rs ? rs.ok_count : 0, fail: rs ? rs.fail_count : 0,
     ttftMs: rs && rs.ttft_ms != null ? rs.ttft_ms
       : (health.latency_ms != null ? health.latency_ms : null),
@@ -1088,12 +1095,22 @@ function syncPendingApprovals(db) {
     const rows = db.prepare(
       "SELECT * FROM discovery_proposals WHERE status='pending' ORDER BY created_at DESC LIMIT 100").all();
     for (const r of rows) {
-      const id = notify(db, { kind: 'model_awaiting_approval',
-        title: 'A model is waiting for your approval',
-        desc: (r.display_name || r.model_id) + ' from ' + r.provider +
-          ' was discovered. Nothing is added until you approve it in Discovery.',
-        model_id: r.model_id, provider_id: r.provider, page: 'models',
-        dedupe_key: 'proposal:' + r.id });
+      const isFree = r.capacity_class === 'free'
+        || /:free$/i.test(String(r.model_id || ''))
+        || (r.price_in === 0 && r.price_out === 0);
+      const id = notify(db, isFree
+        ? { kind: 'free_model_available',
+            title: 'New free model available: ' + (r.display_name || r.model_id),
+            desc: (r.display_name || r.model_id) + ' from ' + r.provider +
+              ' is free. Connect/Add it in Discovery — nothing is added until you approve it.',
+            model_id: r.model_id, provider_id: r.provider, page: 'models',
+            dedupe_key: 'free-model:' + r.model_id }
+        : { kind: 'model_awaiting_approval',
+            title: 'A model is waiting for your approval',
+            desc: (r.display_name || r.model_id) + ' from ' + r.provider +
+              ' was discovered. Nothing is added until you approve it in Discovery.',
+            model_id: r.model_id, provider_id: r.provider, page: 'models',
+            dedupe_key: 'proposal:' + r.id });
       if (id) created++;
     }
     return { pending: rows.length, notified: created };

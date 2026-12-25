@@ -483,6 +483,8 @@ function liveData(db, port, setting) {
         : e.status),
     requested: 'auto:free-first', actual: e.model_id,
     provider: e.provider || '', capacityClass: e.capacity_class || null,
+    score: e.score !== undefined ? e.score : null,
+    freeRank: e.free_rank || null,
     health: e.health || 'unknown', latency: e.latency_ms !== undefined ? e.latency_ms : null
   }));
   const tierOrderSetting = setJson('routing_tier_order', null);

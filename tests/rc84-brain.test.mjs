@@ -109,7 +109,7 @@ test('prediction retired; dormant state honest; mode advisory', () => {
   assert.match(st.dormant.guardrails, /wired in hub2\.order/);
 });
 
-test('hub2: q neutral when Brain off, reliability-labelled when on; restricted-external rejected (router2 + guardrail assertion)', () => {
+test('hub2: q intelligence prior when Brain off (no Brain reliability), blended when on; restricted-external rejected (router2 + guardrail assertion)', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nika84-'));
   const db = openDb(path.join(tmp, 'unit.db'));
   HUB2.ensureSchema(db);
@@ -122,14 +122,17 @@ test('hub2: q neutral when Brain off, reliability-labelled when on; restricted-e
     brainScores: { 'p1:p1/free': { samples: 5, score: 0.1, scoreKind: 'reliability',
       scoreLabel: 'reliability score (answer quality not measured)' } } };
   const off = HUB2.buildCandidate(db, m, { ...ctx, brainEnabled: false });
-  assert.equal(off.q, undefined); assert.equal(off.qKind, undefined);
+  // Deterministic intelligence prior ranks free models; Brain reliability
+  // (0.1) must NOT leak in while Brain is off.
+  assert.equal(off.qKind, 'intelligence'); assert.ok(off.q > 0.1);
   const noScores = HUB2.buildCandidate(db, m, { ...ctx, brainScores: {} });
-  assert.equal(noScores.q, undefined);
+  assert.equal(noScores.q, off.q);
   const on = HUB2.buildCandidate(db, m, ctx);
-  assert.equal(on.q, 0.1); assert.equal(on.qKind, 'reliability');
-  assert.match(on.qLabel, /quality not measured/);
+  assert.ok(on.q < off.q && on.q > 0.1); // intelligence blended with Brain reliability
+  assert.equal(on.qKind, 'intelligence+reliability');
+  assert.match(on.qLabel, /intelligence prior \+ Brain reliability/);
   const scored = HUB2.R2.score(on, {}, {});
-  assert.equal(scored.qKind, 'reliability');
+  assert.equal(scored.qKind, 'intelligence+reliability');
 
   // Restricted + external (terms-approved so router2 privacy gate passes):
   // wired guardrails must still drop it — restricted never goes external.

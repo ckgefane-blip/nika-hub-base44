@@ -570,7 +570,8 @@ document.addEventListener('click', function (e) {
       } else if (id === 'n1') go('reliability')
       else if (id === 'n4') go('access')
       else if ((state.notifications.find((n) => n.id === id) || {}).kind === 'update_available') applyHubUpdate()
-      else go('overview')
+      else if (['free_model_available','model_awaiting_approval'].includes((state.notifications.find((n) => n.id === id) || {}).kind)) openDiscovery()
+      else go((state.notifications.find((n) => n.id === id) || {}).page || 'overview')
       break
     }
     case 'close-drawer':

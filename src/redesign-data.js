@@ -18,6 +18,7 @@
 const B44 = require('./base44');
 const HUB2 = require('./hub2');
 const HERO = require('./hero');
+const FR = require('./free-rank');
 
 /* ------------------------------------------------------------------ utils -- */
 
@@ -266,19 +267,32 @@ function buildHubData(db, port, setting) {
   for (const m of models) {
     if (pgReason(m)) continue;
     const rs = routeStateById[str(m.id)] || {};
-    const proven = (str(m.healthProof) === 'inference' || (num(rs.ok_count) || 0) > 0) ? 0 : 1;
-    const rank = [proven,
+    // Same free-rank algorithm as live queue/routing: intelligence first.
+    const fr = FR.rankFreeModel(
+      { upstream_id: m.name, quality: m.quality, reliability: null,
+        context: m.context, capabilities: {} },
+      { health: m.health, healthProof: m.healthProof,
+        okCount: rs.ok_count, failCount: rs.fail_count, latencyMs: m.latency });
+    m._freeRank = fr;
+    const rank = [
       m.effectiveCapacityClass === 'free' || m.effectiveCapacityClass === 'local' ? 0 : 1,
-      { green: 0, unknown: 1, yellow: 2 }[str(m.health)] ?? 1,
-      (num(rs.fail_count) || 0), -(num(m.quality) || 0),
-      num(m.latency) === null ? 1e9 : num(m.latency)];
+      -fr.score];
     const cur = pgBest[str(m.provider)];
-    if (!cur || rank.join('|') < cur.rank.join('|')) pgBest[str(m.provider)] = { id: str(m.id), rank };
+    if (!cur || rank[0] < cur.rank[0] || (rank[0] === cur.rank[0] && rank[1] < cur.rank[1]))
+      pgBest[str(m.provider)] = { id: str(m.id), rank };
   }
   const modelsOut = models.map((m) => {
     const u = usageOf(m);
     const reason = pgReason(m);
+    const rs = routeStateById[str(m.id)] || {};
+    const fr = m._freeRank || FR.rankFreeModel(
+      { upstream_id: m.name, quality: m.quality, context: m.context, capabilities: {} },
+      { health: m.health, healthProof: m.healthProof,
+        okCount: rs.ok_count, failCount: rs.fail_count, latencyMs: m.latency });
     return {
+      freeRankScore: fr.score, freeRankParts: fr.parts,
+      intelligence: fr.intelligence, intelligenceSource: fr.intelligenceSource,
+      freeRankExplain: fr.explain,
       playgroundEligible: !reason,
       playgroundReason: reason,
       playgroundRecommended: !reason && pgBest[str(m.provider)] && pgBest[str(m.provider)].id === str(m.id),
@@ -372,6 +386,7 @@ function buildHubData(db, port, setting) {
     age: num(e.age),
     reason: str(e.reason),
     requested: str(e.requested),
+    score: num(e.score), freeRank: e.freeRank || null,
     actual: modelName(e.actual), // the queue stores the model id; show its name
   }));
 

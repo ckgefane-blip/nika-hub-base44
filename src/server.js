@@ -598,9 +598,8 @@ function candidateStages(reqModel,classification,profile,modality='chat',est={})
    {profile:specific?'auto:free-first':(profile||reqModel),
    expiresFor:m=>poolFor(m.id)?.expires_at||null})
   .map(m=>({...m,expires_at:poolFor(m.id)?.expires_at||null}));
- if(isAuto){
-  const hr={green:0,unknown:1,yellow:2,red:3};
-  ranked.sort((a,b)=>(hr[H.healthStatus(db,a.id)]??1)-(hr[H.healthStatus(db,b.id)]??1));}
+ // Free-rank order stands: health/proof is already inside the score;
+ // a health-only resort would bury smarter free models (owner: 634 models).
  // Exact requested model first when it is itself primary-eligible;
  // in last-resort tier health order stands (failover walks the rest).
  const exactPrimary=!!specific&&primary.some(m=>m.id===specific);
