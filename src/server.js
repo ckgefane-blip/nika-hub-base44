@@ -2,7 +2,7 @@
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {openDb,id,now,seedDefaults,TABLES}=require('./db');const {seedCatalog,getKeyUrl,searchTerms}=require('./catalog');
 const C=require('./core');const GW=require('./gateway');const D=require('./discovery');const W=require('./wave4');const W5=require('./wave5');const AC=require('./autoclients');const PORTLIB=require('./port');const H=require('./hero');const B44=require('./base44');const REDESIGN=require('./redesign');const P567=require('./phase567');const HUB2=require('./hub2');const LIFE=require('./lifecycle');const CF=require('./cloudflare');
-const LOCAL_AUTH=require('./localauth');const AUTHPAGE=require('./authpage');
+const LOCAL_AUTH=require('./localauth');const WEBAUTHN=require('./webauthn');const AUTHPAGE=require('./authpage');
 const APP_VERSION=(()=>{try{return require('../package.json').version}catch{return 'Unknown'}})();
 const CS=require('./clientstatus');const PIN=require('./pinned');
 /* rc.60 gateway process identity: distinguishes a stale last-request
@@ -3802,6 +3802,47 @@ async function handleAuth(req,res,u){
   audit('owner','auth.login',r.account.username,'');
   send(res,200,{ok:true,username:r.account.username},{'Set-Cookie':LOCAL_AUTH.cookieHeader(r.token,LOCAL_AUTH.SESSION_MS)});
   return true;}
+ /* Optional biometric unlock (Windows Hello passkey, local only).
+    Registration/removal need a live owner session; unlock verifies a
+    WebAuthn assertion against the stored public key. Password fallback
+    above is untouched. */
+ if(p==='/api/auth/biometric/status'&&req.method==='GET'){
+  const creds=WEBAUTHN.credentials(db);
+  send(res,200,{available:creds.length>0,count:creds.length,
+   credentials:creds.map(c=>({created_at:c.created_at,last_used_at:c.last_used_at}))});return true;}
+ if(p==='/api/auth/biometric/register/options'&&req.method==='POST'){
+  const s=LOCAL_AUTH.currentSession(db,req);
+  if(!s){err(res,401,'session_required','Sign in with your password first, then enable biometric unlock.');return true;}
+  send(res,200,WEBAUTHN.registrationOptions(db,s.account));return true;}
+ if(p==='/api/auth/biometric/register'&&req.method==='POST'){
+  const s=LOCAL_AUTH.currentSession(db,req);
+  if(!s){err(res,401,'session_required','Sign in with your password first, then enable biometric unlock.');return true;}
+  const b=await body(req);
+  try{const r=WEBAUTHN.verifyRegistration(db,s.account,b.response||{});
+   audit('owner','auth.biometric_register',s.account.username,'Windows Hello passkey registered');
+   send(res,200,{ok:true,id:r.id});}
+  catch(e){err(res,400,'biometric_register_failed',e.message);}
+  return true;}
+ if(p==='/api/auth/biometric/remove'&&req.method==='POST'){
+  const s=LOCAL_AUTH.currentSession(db,req);
+  if(!s){err(res,401,'session_required','Sign in first.');return true;}
+  const n=WEBAUTHN.removeAll(db);
+  audit('owner','auth.biometric_remove',s.account.username,n+' credential(s) removed');
+  send(res,200,{ok:true,removed:n});return true;}
+ if(p==='/api/auth/biometric/options'&&req.method==='POST'){
+  const o=WEBAUTHN.authOptions(db);
+  if(!o){err(res,404,'biometric_not_enabled','Biometric unlock is not enabled on this Hub. Sign in with your password.');return true;}
+  send(res,200,o);return true;}
+ if(p==='/api/auth/biometric/login'&&req.method==='POST'){
+  const b=await body(req);
+  try{WEBAUTHN.verifyAssertion(db,b.response||{});
+   const r=LOCAL_AUTH.biometricLogin(db);
+   if(!r.ok){err(res,401,r.code,r.message);return true;}
+   audit('owner','auth.biometric_login',r.account.username,'Windows Hello unlock');
+   send(res,200,{ok:true,username:r.account.username},{'Set-Cookie':LOCAL_AUTH.cookieHeader(r.token,LOCAL_AUTH.SESSION_MS)});}
+  catch(e){audit('owner','auth.biometric_failed','owner',e.message);
+   err(res,401,'biometric_failed','Biometric unlock failed: '+e.message+' Use your password.');}
+  return true;}
  if(p==='/api/auth/logout'&&req.method==='POST'){
   const s=LOCAL_AUTH.currentSession(db,req);
   LOCAL_AUTH.logout(db,req);
@@ -3843,7 +3884,7 @@ const server=http.createServer(async(req,res)=>{const u=new URL(req.url,'http://
    res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache','Expires':'0',...W5.HEADERS,'Content-Security-Policy':authCsp});
    return res.end(AUTHPAGE.render({mode:own?'login':'setup',nonce:authNonce,version:APP_VERSION,has_owner:!!own,
     username:own?own.username:'',min_password:LOCAL_AUTH.MIN_PASSWORD,
-    locked_for_seconds:own?Math.ceil(LOCAL_AUTH.lockedFor(own)/1000):0}));}
+    locked_for_seconds:own?Math.ceil(LOCAL_AUTH.lockedFor(own)/1000):0,biometric:!!own&&WEBAUTHN.credentials(db).length>0}));}
   const nonce=crypto.randomBytes(16).toString('base64');
   const csp=W5.HEADERS['Content-Security-Policy'].replace("script-src 'self'","script-src 'self' 'nonce-"+nonce+"'").replace("style-src 'self'","style-src 'self' 'nonce-"+nonce+"'");
   res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache','Expires':'0',...W5.HEADERS,'Content-Security-Policy':csp,

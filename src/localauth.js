@@ -213,6 +213,17 @@ function login(db, opts) {
   return { ok: true, account: fresh, token };
 }
 
+/* Biometric (Windows Hello) success path: same session issuance as password
+   login, clears lockout. Caller must have verified the WebAuthn assertion. */
+function biometricLogin(db) {
+  const account = owner(db);
+  if (!account) return { ok: false, code: 'no_owner', message: 'No owner account exists yet.' };
+  const ts = new Date().toISOString();
+  db.prepare('UPDATE local_accounts SET failed_attempts=0, locked_until=NULL, last_login_at=? WHERE id=?').run(ts, account.id);
+  const fresh = db.prepare('SELECT * FROM local_accounts WHERE id=?').get(account.id);
+  return { ok: true, account: fresh, token: issueSession(db, fresh) };
+}
+
 function logout(db, req) {
   const token = sessionToken(req);
   if (token) db.prepare('DELETE FROM local_sessions WHERE token_hash=?').run(hashToken(token));
@@ -269,6 +280,6 @@ function status(db, req) {
 module.exports = {
   COOKIE, SESSION_MS, MIN_PASSWORD, MAX_FAILS,
   ensureSchema, hasOwner, owner, status, createOwner, login, logout, changePassword,
-  currentSession, sessionToken, cookieHeader, clearCookieHeader,
+  currentSession, sessionToken, cookieHeader, clearCookieHeader, biometricLogin,
   onboardingDone, setOnboarding, lockedFor,
 };

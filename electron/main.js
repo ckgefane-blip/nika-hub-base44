@@ -22,7 +22,7 @@ process.env.PORT=process.env.PORT||'8317';
 // URL is dynamic (rc.25): if 8317 is held by an older Hub in the tray or
 // another program, the core falls back to a free port and publishes it;
 // the shell must follow the real endpoint, never crash on EADDRINUSE.
-let URL='http://127.0.0.1:'+process.env.PORT;
+let URL='http://localhost:'+process.env.PORT; // localhost = secure context + WebAuthn RP ID for Windows Hello; gateway clients still use 127.0.0.1
 let win=null,tray=null,quitting=false,updateWin=null,updateWinClosedFor=null;
 if(!app.requestSingleInstanceLock()){app.quit();}
 else{
@@ -253,7 +253,7 @@ else{
     message:'NIKA Hub could not start its local gateway.',
     detail:'Reason: '+e.message+'\n\nClose the program using the port, then start NIKA Hub again. Your data is safe.',
     buttons:['OK']});quitting=true;app.quit();return;}
-  if(info&&info.url)URL=info.url;
+  if(info&&info.url)URL=info.url.replace('127.0.0.1','localhost');
   // Wait until the core answers before showing the app window.
   for(let i=0;i<50;i++){try{const r=await fetch(URL+'/healthz');if(r.ok)break;}catch{} await new Promise(r=>setTimeout(r,200));}
   createWindow();
@@ -277,7 +277,7 @@ else{
   setInterval(async ()=>{ if(quitting||restarting)return;
    try{const r=await fetch(URL+'/healthz');if(r.ok){healthFails=0;return;}throw new Error('health');}
    catch(e){healthFails++;if(healthFails>=3){restarting=true;healthFails=0;
-    try{const i2=await require('../src/server').start(+new URL(URL).port);if(i2&&i2.url)URL=i2.url;}catch(e2){console.log('restart',e2.message);}
+    try{const i2=await require('../src/server').start(+new URL(URL).port);if(i2&&i2.url)URL=i2.url.replace('127.0.0.1','localhost');}catch(e2){console.log('restart',e2.message);}
     restarting=false;}}},15000);
  });
  app.on('before-quit',()=>{quitting=true;saveState();});
