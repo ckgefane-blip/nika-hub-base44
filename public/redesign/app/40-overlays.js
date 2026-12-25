@@ -40,7 +40,7 @@ function providerDrawerHtml() {
       <div class="kv-grid">
         <div class="kv"><label>Status</label><b>${statusPill(p.status, true)}</b><span>Last checked ${esc(p.checked)}</span></div>
         <div class="kv"><label>p50 latency</label><b>${p.latency != null ? p.latency + ' ms' : '—'}</b><span>Last successful response</span></div>
-        <div class="kv"><label>Quota used</label><b>${p.quotaUsed == null ? '—' : p.quotaUsed + '%'}</b><span>${esc(p.quotaLabel)}</span></div>
+        <div class="kv"><label>Quota used</label><b>${p.quotaUsed == null ? '—' : (Math.round(p.quotaUsed * 10) / 10).toFixed(1) + '%'}</b><span>${esc(p.quotaLabel)}</span></div>
         <div class="kv"><label>Models reachable</label><b>${models.length}</b><span>${activeModels.length} with traffic today</span></div>
       </div>
       <div><div class="drawer-section-title"><span>Connection check</span><span class="sim-note">${icon('info', 11)} Live data</span></div>
