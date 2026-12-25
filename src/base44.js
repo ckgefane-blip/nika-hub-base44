@@ -594,7 +594,8 @@ function liveData(db, port, setting) {
       notifications.push({ id: n.id, kind: n.kind === 'model_vanished' || n.kind === 'update_failed' ? 'warn'
           : n.kind === 'model_live' ? 'ok' : 'info',
         rawKind: n.kind, title: n.title, desc: n.desc, read: n.read, at: n.at || '',
-        modelId: n.model_id, providerId: n.provider_id, page: n.page });
+        modelId: n.model_id, providerId: n.provider_id, page: n.page,
+        action_state: n.action_state || 'logged', action_detail: n.action_detail || '' });
   } catch {
     for (const a of q(`SELECT * FROM alerts WHERE acknowledged=0 ORDER BY at DESC LIMIT 20`))
       notifications.push({ kind: a.severity === 'error' ? 'warn' : 'info',

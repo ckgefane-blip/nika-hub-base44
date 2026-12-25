@@ -5,8 +5,8 @@ const require = createRequire(import.meta.url)
 const read = (p) => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8')
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++ }
 const pkg = JSON.parse(read('package.json'))
-ok(pkg.version === '1.0.0-rc.97', 'rc96 version')
-ok(read('electron/installer.nsi').includes('1.0.0-rc.97'), 'installer rc96')
+ok(pkg.version === '1.0.0-rc.98', 'rc96 version')
+ok(read('electron/installer.nsi').includes('1.0.0-rc.98'), 'installer rc96')
 
 /* Functional: installed-version update notice auto-vanishes, newer stays. */
 const { DatabaseSync } = require('node:sqlite')
@@ -18,14 +18,14 @@ CREATE TABLE hub_notifications(id TEXT PRIMARY KEY, kind TEXT, title TEXT, desc 
  model_id TEXT, provider_id TEXT, page TEXT, read INTEGER NOT NULL DEFAULT 0,
  dismissed INTEGER NOT NULL DEFAULT 0, dedupe_key TEXT UNIQUE, at TEXT, read_at TEXT)`)
 HUB2.notify(db, { kind: 'update_available', title: 'Update available: 1.0.0-rc.95', dedupe_key: 'update:1.0.0-rc.95' })
-HUB2.notify(db, { kind: 'update_available', title: 'Update available: 1.0.0-rc.97', dedupe_key: 'update:1.0.0-rc.97' })
+HUB2.notify(db, { kind: 'update_available', title: 'Update available: 1.0.0-rc.98', dedupe_key: 'update:1.0.0-rc.98' })
 HUB2.notify(db, { kind: 'info', title: 'Other notice', dedupe_key: 'x:1' })
 let list = HUB2.notifications(db, 50, '1.0.0-rc.96')
 ok(!list.some((x) => x.title.includes('rc.95')), 'installed rc95 notice auto-vanished')
-ok(list.some((x) => x.title.includes('rc.97')), 'newer rc97 notice kept')
+ok(list.some((x) => x.title.includes('rc.98')), 'newer rc98 notice kept')
 ok(list.some((x) => x.title === 'Other notice'), 'other notices untouched')
 ok(HUB2.versionCmp('1.0.0-rc.100', '1.0.0-rc.99') > 0, 'rc100 > rc99 numeric')
-list = HUB2.notifications(db, 50, '1.0.0-rc.97')
+list = HUB2.notifications(db, 50, '1.0.0-rc.98')
 ok(!list.some((x) => x.kind === 'update_available'), 'notice vanishes once that version installed')
 
 const server = read('src/server.js'), views = read('public/redesign/app/10-views-core.js')

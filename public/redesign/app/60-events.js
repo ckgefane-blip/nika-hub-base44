@@ -1969,7 +1969,7 @@ let updateRetryTimer = null;
 let updateProgressTimer = null;
 function refreshUpdateNotifications() {
   return hubGet('/api/notifications').then((list) => {
-    state.notifications = (list.notifications || []).map((n) => ({ id:String(n.id), kind:n.kind||'info', title:n.title||'', desc:n.desc||'', page:n.page||'', read:!!n.read }));
+    state.notifications = (list.notifications || []).map((n) => ({ id:String(n.id), kind:n.kind||'info', title:n.title||'', desc:n.desc||'', page:n.page||'', read:!!n.read, action_state:n.action_state||'logged', action_detail:n.action_detail||'' }));
   });
 }
 function checkForUpdate(manual) {
