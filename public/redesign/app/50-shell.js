@@ -116,11 +116,17 @@ function sidebarHtml() {
   if (pending) attentionParts.push(`${pending} not verified`)
   if (offline) attentionParts.push(`${offline} not connected`)
   const attentionLabel = attentionCount ? `${attentionCount} configured provider${attentionCount === 1 ? '' : 's'} need${attentionCount === 1 ? 's' : ''} attention${attentionParts.length ? ` (${attentionParts.join(', ')})` : ''}` : ''
+  const connectedLabel = connected ? `${connected} configured provider${connected === 1 ? '' : 's'} connected` : ''
+  /* Attention badge: amber/yellow while every provider is at least reachable
+     (rate limited / not verified), red once any provider is not connected. */
+  const attentionTone = offline > 0 ? 'danger' : 'warn'
+  const providerBadges = `<span class="nav-badges">${connected ? `<span class="nav-badge ok" title="${esc(connectedLabel)}" aria-label="${esc(connectedLabel)}">${connected}</span>` : ''}${attentionCount ? `<span class="nav-badge ${attentionTone}" title="${esc(attentionLabel)}" aria-label="${esc(attentionLabel)}">${attentionCount}</span>` : ''}</span>`
+  const providerTip = [connectedLabel, attentionLabel].filter(Boolean).join('; ')
   const nav = NAV_GROUPS.map((g) => {
     const open = Boolean(state.groups[g.id])
     const items = g.items
       .map(
-        (it) => { const tip = it.badge === 'providers' && attentionCount > 0 ? `${it.label} — ${attentionLabel}` : it.label; return `<button type="button" class="nav-link tip tip-right${state.page === it.page ? ' active' : ''}" data-tip="${esc(tip)}" title="${esc(tip)}" aria-label="${esc(tip)}" data-act="go" data-page="${it.page}"${state.page === it.page ? ' aria-current="page"' : ''}>${icon(it.icon, 17)}<span>${esc(it.label)}</span>${it.badge === 'providers' && attentionCount > 0 ? `<span class="nav-badge warn" title="${esc(attentionLabel)}" aria-label="${esc(attentionLabel)}">${attentionCount}</span>` : ''}</button>` },
+        (it) => { const tip = it.badge === 'providers' && providerTip ? `${it.label} — ${providerTip}` : it.label; return `<button type="button" class="nav-link tip tip-right${state.page === it.page ? ' active' : ''}" data-tip="${esc(tip)}" title="${esc(tip)}" aria-label="${esc(tip)}" data-act="go" data-page="${it.page}"${state.page === it.page ? ' aria-current="page"' : ''}>${icon(it.icon, 17)}<span>${esc(it.label)}</span>${it.badge === 'providers' && (connected > 0 || attentionCount > 0) ? providerBadges : ''}</button>` },
       )
       .join('')
     return `<div class="nav-group${open ? ' open' : ''}">
