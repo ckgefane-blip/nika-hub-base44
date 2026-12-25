@@ -450,6 +450,9 @@ document.addEventListener('click', function (e) {
         })
         .catch((e) => toast('Not marked read', e.message, 'err'))
       break
+    case 'update-check': checkForUpdate(true); break
+    case 'update-apply': applyHubUpdate(); break
+    case 'update-dismiss': dismissHubUpdate(el.dataset.version); break
     case 'note-open': {
       const id = el.dataset.id
       hubPost('/api/notifications/read', { id: id })
@@ -1660,28 +1663,62 @@ function syncFromLocation() {
 }
 
 /* ------------------------------------------------------------ update alert --
-   The bell only ever shows what the Hub recorded, and the Hub records an
-   "Update available" alert when its own update check finds a newer release.
-   Nothing asked it to check on its own, so the bell could only say it after
-   the owner pressed Check for updates in Settings. This runs that same check
-   once per console load and repaints the bell from the Hub's store. */
-function checkForUpdate() {
-  hubGet('/api/update/check')
-    .then((j) => {
-      if (!j || !j.show_in_bell) return
-      return hubGet('/api/notifications').then((list) => {
-        state.notifications = (list.notifications || []).map((n) => ({
-          id: String(n.id),
-          kind: n.kind || 'info',
-          title: n.title || '',
-          desc: n.desc || '',
-          page: n.page || '',
-          read: !!n.read,
-        }))
-        paint()
-      })
-    })
-    .catch(() => {})
+   The Hub owns the feed and notification records. The redesigned console
+   retries after local sign-in, on focus, and every six hours. */
+window.__nikaUpdateInfo = window.__nikaUpdateInfo || { status: 'checking', message: 'Checking for updates…', progress: null };
+let updateCheckSucceeded = false;
+let updateCheckTimer = null;
+let updateRetryTimer = null;
+let updateProgressTimer = null;
+function refreshUpdateNotifications() {
+  return hubGet('/api/notifications').then((list) => {
+    state.notifications = (list.notifications || []).map((n) => ({ id:String(n.id), kind:n.kind||'info', title:n.title||'', desc:n.desc||'', page:n.page||'', read:!!n.read }));
+  });
+}
+function checkForUpdate(manual) {
+  const info = window.__nikaUpdateInfo;
+  if (info.checking) return Promise.resolve(null);
+  info.checking = true;
+  if (manual) { info.status='checking'; info.message='Checking the official release feed…'; paint(); }
+  return hubGet('/api/update/check').then((j) => {
+    updateCheckSucceeded = true; Object.assign(info,j,{checking:false});
+    return refreshUpdateNotifications().then(() => { if (manual || state.page==='settings' || ui.popover==='bell') paint(); });
+  }).catch((e) => {
+    info.checking=false; info.status='check_failed'; info.message=e.message || 'Update check unavailable until the owner session is ready.';
+    if (manual) { paint(); toast('Update check failed',info.message,'err'); }
+    return null;
+  });
+}
+function scheduleUpdateChecks() {
+  if (updateCheckTimer) clearInterval(updateCheckTimer);
+  updateCheckTimer=setInterval(() => checkForUpdate(false),21600000);
+  window.addEventListener('focus',() => { if (!updateCheckSucceeded) checkForUpdate(false); });
+  document.addEventListener('visibilitychange',() => { if (!document.hidden && !updateCheckSucceeded) checkForUpdate(false); });
+  if (updateRetryTimer) clearInterval(updateRetryTimer);
+  updateRetryTimer=setInterval(() => { if (updateCheckSucceeded) clearInterval(updateRetryTimer); else checkForUpdate(false); },30000);
+}
+function pollUpdateProgress() {
+  if (updateProgressTimer) clearInterval(updateProgressTimer);
+  updateProgressTimer=setInterval(() => hubGet('/api/update/progress').then((p) => {
+    window.__nikaUpdateInfo.progress=p; const el=document.getElementById('updateProgressText');
+    if (el) el.textContent=p.message || p.phase || 'Working…';
+    if (p.phase==='error' || p.phase==='idle') clearInterval(updateProgressTimer);
+  }).catch(() => {}),900);
+}
+function applyHubUpdate() {
+  ui.popover=null; window.__nikaUpdateInfo.progress={phase:'checking',percent:0,message:'Checking update feed…'}; paint(); pollUpdateProgress();
+  hubPost('/api/update/apply',{}).then((r) => {
+    window.__nikaUpdateInfo.progress={phase:r.launched?'installing':'complete',percent:100,message:r.message||'Update downloaded and verified.'};
+    paint(); toast(r.launched?'Update installer launched':'Update downloaded and verified',r.message||'Your Hub data is preserved.','ok');
+  }).catch((e) => { window.__nikaUpdateInfo.progress={phase:'error',percent:0,message:e.message}; paint(); toast('Update not installed',e.message,'err'); });
+}
+function dismissHubUpdate(version) {
+  if (!version) return;
+  hubPost('/api/update/dismiss',{version}).then(() => {
+    state.notifications=state.notifications.filter((n) => !(n.kind==='update_available' && String(n.title).endsWith(version)));
+    window.__nikaUpdateInfo.dismissed_version=version; ui.popover=null; paint();
+    toast('Update dismissed','You can check again from Settings → General.','info');
+  }).catch((e) => toast('Update not dismissed',e.message,'err'));
 }
 
 function boot() {
@@ -1704,7 +1741,8 @@ function boot() {
   window.addEventListener('popstate', syncFromLocation)
   window.addEventListener('hashchange', syncFromLocation)
   paint({ top: true })
-  checkForUpdate()
+  checkForUpdate(false)
+  scheduleUpdateChecks()
 }
 
 /* ------------------------------------------------------------ sidebar size --
