@@ -2374,8 +2374,9 @@ route('POST','/api/connect/:presetId',async(req,res,p)=>{const b=await body(req)
    preserved_working_connection:preserved,stage:e.stage||'network',
    error:String(e.message).slice(0,300),...providerModelsDetail(preset.id),
    hint:preserved?'The provider rejected this replacement — your working connection was preserved unchanged.'
-    :e.stage==='auth'?'The provider rejected this key — check you copied the whole key from the official dashboard.'
-    :'Could not reach the provider endpoint — check connection/base URL, then Test again.'});}});
+    :e.stage==='auth'?'Cloudflare token verification failed. Confirm the API token is active and copied in full. Provider detail: '+String(e.message).slice(0,220)
+    :e.stage==='permission'?String(e.message).slice(0,500)
+    :'Could not reach the provider endpoint — check connection/base URL, then Test again. Provider detail: '+String(e.message).slice(0,220)});}});
 route('POST','/api/connect/:presetId/test',async(req,res,p)=>{
  const prov=db.prepare('SELECT * FROM providers WHERE id=?').get(p.presetId);
  if(!prov)return err(res,404,'not_found','Provider not connected yet');
