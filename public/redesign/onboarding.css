@@ -1,31 +1,39 @@
-/* NIKA Hub — first-run onboarding overlay and the local account controls.
-   Loaded after the console app and its bridge. Kept self-contained: the
-   overlay paints its own surface, so it reads correctly in light and dark
-   themes, and the only network calls are to this Hub's own local endpoints. */
-.nika-tour-scrim{position:fixed;inset:0;background:rgba(11,31,51,.66);display:grid;place-items:center;z-index:9000;padding:22px}
-.nika-tour{width:min(560px,100%);max-height:calc(100vh - 44px);overflow:auto;background:#fff;color:#0B1F33;
-  border-radius:16px;box-shadow:0 26px 70px rgba(0,0,0,.38);font:16px/1.5 Inter,system-ui,"Segoe UI",Roboto,Arial,sans-serif}
-.nika-tour-head{background:#0B1F33;color:#fff;padding:16px 22px;display:flex;align-items:center;gap:12px}
-.nika-tour-logo{display:block;height:auto}
-.nika-tour-tag{margin-left:auto;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:#fff;opacity:.8}
-.nika-tour-body{padding:22px 22px 18px}
-.nika-tour-step{margin:0 0 6px;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:#2A3A4A}
-.nika-tour h2{margin:0 0 10px;font-size:20px;line-height:1.15;color:#0B1F33;font-weight:800}
-.nika-tour-text{margin:0;font-size:16px;color:#2A3A4A}
-.nika-tour-dots{display:flex;gap:6px;margin:18px 0 0}
-.nika-tour-dots i{width:7px;height:7px;border-radius:99px;background:#C5D2DE;display:block}
-.nika-tour-dots i.on{background:#17C3AE;width:18px}
-.nika-tour-foot{display:flex;align-items:center;gap:9px;padding:14px 22px;border-top:1px solid #DCE5ED;background:#F5F8FA}
+/* NIKA Hub — first-run onboarding: full-screen branded experience.
+   Loaded after the console app and its bridge. Self-contained surface:
+   Hub Navy #0B1F33, Signal Teal #17C3AE, Cloud #F5F8FA, Inter. Skippable,
+   revisitable from the account menu ("Getting started"); state persists
+   server-side, so it never reappears after Skip/Finish. */
+.nika-tour-scrim{position:fixed;inset:0;background:#0B1F33;z-index:9000;padding:0}
+.nika-tour{width:100%;height:100%;max-height:none;overflow:auto;background:#0B1F33;color:#FFFFFF;
+  border-radius:0;box-shadow:none;display:flex;flex-direction:column;
+  font:16px/1.5 Inter,system-ui,"Segoe UI",Roboto,Arial,sans-serif}
+.nika-tour-head{background:transparent;color:#fff;padding:28px 40px 0;display:flex;align-items:center;gap:12px;
+  width:min(880px,100%);margin:0 auto}
+.nika-tour-logo{display:block;height:auto;width:190px}
+.nika-tour-tag{margin-left:auto;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:#17C3AE;font-weight:700}
+.nika-tour-body{padding:48px 40px 24px;width:min(880px,100%);margin:auto}
+.nika-tour-step{margin:0 0 14px;font-size:13px;letter-spacing:.16em;text-transform:uppercase;color:#17C3AE;font-weight:700}
+.nika-tour h2{margin:0 0 18px;font-size:clamp(30px,4.5vw,46px);line-height:1.08;color:#FFFFFF;font-weight:800;letter-spacing:-.01em}
+.nika-tour-text{margin:0;font-size:clamp(17px,2vw,20px);line-height:1.65;color:#DCE5ED;max-width:680px}
+.nika-tour-dots{display:flex;gap:8px;margin:36px 0 0}
+.nika-tour-dots i{width:9px;height:9px;border-radius:99px;background:rgba(255,255,255,.28);display:block}
+.nika-tour-dots i.on{background:#17C3AE;width:26px}
+.nika-tour-foot{display:flex;align-items:center;gap:12px;padding:24px 40px 36px;border-top:1px solid rgba(255,255,255,.14);
+  background:transparent;width:min(880px,100%);margin:0 auto}
 .nika-tour-foot .spacer{flex:1}
-.nika-btn{font:inherit;font-size:13px;font-weight:600;padding:9px 16px;border-radius:9px;border:1px solid transparent;cursor:pointer;
+.nika-btn{font:inherit;font-size:15px;font-weight:700;padding:13px 28px;border-radius:10px;border:1px solid transparent;cursor:pointer;
   background:#17C3AE;color:#0B1F33}
 .nika-btn:hover{background:#5EEAD4}
 .nika-btn:active{background:#0FA890}
-.nika-btn:focus-visible{outline:3px solid #0B1F33;outline-offset:2px}
-.nika-btn-ghost{background:#fff;border-color:#C5D2DE;color:#0B1F33}
-.nika-btn-ghost:hover{background:#F5F8FA}
-.nika-btn-link{background:none;border:0;color:#2A3A4A;text-decoration:underline;padding:8px 6px;font-size:13px}
+.nika-btn:focus-visible{outline:3px solid #FFFFFF;outline-offset:2px}
+.nika-btn-ghost{background:transparent;border-color:rgba(255,255,255,.4);color:#FFFFFF}
+.nika-btn-ghost:hover{background:rgba(255,255,255,.1)}
+.nika-btn-link{background:none;border:0;color:#DCE5ED;text-decoration:underline;padding:10px 8px;font-size:15px}
 .nika-tour-entry{display:flex;align-items:center;gap:8px;width:100%;margin:0 0 8px;padding:8px 10px;border-radius:9px;
   border:1px solid transparent;background:rgba(255,255,255,.06);color:inherit;font:inherit;font-size:13px;cursor:pointer;text-align:left}
 .nika-tour-entry:hover{background:rgba(255,255,255,.12)}
 .nika-tour-entry .dot{width:7px;height:7px;border-radius:99px;background:#17C3AE;flex:0 0 auto}
+@media (max-width:640px){
+  .nika-tour-head{padding:20px 22px 0}.nika-tour-logo{width:150px}
+  .nika-tour-body{padding:32px 22px 18px}.nika-tour-foot{padding:18px 22px 26px;flex-wrap:wrap}
+}

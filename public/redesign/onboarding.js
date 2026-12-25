@@ -24,8 +24,8 @@
     var logo = el('img', 'nika-tour-logo')
     logo.src = '/logo-dark.png'
     logo.alt = 'NIKA Hub'
-    logo.width = 148
-    logo.height = 25
+    logo.width = 190
+    logo.height = 31
     wrap.appendChild(logo)
     wrap.appendChild(el('span', 'nika-tour-tag', 'Getting started'))
     return wrap
@@ -128,6 +128,48 @@
 
   /* Sign out: the account menu's control, handled here because the local
      session — not the interface — is what has to end. */
+  function b64uToBuf(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';var bin=atob(s),b=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)b[i]=bin.charCodeAt(i);return b.buffer;}
+  function bufToB64u(buf){var b=new Uint8Array(buf),s='';for(var i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+  /* Windows Hello unlock: optional, local passkey. Enable registers a
+     platform credential (private key stays in Windows Hello); disable
+     removes the stored public key. Password sign-in always remains. */
+  document.addEventListener('click', function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest('[data-act="biometric-toggle"]') : null
+    if (!btn) return
+    e.preventDefault()
+    btn.disabled = true
+    fetch('/api/auth/biometric/status', { credentials: 'same-origin' })
+      .then(function (r) { return r.json() })
+      .then(function (st) {
+        if (st && st.available) {
+          if (!window.confirm('Disable Windows Hello unlock? Your password keeps working.')) { btn.disabled = false; return null }
+          return fetch('/api/auth/biometric/remove', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+            .then(function () { window.alert('Windows Hello unlock disabled.') })
+        }
+        if (!window.PublicKeyCredential) throw new Error('This device/browser does not support Windows Hello passkeys here. Open NIKA Hub in its app window.')
+        return fetch('/api/auth/biometric/register/options', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+          .then(function (r) { return r.json() })
+          .then(function (o) {
+            if (!o || !o.challenge) throw new Error((o && o.error && o.error.message) || 'Could not start registration.')
+            o.challenge = b64uToBuf(o.challenge)
+            o.user.id = b64uToBuf(o.user.id)
+            o.excludeCredentials = (o.excludeCredentials || []).map(function (c) { return { type: c.type, id: b64uToBuf(c.id) } })
+            return navigator.credentials.create({ publicKey: o })
+          })
+          .then(function (cred) {
+            return fetch('/api/auth/biometric/register', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ response: { id: cred.id,
+                clientDataJSON: bufToB64u(cred.response.clientDataJSON),
+                attestationObject: bufToB64u(cred.response.attestationObject),
+                transports: cred.response.getTransports ? cred.response.getTransports() : [] } }) })
+          })
+          .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error((j.error && j.error.message) || 'Registration failed.'); return j }) })
+          .then(function () { window.alert('Windows Hello unlock enabled. Next sign-in, use "Unlock with Windows Hello" — your password still works too.') })
+      })
+      .catch(function (err) { window.alert((err && err.message) || 'Windows Hello setup failed. Your password is unchanged.') })
+      .then(function () { btn.disabled = false })
+  }, false)
+
   document.addEventListener('click', function (e) {
     var btn = e.target && e.target.closest ? e.target.closest('[data-act="sign-out"]') : null
     if (!btn) return
