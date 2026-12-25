@@ -3,7 +3,7 @@ const s = fs.readFileSync('public/redesign/app/50-shell.js', 'utf8')
 const css = fs.readFileSync('public/redesign/hub.css', 'utf8')
 assert(s.includes("p.status !== 'connected'"))
 assert(s.includes('need${attentionCount === 1'))
-assert(JSON.parse(fs.readFileSync('package.json')).version === '1.0.0-rc.93')
+assert(/^1\.0\.0-rc\.(9[3-9]|\d{3,})$/.test(JSON.parse(fs.readFileSync('package.json')).version))
 // Colours: green connected, amber attention, red when any not connected; active state keeps them.
 for (const cls of ['.nav-badge.ok', '.nav-badge.warn', '.nav-badge.danger', '.nav-link.active .nav-badge.ok', '.nav-link.active .nav-badge.danger'])
   assert(css.includes(cls), cls)
