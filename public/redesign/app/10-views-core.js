@@ -291,6 +291,30 @@ function termsReconfirmHtml() {
   </section>`
 }
 
+/* rc.96: approval must not be buried. Every configured provider that is
+   not yet approved for internal material is listed here, on the Providers
+   page itself, with its own Approve button. Nothing is approved until the
+   owner clicks that provider's button; the same control also lives in
+   select provider → Configuration → Data terms. */
+function termsApprovePanelHtml() {
+  const pending = (state.providers || []).filter((p) => p.hasCredentials && !p.termsApproved)
+  if (!pending.length) return ''
+  const rows = pending.map((p) => {
+    const busy = ui.termsBusy === p.id
+    return `<div class="row wrap" data-s="gap:8px;align-items:center;justify-content:space-between;margin-top:10px">
+      <span data-s="min-width:0"><b>${esc(providerName(p.id))}</b> <span class="help">— public material only until you approve it</span></span>
+      <button type="button" class="btn btn-sm btn-primary" data-act="terms-approve" data-id="${esc(p.id)}"${busy ? ' disabled' : ''}>${icon('checkCircle', 13)} ${busy ? 'Approving…' : 'Approve ' + esc(providerName(p.id)) + ' for internal material'}</button>
+    </div>`
+  }).join('')
+  return `<section class="panel" aria-label="Approve providers for internal material" data-s="margin-bottom:16px">
+    <div class="panel-pad">
+      <div class="drawer-section-title"><span>Approve providers for internal material</span></div>
+      <div class="drawer-section-sub" data-s="margin-top:6px">These configured providers are not approved for data terms, so internal requests to them are refused. Approve each one here with its own button — nothing is approved until you click. (Same control: select the provider → Configuration → Data terms → Approve for internal material.)</div>
+      ${rows}
+    </div>
+  </section>`
+}
+
 function viewProviders() {
   const connected = state.providers.filter((p) => p.status === 'connected').length
   const detected = state.detectedProviders || []
@@ -349,6 +373,7 @@ function viewProviders() {
       <div class="head-actions"><button type="button" class="btn" data-act="go" data-page="models">${icon('layers', 15)} Models</button>
       <button type="button" class="btn btn-primary" data-act="open-connect">${icon('plus', 15)} Add provider</button></div></div>
     ${termsReconfirmHtml()}
+    ${termsApprovePanelHtml()}
     <div class="filter-bar">
       <div class="input-icon">${icon('search', 15)}<input class="input" id="providerSearch" placeholder="Search providers…" aria-label="Search providers" value="${esc(ui.providersQuery)}"></div>
       <div class="filter-chips" role="group" aria-label="Filter providers">
@@ -445,7 +470,8 @@ function viewModels() {
   const providersWithModels = Array.from(new Set(state.models.map((m) => m.provider)))
   const pendingDisc = state.discovery.filter((d) => !d.approved).length
   const includedCount = Object.values(state.modelLists || {}).filter(Boolean).length
-  const body = rows
+  const shown = rows.slice(0, ui.modelsLimit || 100)
+  const body = shown
     .map((m) => {
       const p = state.providers.find((x) => x.id === m.provider)
       const meta = p ? statusMeta(p.status) : null
@@ -478,7 +504,7 @@ function viewModels() {
     <div class="filter-bar">
       <div class="input-icon">${icon('search', 15)}<input class="input" id="modelSearch" placeholder="Search models or providers…" aria-label="Search models" value="${esc(ui.modelsQuery)}"></div>
       <select class="select" data-s="width:190px" id="modelProvider" aria-label="Filter by provider"><option value="all">All providers</option>${providersWithModels.map((id) => `<option value="${id}"${ui.modelsProvider === id ? ' selected' : ''}>${esc(providerName(id))}</option>`).join('')}</select>
-      <span class="result-count filter-spacer">${rows.length} of ${state.models.length} models</span>
+      <span class="result-count filter-spacer">Showing ${shown.length} of ${rows.length} matching (${state.models.length} total)</span>
     </div>
     ${modelsListsHtml()}
     <section class="panel" aria-label="Model list">
@@ -490,6 +516,7 @@ function viewModels() {
           ? emptyHtml('layers', 'No models yet', 'Models enter the gateway only when you approve them from Discovery or connect a provider.', `<button type="button" class="btn btn-sm btn-primary" data-act="open-connect">${icon('plus', 13)} Add provider</button>`)
           : emptyHtml('layers', 'No models match', 'Try another name or provider.', `<button type="button" class="btn btn-sm" data-act="clear-model-filters">Clear filters</button>`)
         : ''}
+      ${rows.length > shown.length ? `<div class="panel-foot"><span>Showing first ${shown.length} — search to narrow, or</span><button type="button" class="btn btn-sm" data-act="models-more">Show more models</button></div>` : ''}
       <div class="panel-foot"><span>Requested alias and answered model are always kept apart.</span><span class="sim-note">${icon('info', 11)} Live data</span></div>
     </section>
   </div>`

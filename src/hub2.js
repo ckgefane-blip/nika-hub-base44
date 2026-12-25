@@ -740,7 +740,47 @@ function notify(db, n) {
       n.model_id || null, n.provider_id || null, n.page || null, dedupe, iso());
   return id;
 }
-function notifications(db, limit) {
+/* rc.96: an "Update available" notice must vanish by itself once that
+ * version (or a newer one) is installed — the owner should never have to
+ * dismiss a notice for an update he already applied. Compare versions
+ * numerically per segment (rc.100 > rc.99), clear every update_available
+ * row at or below the running version, and leave newer notices alone. */
+function versionCmp(a, b) {
+  const seg = (v) => String(v || '').replace(/^v/, '').split(/[-.]/)
+    .map((s) => (/^\d+$/.test(s) ? Number(s) : s));
+  const pa = seg(a), pb = seg(b);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i], y = pb[i];
+    if (x === y) continue;
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    if (typeof x === 'number' && typeof y === 'number') return x - y;
+    return String(x).localeCompare(String(y));
+  }
+  return 0;
+}
+function clearInstalledUpdateNotifications(db, currentVersion) {
+  const current = currentVersion
+    || (() => { try { return require('../package.json').version; } catch { return null; } })();
+  if (!current) return 0;
+  let cleared = 0;
+  try {
+    const rows = db.prepare(`SELECT id,title,dedupe_key FROM hub_notifications
+      WHERE kind='update_available' AND dismissed=0`).all();
+    for (const r of rows) {
+      const version = String(r.dedupe_key || '').replace(/^update:/, '')
+        || String(r.title || '').replace(/^Update available:\s*/, '');
+      if (version && versionCmp(current, version) >= 0) {
+        db.prepare('UPDATE hub_notifications SET dismissed=1,read=1,read_at=? WHERE id=?')
+          .run(iso(), r.id);
+        cleared++;
+      }
+    }
+  } catch {}
+  return cleared;
+}
+function notifications(db, limit, currentVersion) {
+  clearInstalledUpdateNotifications(db, currentVersion);
   // Migrate legacy alerts + health notifications once (dedupe by key),
   // so read state persists in one store across restarts.
   try {
@@ -1042,6 +1082,7 @@ module.exports = { ensureSchema, seedTerms, termsOf, approveTerms, termsList,
   syncBuckets, upsertBucket, bucketsFor, bucketView, bucketLabel, reserve, settle,
   routeState, routeBlocked, recordSpeed, recordOutcome, persistFailure, routerStateFromDb,
   buildCandidate, order, logShadow, routerMode, notify, notifications,
+  clearInstalledUpdateNotifications, versionCmp,
   markRead, dismiss, plainTitle, startBrain, brainStatus, brainPause, brainEnabled, brainSetEnabled,
   brainEvent, brainOutcome, brainScores, diagnose, R2,
   brainSensors, refreshInternetProbe, internetProbe, BRAIN_EXECUTED_ACTIONS,

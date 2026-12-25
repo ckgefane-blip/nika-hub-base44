@@ -452,6 +452,7 @@ const ui = {
   routingStaged: null,
   taskRuleDraft: null,
   modelsShowLists: false,
+  modelsLimit: 100,
   listsMode: 'recommended',
   modelsChecking: false,
   discoveryEvidence: null,
