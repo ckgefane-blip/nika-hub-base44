@@ -36,7 +36,28 @@ file name — no version is hardcoded in the workflow.
   `build-info.txt` (version, byte size, SHA-256, commit, run URL, tool
   versions, unsigned note).
 
-**Build outcome:** _pending the first run._
+**How to fetch it:** open the run in the Actions tab and download the
+artifact, or `gh run download <run-id> -n
+nika-ai-hub-windows-installer-<version>`. Artifacts expire after 30 days; a
+`workflow_dispatch` run regenerates the same installer.
+
+**Build outcome (first push-triggered run):** success.
+- Run: [51699748514](https://github.com/ckgefane-blip/nika-hub-base44/actions/runs/51699748514)
+  — event `push`, branch `rc77-installer-branding-3`, commit `c04a87d`,
+  job `windows-installer` completed successfully in ~3 minutes.
+- Version read from `package.json`: `1.0.0-rc.70`; `makensis` wrote
+  `release/NIKA-AI-HUB-Setup-1.0.0-rc.70.exe`
+  (`Total size: 119760627 bytes`).
+- Measured: size **119,760,627 bytes**, SHA-256
+  `ca2e3d67e36397fda6b824c21275d0b958119927bd0af43b173f5509f9c82497`
+  (printed by the workflow and written into `build-info.txt` and the
+  `.sha256` file).
+- Artifact: `nika-ai-hub-windows-installer-1.0.0-rc.70`, 3 files
+  (EXE, `.sha256`, `build-info.txt`), 119,761,847 bytes zipped, id
+  `17813744477`, downloadable until 2027-01-24 (30-day retention).
+- No release, tag or manifest was created by this workflow: the newest
+  release is still `v1.0.0-rc.79` (published before this run). The build is
+  unsigned, so Windows SmartScreen warns on first run — expected.
 
 **Assets restored for this branch:** `electron/icon.ico`, `electron/icon.png`,
 `electron/header.bmp`, `electron/welcome.bmp` are referenced by
