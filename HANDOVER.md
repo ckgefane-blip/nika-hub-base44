@@ -759,3 +759,8 @@ No release/feed publication or installer replacement was performed. Continue pro
 
 - Restored `public/index.html` and `public/base44/gateway-api-live.js` to their pre-repair contents. The retired monolithic UI is not served by the current console and must remain preserved rather than being used as an implementation target.
 - The active redesigned provider-connect form has the Cloudflare Account ID input; the backend manual Add Model endpoint independently accepts `account_id`, builds the Cloudflare endpoint and persists the Account ID separately. The regression test now checks the active UI and backend contract only.
+
+### Session 2026-12-25 — updater exception terminal states
+
+- Added explicit error progress states for manifest-fetch exceptions, verified-installer file-save failures, and installer launch failures. These paths now return a meaningful error without leaving the update window/Settings poller stuck in a nonterminal phase.
+- Extended the updater wiring regression assertions for all three exception paths.

@@ -2594,7 +2594,10 @@ route('GET','/api/update/progress',async(req,res)=>send(res,200,{...updateProgre
 // and never deletes the per-user data folder; no uninstall/reinstall.
 route('POST','/api/update/apply',async(req,res)=>{
  setProgress('checking',0,'Checking update feed…',{downloaded:0,total:0,version:null});
- const chk=await W.checkUpdate(APP_VERSION,updateManifestUrl());
+ let chk;
+ try{chk=await W.checkUpdate(APP_VERSION,updateManifestUrl());}
+ catch(e){setProgress('error',0,'Update check failed: '+e.message);
+  return err(res,502,'update_check_failed','Update check failed: '+e.message);}
  if(chk.status!=='update_available'){setProgress('error',0,chk.message||'No update is available.');
   return err(res,409,'no_update',chk.message||'No update is available.');}
  if(!chk.download_url||!/^https:\/\//.test(chk.download_url)&&!/^http:\/\/(127\.0\.0\.1|localhost)/.test(chk.download_url)){setProgress('error',0,'Update manifest has no valid https download URL.');
@@ -2621,9 +2624,12 @@ route('POST','/api/update/apply',async(req,res)=>{
  if(digest.toLowerCase()!==String(chk.sha256).toLowerCase()){setProgress('error',100,'SHA-256 verification failed.');
   return err(res,502,'checksum_mismatch','Downloaded update failed SHA-256 verification. Nothing was installed.');}
  setProgress('installing',100,'Installing update '+chk.latest+' — the Hub will close and reopen…');
- const dir=path.join(DATA,'updates');fs.mkdirSync(dir,{recursive:true});
- const file=path.join(dir,'NIKA-Hub-Setup-'+String(chk.latest).replace(/[^a-zA-Z0-9._-]/g,'')+'.exe');
- fs.writeFileSync(file,buf);
+ const dir=path.join(DATA,'updates');let file;
+ try{fs.mkdirSync(dir,{recursive:true});
+  file=path.join(dir,'NIKA-Hub-Setup-'+String(chk.latest).replace(/[^a-zA-Z0-9._-]/g,'')+'.exe');
+  fs.writeFileSync(file,buf);}
+ catch(e){setProgress('error',100,'Verified installer could not be saved: '+e.message);
+  return err(res,500,'installer_save_failed','The update was verified but could not be saved: '+e.message);}
  audit('owner','update.downloaded',chk.latest+' sha256 verified');
  if(process.platform!=='win32'){
   setProgress('complete',100,'Update '+chk.latest+' downloaded and SHA-256 verified. Run Setup to install it.',{downloaded:buf.length,total:buf.length});
@@ -2680,7 +2686,8 @@ route('POST','/api/update/apply',async(req,res)=>{
    +'If procs.Count=0 Then sh.Run Chr(34)&'+q(hubExe)+'&Chr(34),1,False\r\n');
   const child=spawn('wscript.exe',['//B','//Nologo',vbs],
    {detached:true,stdio:'ignore',windowsHide:true});child.unref();
- }catch(e){return err(res,500,'launch_failed','Update downloaded and verified but the installer could not start: '+e.message);}
+ }catch(e){setProgress('error',100,'Update downloaded and verified but installer could not start: '+e.message);
+  return err(res,500,'launch_failed','Update downloaded and verified but the installer could not start: '+e.message);}
  audit('owner','update.install_launched',chk.latest);
  send(res,200,{ok:true,downloaded:true,launched:true,version:chk.latest,
   message:'Installing update '+chk.latest+' now. The Hub will close and reopen on the new version; your data, keys and settings are preserved — no delete or reinstall needed.'});});

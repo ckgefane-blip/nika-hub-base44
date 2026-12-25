@@ -24,6 +24,9 @@ assert.ok(server.includes('auth_error:!!e.auth_error')&&server.includes('failedA
 assert.ok(server.includes('model.{0,40}(not entitled|not authorized|not available|access denied)'),'model entitlement 403 is classified at model scope');
 assert.ok(server.includes("setProgress('error',0,chk.message||'No update is available.')"),'no-update response terminates progress state');
 assert.ok(server.includes("setProgress('complete',100,'Update '+chk.latest"),'non-Windows verified download completes progress state');
+assert.ok(server.includes("setProgress('error',0,'Update check failed: '+e.message)"),'update manifest fetch exceptions terminate progress');
+assert.ok(server.includes("setProgress('error',100,'Verified installer could not be saved: '+e.message)"),'installer save exceptions terminate progress');
+assert.ok(server.includes("setProgress('error',100,'Update downloaded and verified but installer could not start: '+e.message)"),'installer launch exceptions terminate progress');
 assert.ok(events.includes("p.phase==='complete'"),'progress poller stops on completion');
 assert.ok(server.includes('provider_account_id:cloudflare'),'Cloudflare Account ID persists separately from API token');
 console.log('rc82 wiring: 19 PASS, 0 FAIL');
