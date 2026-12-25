@@ -57,5 +57,5 @@ t('assistant history secret restricted',()=>
 t('findings name the part',()=>{
  const r=C.classifyRequest('internal',{tool_outputs:['awore@example.com']});
  assert.equal(r.findings[0].part,'tool_outputs');});
-t('version rc58',()=>assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT,'package.json'),'utf8')).version,'1.0.0-rc.77'));
+t('version rc58',()=>assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT,'package.json'),'utf8')).version,'1.0.0-rc.84'));
 console.log(`\n${pass} PASS, ${fail} FAIL`);process.exit(fail?1:0);

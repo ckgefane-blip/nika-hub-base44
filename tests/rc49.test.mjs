@@ -10,6 +10,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import assert from 'node:assert';
+import { signedInHome } from './local-session.mjs';
 const require = createRequire(import.meta.url);
 const ROOT = path.join(path.dirname(new URL(import.meta.url).pathname), '..');
 const HUB2 = require(path.join(ROOT, 'src/hub2.js'));
@@ -149,10 +150,9 @@ async function startHub() {
     try { const r = await fetch(`http://127.0.0.1:${hubPort}/healthz`); if (r.ok) break; } catch {}
     await new Promise(r => setTimeout(r, 250));
   }
-  const pageRes = await fetch(`http://127.0.0.1:${hubPort}/`);
-  const page = await pageRes.text();
-  consoleToken = (pageRes.headers.get('set-cookie') || '').split(';')[0];
-  return { page, log };
+  const home = await signedInHome(`http://127.0.0.1:${hubPort}`);
+  consoleToken = home.consoleCookie || home.session || '';
+  return { page: home.html, log };
 }
 async function stopHub() { if (hub) { hub.kill('SIGKILL'); hub = null; await new Promise(r => setTimeout(r, 400)); } }
 const api = async (method, p, body, headers = {}) => {

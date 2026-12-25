@@ -26,7 +26,7 @@ let URL='http://127.0.0.1:'+process.env.PORT;
 let win=null,tray=null,quitting=false,updateWin=null,updateWinClosedFor=null;
 if(!app.requestSingleInstanceLock()){app.quit();}
 else{
- app.on('second-instance',()=>{openConsole();}); // focus existing instance
+ app.on('second-instance',(e,argv)=>{if((argv||[]).includes('--quit-for-update')){quitting=true;app.quit();return;}openConsole();}); // focus existing instance; installer quit signal (rc.84) quits tray instance gracefully
  function stateFile(){return path.join(app.getPath('userData'),'window-state.json');}
  function loadState(){try{return JSON.parse(fs.readFileSync(stateFile(),'utf8'))}catch{return{width:1400,height:900}}}
  function saveState(){if(!win)return;try{fs.writeFileSync(stateFile(),JSON.stringify(win.getBounds()))}catch{}}

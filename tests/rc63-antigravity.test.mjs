@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { signedInHome } from './local-session.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -23,12 +24,12 @@ async function test(name, fn) {
 
 const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
 
-await test('version bumped to 1.0.0-rc.77 in package.json & installer.nsi', () => {
+await test('version bumped to 1.0.0-rc.84 in package.json & installer.nsi', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert.equal(pkg.version, '1.0.0-rc.77');
+  assert.equal(pkg.version, '1.0.0-rc.84');
   const nsi = read('electron/installer.nsi');
-  assert.ok(nsi.includes('!define APPVERSION "1.0.0-rc.77"'));
-  assert.ok(nsi.includes('VIProductVersion "1.0.0.77"'));
+  assert.ok(nsi.includes('!define APPVERSION "1.0.0-rc.84"'));
+  assert.ok(nsi.includes('VIProductVersion "1.0.0.84"'));
 });
 
 await test('F-01 rc64: console token HttpOnly cookie, never renderer-visible', () => {
@@ -178,9 +179,9 @@ for (let i = 0; i < 60; i++) {
 }
 const H = { Authorization: 'Bearer nika_rc63_tok_12345', 'Content-Type': 'application/json' };
 await test('live F-01 rc64: GET / sets HttpOnly cookie, token absent from HTML', async () => {
-  const r = await fetch(`http://127.0.0.1:${port}/`);
-  const html = await r.text();
-  assert.match(r.headers.get('set-cookie') || '', /nika_console=[^;]+; HttpOnly/);
+  const home = await signedInHome(`http://127.0.0.1:${port}`);
+  const html = home.html;
+  assert.match(home.page.headers.get('set-cookie') || '', /nika_console=[^;]+; HttpOnly/);
   assert.ok(!html.includes('name="nika-console-token"'));
 });
 await test('live F-09: GET /app-icon.png and /favicon.ico return 200', async () => {

@@ -2,20 +2,28 @@
 // fetch the same-origin page, extract the injected console token, send it
 // as X-NIKA-Console-Token. Send header 'x-nika-no-console-auth: 1' to opt
 // out (negative auth tests); the marker is stripped before sending.
+//
+// rc.77: '/' no longer hands a console token to a signed-out request — it
+// serves the branded splash and the owner sign-in instead. local-session.mjs
+// creates the local owner account and reads '/' as that owner, so nothing
+// about the app's gate is bypassed.
+import { signedInHome } from './local-session.mjs';
+
 const rawFetch = globalThis.fetch.bind(globalThis);
 const tokenByOrigin = new Map();
+
 async function consoleToken(origin) {
   if (!tokenByOrigin.has(origin)) {
     tokenByOrigin.set(origin, (async () => {
       try {
-        const r = await rawFetch(origin + '/'); await r.text();
-        const c = (r.headers.get('set-cookie') || '').split(';')[0];
-        return c.startsWith('nika_console=') ? c : null;
+        const home = await signedInHome(origin, rawFetch);
+        return home.consoleCookie || home.session;
       } catch { return null; }
     })());
   }
   return tokenByOrigin.get(origin);
 }
+
 globalThis.fetch = async (input, init = {}) => {
   try {
     const url = typeof input === 'string' ? input : input?.url || '';
