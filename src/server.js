@@ -1539,7 +1539,7 @@ route('POST','/api/models/manual',async(req,res)=>{const b=await body(req);
  if(b.preset_id){preset=db.prepare('SELECT * FROM catalog_presets WHERE id=?').get(b.preset_id);
   if(!preset)return err(res,404,'not_found','Unknown provider preset');
   providerId=preset.id;providerName=preset.name;baseUrl=presetBaseUrl(preset,b.base_url,b.account_id);
-  if(!baseUrl)return err(res,400,'base_url_required','This provider gives each account its own endpoint — paste the base URL from your provider dashboard.');}
+  if(!baseUrl)return err(res,400,'base_url_required',preset.id==='cloudflare'?'Cloudflare requires its Account ID in the dedicated Account ID field.':'This provider gives each account its own endpoint — paste the base URL from your provider dashboard.');}
  else{baseUrl=String(b.base_url||'').trim();providerName=String(b.provider_name||'').trim();
   if(!baseUrl||!/^https?:\/\//.test(baseUrl))return err(res,400,'base_url_required','Enter the custom endpoint base URL, e.g. https://api.example.com/v1 or http://127.0.0.1:1234/v1 for local.');
   if(!providerName)return err(res,400,'provider_name_required','Name this custom provider.');
