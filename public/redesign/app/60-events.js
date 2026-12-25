@@ -453,6 +453,17 @@ document.addEventListener('click', function (e) {
     case 'update-check': checkForUpdate(true); break
     case 'update-apply': applyHubUpdate(); break
     case 'update-dismiss': dismissHubUpdate(el.dataset.version); break
+    case 'update-feed-save':
+    case 'update-feed-default': {
+      const useDefault = act === 'update-feed-default';
+      const manifest_url = useDefault ? '' : String(document.getElementById('updateFeedUrl')?.value || '').trim();
+      if (!useDefault && !manifest_url) { toast('Feed URL required', 'Enter an HTTPS update manifest URL, or choose the built-in feed.', 'err'); break; }
+      hubPost('/api/update/settings', { manifest_url }).then((r) => {
+        toast('Update feed saved', r.message || 'Checking the selected feed…', 'ok');
+        checkForUpdate(true);
+      }).catch((err) => toast('Update feed not saved', err.message, 'err'));
+      break
+    }
     case 'note-open': {
       const id = el.dataset.id
       hubPost('/api/notifications/read', { id: id })

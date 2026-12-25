@@ -724,3 +724,8 @@ No release/feed publication or installer replacement was performed. Continue pro
 
 - The first automated CI run stopped before any test assertions: `tests/run.mjs` read the generated Jael token after a fixed 800 ms delay, before the Hub had finished starting on the hosted runner.
 - Replaced the fixed delay with a bounded `/healthz` readiness loop (30 seconds) and a clear startup failure if the Hub does not become ready. This addresses the observed test-harness race; it does not change application startup behaviour.
+
+### Session 2026-12-25 — restore the update feed setting
+
+- Added the update manifest URL field to Settings → General, with Save feed URL and Use built-in feed actions. Both call the existing `POST /api/update/settings` route; saving then immediately rechecks the selected feed.
+- Extended the wiring regression test to cover feed display, save, and reset controls.

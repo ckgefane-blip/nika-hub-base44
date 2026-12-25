@@ -12,6 +12,8 @@ const legacy=read('public/index.html');
 const bridge=read('public/base44/gateway-api-live.js');
 assert.ok(views.includes('Application updates'),'Settings contains updater controls');
 assert.ok(views.includes('data-act="update-check"')&&views.includes('data-act="update-apply"'),'Settings exposes check/apply actions');
+assert.ok(views.includes('id="updateFeedUrl"')&&views.includes('data-act="update-feed-save"')&&views.includes('data-act="update-feed-default"'),'Settings exposes feed URL save/reset controls');
+assert.ok(events.includes("hubPost('/api/update/settings', { manifest_url })"),'feed controls persist through update settings API');
 assert.ok(shell.includes("n.kind === 'update_available'")&&shell.includes('data-act="update-dismiss"')&&shell.includes('data-act="update-apply"'),'bell exposes update actions');
 assert.ok(events.includes('21600000'),'console schedules six-hour update checks');
 assert.ok(events.includes("hubPost('/api/update/apply',{})")&&events.includes("hubPost('/api/update/dismiss',{version})"),'console uses update API routes');
@@ -25,4 +27,4 @@ assert.ok(server.includes('model.{0,40}(not entitled|not authorized|not availabl
 assert.ok(server.includes('provider_account_id:cloudflare'),'Cloudflare Account ID persists separately from API token');
 assert.ok(legacy.includes('id="am-account-id"')&&legacy.includes('id="ma-account-id"')&&legacy.includes('account_id:document.getElementById'),'both legacy connect/manual forms expose and submit Account ID');
 assert.ok(bridge.includes('account_id:input.accountId||undefined'),'gateway bridge passes Account ID when manually adding a model');
-console.log('rc82 wiring: 14 PASS, 0 FAIL');
+console.log('rc82 wiring: 16 PASS, 0 FAIL');
