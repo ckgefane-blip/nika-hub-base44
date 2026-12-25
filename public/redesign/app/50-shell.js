@@ -6,6 +6,8 @@ function viewForPage() {
       return viewProviders()
     case 'models':
       return viewModels()
+    case 'playground':
+      return viewPlayground()
     case 'routing':
       return viewRouting()
     case 'traffic':
@@ -52,6 +54,13 @@ function notificationsHtml() {
     ? state.notifications
         .map((n) => {
           const warn = n.kind === 'warn'
+          if (n.kind === 'update_available') {
+            const version = String(n.title || '').replace(/^Update available:\s*/, '')
+            return `<div class="note-item${n.read ? ' read' : ''}"><span class="note-ico info">${icon('download',13)}</span><span data-s="min-width:0;flex:1"><span class="note-title">${esc(n.title)}</span><span class="note-desc">${esc(n.desc)}</span><span class="row wrap" data-s="gap:6px;margin-top:8px"><button type="button" class="btn btn-xs btn-primary" data-act="update-apply">Update now</button><button type="button" class="btn btn-xs" data-act="update-dismiss" data-version="${esc(version)}">Dismiss</button></span></span></div>`
+          }
+          if (n.kind === 'free_model_available') {
+            return `<div class="note-item${n.read ? ' read' : ''}"><span class="note-ico info">${icon('sparkles',13)}</span><span data-s="min-width:0;flex:1"><span class="note-title">${esc(n.title)}</span><span class="note-desc">${esc(n.desc)}</span><span class="row wrap" data-s="gap:6px;margin-top:8px"><button type="button" class="btn btn-xs btn-primary" data-act="note-open" data-id="${n.id}">Connect / Add</button></span></span></div>`
+          }
           return `<button type="button" class="note-item${n.read ? ' read' : ''}" data-act="note-open" data-id="${n.id}"><span class="note-ico ${warn ? 'warn' : 'info'}">${icon(warn ? 'alert' : 'info', 13)}</span>
             <span data-s="min-width:0;flex:1"><span class="note-title">${!n.read ? '<span class="unread" aria-hidden="true"></span>' : ''}${esc(n.title)}</span><span class="note-desc">${esc(n.desc)}</span></span></button>`
         })
@@ -75,18 +84,32 @@ function avatarPopoverHtml() {
     <button type="button" class="pop-item" data-act="open-profile">${icon('users', 15)} Profile</button>
     <button type="button" class="pop-item" data-act="go" data-page="settings">${icon('gear', 15)} Settings</button>
     <button type="button" class="pop-item" data-act="open-guide">${icon('book', 15)} User guide</button>
+    <button type="button" class="pop-item" data-act="open-tour">${icon('checkCircle', 15)} Getting started</button>
     <button type="button" class="pop-item" data-act="open-about">${icon('info', 15)} About NIKA Hub</button>
     <div class="pop-sep"></div>
+    <button type="button" class="pop-item" data-act="sign-out">${icon('lock', 15)} Sign out</button>
     <div class="pop-note">Local session on this machine · no cloud account</div>
   </div>`
 }
 
 function sidebarHtml() {
+  const attentionCount = state.providers.filter((p) => p.status !== 'connected').length
   const connected = state.providers.filter((p) => p.status === 'connected').length
   const limited = state.providers.filter((p) => p.status === 'rate_limited').length
-  const attentionCount = state.providers.filter((p) => p.status !== 'connected').length
   /* "Online" only when a provider is actually connected and answering. */
   const online = limited === 0 && connected > 0
+  /* The footer card states the same counts the Providers page draws, so the
+     four buckets always add up to the configured total. */
+  const pending = state.providers.filter((p) => p.status === 'connection_pending' || p.status === 'not_verified' || p.status === 'configured').length
+  const offline = Math.max(0, state.providers.length - connected - limited - pending)
+  const gwStats = [
+    `${state.providers.length} configured`,
+    `${connected} connected`,
+    `${limited} rate limited`,
+    `${pending} not verified`,
+    `${offline} not connected`,
+    `${state.models.length} models`,
+  ].join(' · ')
   const nav = NAV_GROUPS.map((g) => {
     const open = Boolean(state.groups[g.id])
     const items = g.items
@@ -113,11 +136,13 @@ function sidebarHtml() {
     </nav>
     <div class="side-foot">
       <div class="gw-card" aria-label="Gateway status">
-        <div class="gw-top">${dot(connected === 0 ? '' : online ? 'ok' : 'warn', true)}<span class="gw-title">${connected === 0 ? 'No provider connected' : online ? 'Gateway online' : 'Limited — Auto working'}</span><span class="gw-ver">${window.__HUB_VERSION__ || ''}</span></div>
+        <div class="gw-top">${dot(connected === 0 ? '' : online ? 'ok' : 'warn')}<span class="gw-title">${connected === 0 ? 'No provider connected' : online ? 'Gateway online' : 'Limited — Auto working'}</span>${window.__HUB_VERSION__ ? `<span class="gw-ver">v${esc(window.__HUB_VERSION__)}</span>` : ''}</div>
+        <div class="gw-detail">${esc(gwStats)}</div>
         <div class="gw-url"><span>http://127.0.0.1:${esc(state.settings.port || '8317')}</span><button type="button" aria-label="Copy gateway address" title="Copy gateway address" data-act="copy-gateway">${icon('copy', 13)}</button></div>
       </div>
       <button type="button" class="side-gear tip tip-right${state.page === 'settings' ? ' active' : ''}" data-tip="Settings" aria-label="Settings" data-act="go" data-page="settings">${icon('gear', 22)}</button>
     </div>
+    <div class="sb-resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" tabindex="0" title="Drag to resize · double-click to reset"></div>
   </aside>
   <div class="scrim${state.mobileNav ? ' on' : ''}" data-act="close-mobile" aria-hidden="true"></div>`
 }

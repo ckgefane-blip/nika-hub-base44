@@ -16,6 +16,9 @@
  */
 
 const B44 = require('./base44');
+const HUB2 = require('./hub2');
+const HERO = require('./hero');
+const FR = require('./free-rank');
 
 /* ------------------------------------------------------------------ utils -- */
 
@@ -168,8 +171,30 @@ function buildHubData(db, port, setting) {
       quotaLabel: preset ? preset.subtitle : (str(p.capacityNote) || 'Unknown'),
       checked: str(p.checked) || 'Never checked',
       note: str(p.statusReason),
+      /* Data-terms consent, exactly as recorded: approved only by the
+         owner's explicit action in the Data terms control. */
+      terms: {
+        approved: !!(p.terms && p.terms.approved),
+        approvedAt: (p.terms && p.terms.approvedAt) || null,
+        approvedBy: (p.terms && p.terms.approvedBy) || null,
+        notes: str(p.terms && p.terms.notes),
+        termsClass: str(p.termsClass) || 'unknown',
+        needsReconfirm: !!(p.terms && p.terms.needsReconfirm)
+          || str(p.termsClass) === 'needs_reconfirm',
+        allowedClasses: p.terms && p.terms.approved ? ['public', 'internal'] : ['public'],
+      },
+      termsApproved: !!(p.terms && p.terms.approved),
     };
   });
+
+  /* One-screen re-confirmation of the owner's 2026-12-23 approval: listed
+     only when at least one of those six providers exists here and is still
+     unapproved. Groq was not in that approval and is never listed.
+     Building this payload approves nothing. */
+  const termsReconfirmation = safe(() => HUB2.termsReconfirmation(db), null) || {
+    show: false, provenance_date: HUB2.TERMS_RECONFIRM.provenanceDate,
+    providers: [], excluded: HUB2.TERMS_RECONFIRM.excluded.map((x) => ({ ...x })),
+  };
 
   /* ----- models: approved models, with the real 'today' usage per model ----- */
   /* rangeFactors below is 1 for every range, so these numbers are exactly what
@@ -193,9 +218,87 @@ function buildHubData(db, port, setting) {
     .filter((a) => str(a.target) === str(name) && str(a.alias))
     .map((a) => str(a.alias));
 
+  /* Playground exact-model eligibility (internal classification): only
+     chat-capable, terms-approved, within the paid ceiling, keyed models
+     are offered; every excluded model carries its exact reason. */
+  const ceiling = num(safe(() => setting('paid_ceiling_usd'), 0)) || 0;
+  /* Unify with the live router: run the same HUB2.order (router2 reject
+     gates incl. SUSPECT/PAID_OFF/dead/exhausted/cooled) over the raw
+     approved models for an internal exact request. A model the router
+     would reject is never offered/recommended in Playground. */
+  const routerRejected = {};
+  const routeStateById = {};
+  safe(() => {
+    for (const r of db.prepare('SELECT * FROM hub_route_state').all())
+      routeStateById[str(r.route_id)] = r;
+    const raw = db.prepare('SELECT * FROM models WHERE approved=1 AND enabled=1').all();
+    const ordered = HUB2.order(db, raw, {
+      classification: 'internal', confidentialRouting: 'local_only',
+      reqModel: 'auto:free-first', profile: 'auto:free-first', body: {},
+      est: { tokens_in: 1000, tokens_out: 512 },
+      overrides: safe(() => HERO.modelOverrides(db), {}),
+      healthOf: (mid) => safe(() => HERO.healthOf(db, mid), { status: 'unknown' }),
+      poolFor: () => null, ceilingUsd: ceiling, spentUsd: 0,
+      exactId: null, fallbackAllowed: true, brainScores: {},
+    });
+    for (const r of ordered.rejected || []) routerRejected[str(r.id)] = str(r.reason);
+    return true;
+  }, false);
+  const pgReason = (m) => {
+    const rs = routeStateById[str(m.id)];
+    if (rs && /subscription/i.test(str(rs.last_error)))
+      return 'provider requires a subscription for this model (last upstream error)';
+    if (routerRejected[str(m.id)])
+      return 'router would reject this exact model: ' + routerRejected[str(m.id)];
+    if (m.chatCapable === false) return 'not a chat model (' + (str(m.modality) || 'non-chat') + ')';
+    if (m.providerEnabled === false) return 'provider not enabled/connected';
+    if (!m.apiKeySet && m.effectiveCapacityClass !== 'local') return 'no usable API key';
+    if (!m.termsApproved && m.effectiveCapacityClass !== 'local') return 'data terms not approved for internal material';
+    const cls = str(m.effectiveCapacityClass) || 'paid';
+    const priceKnown = m.priceIn !== null && m.priceIn !== undefined || m.priceOut !== null && m.priceOut !== undefined;
+    const paidish = cls !== 'free' && cls !== 'local' && !(cls === 'limited_time_paid' && priceKnown && (num(m.priceIn) || 0) === 0 && (num(m.priceOut) || 0) === 0);
+    if (paidish && ceiling <= 0) return 'paid model — paid ceiling is $0';
+    if (paidish && m.priceIn === null && m.priceOut === null) return 'paid model — price unknown, fail-closed';
+    if (str(m.override) === 'exclude') return 'excluded by owner routing override';
+    if (str(m.health) === 'red') return 'health red (failing checks)';
+    return null;
+  };
+  const pgBest = {};
+  for (const m of models) {
+    if (pgReason(m)) continue;
+    const rs = routeStateById[str(m.id)] || {};
+    // Same free-rank algorithm as live queue/routing: intelligence first.
+    const fr = FR.rankFreeModel(
+      { upstream_id: m.name, quality: m.quality, reliability: null,
+        context: m.context, capabilities: {} },
+      { health: m.health, healthProof: m.healthProof,
+        okCount: rs.ok_count, failCount: rs.fail_count, latencyMs: m.latency });
+    m._freeRank = fr;
+    const rank = [
+      m.effectiveCapacityClass === 'free' || m.effectiveCapacityClass === 'local' ? 0 : 1,
+      -fr.score];
+    const cur = pgBest[str(m.provider)];
+    if (!cur || rank[0] < cur.rank[0] || (rank[0] === cur.rank[0] && rank[1] < cur.rank[1]))
+      pgBest[str(m.provider)] = { id: str(m.id), rank };
+  }
   const modelsOut = models.map((m) => {
     const u = usageOf(m);
+    const reason = pgReason(m);
+    const rs = routeStateById[str(m.id)] || {};
+    const fr = m._freeRank || FR.rankFreeModel(
+      { upstream_id: m.name, quality: m.quality, context: m.context, capabilities: {} },
+      { health: m.health, healthProof: m.healthProof,
+        okCount: rs.ok_count, failCount: rs.fail_count, latencyMs: m.latency });
     return {
+      freeRankScore: fr.score, freeRankParts: fr.parts,
+      intelligence: fr.intelligence, intelligenceSource: fr.intelligenceSource,
+      freeRankExplain: fr.explain,
+      playgroundEligible: !reason,
+      playgroundReason: reason,
+      playgroundRecommended: !reason && pgBest[str(m.provider)] && pgBest[str(m.provider)].id === str(m.id),
+      capacityClass: str(m.effectiveCapacityClass) || null,
+      modality: str(m.modality) || null,
+      id: str(m.id),
       name: str(m.name),
       provider: str(m.provider),
       context: num(m.context),
@@ -207,6 +310,10 @@ function buildHubData(db, port, setting) {
       tokens: u ? num(u.tokens) : 0,
       cost: u ? num(u.cost) : 0,
       aliases: aliasesFor(m.name),
+      /* Model-level verification travels with the model: only a real request
+         that succeeded sets proof 'inference' (see hero.js healthStatus). */
+      health: str(m.health) || 'unknown',
+      healthProof: m.healthProof ? str(m.healthProof) : null,
       privacy: m.privacy === null || m.privacy === undefined ? null : str(m.privacy),
     };
   });
@@ -279,6 +386,7 @@ function buildHubData(db, port, setting) {
     age: num(e.age),
     reason: str(e.reason),
     requested: str(e.requested),
+    score: num(e.score), freeRank: e.freeRank || null,
     actual: modelName(e.actual), // the queue stores the model id; show its name
   }));
 
@@ -492,6 +600,8 @@ function buildHubData(db, port, setting) {
     language: languageName(L.language),
     logLevel: str(liveSettings.logLevel) || 'Unknown',
     density: str(L.density) || 'comfortable',
+    /* the owner's sidebar width, stored by /api/settings */
+    sidebarWidth: num(liveSettings.sidebarWidth) || 0,
     healthInterval: str(L.healthInterval),
     lastRestart: '', // the live-data layer exposes no restart timestamp
   };
@@ -519,10 +629,45 @@ function buildHubData(db, port, setting) {
     budget: num(L.budgets && L.budgets.monthlyUsd),
   };
 
+  /* Brain card payload: real brainStatus, or honest Unknown/off shape.
+   * Mode is advisory; score is reliability (quality not measured). */
+  const brainRaw = safe(() => require('./hub2').brainStatus(db), null);
+  const brain = brainRaw ? {
+    available: !!brainRaw.available,
+    enabled: !!brainRaw.enabled,
+    paused: !!brainRaw.paused,
+    mode: str(brainRaw.mode) || 'UNKNOWN',
+    modeDescription: str(brainRaw.mode_description),
+    modeEffect: str(brainRaw.mode_effect),
+    scoreLabel: str(brainRaw.score_label) || 'reliability score (answer quality not measured)',
+    learning: {
+      totalOutcomes: num(brainRaw.learning && brainRaw.learning.totalOutcomes) || 0,
+      successes: num(brainRaw.learning && brainRaw.learning.successes) || 0,
+      failures: num(brainRaw.learning && brainRaw.learning.failures) || 0,
+      routes: num(brainRaw.learning && brainRaw.learning.routes) || 0,
+      qualitySamples: num(brainRaw.learning && brainRaw.learning.qualitySamples) || 0,
+      recording: !!(brainRaw.learning && brainRaw.learning.recording),
+      adaptive: !!(brainRaw.learning && brainRaw.learning.adaptive),
+    },
+    voice: arr(brainRaw.voice).slice(0, 3).map((v) => ({
+      level: str(v.level), what: str(v.what), did: str(v.did), at: str(v.at),
+    })),
+    dormant: brainRaw.dormant || null,
+  } : {
+    available: false, enabled: false, paused: false, mode: 'UNKNOWN',
+    modeDescription: 'Brain status unavailable.', modeEffect: 'advisory',
+    scoreLabel: 'reliability score (answer quality not measured)',
+    learning: { totalOutcomes: 0, successes: 0, failures: 0, routes: 0,
+      qualitySamples: 0, recording: false, adaptive: false },
+    voice: [], dormant: null,
+  };
+
   return {
+    brain,
     stats: totals,
     catalog,
     seedProviders,
+    termsReconfirmation,
     /* Catalogue entries with no provider record: available/detected only,
        each with its own explicit Connect control. */
     detectedProviders: arr(L.detected).map((d) => ({

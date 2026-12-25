@@ -12,6 +12,7 @@ const PAGE_META = {
   overview: { title: 'Overview', eyebrow: 'Workspace' },
   providers: { title: 'Providers', eyebrow: 'Gateway' },
   models: { title: 'Models', eyebrow: 'Gateway' },
+  playground: { title: 'Playground', eyebrow: 'Gateway' },
   routing: { title: 'Routing', eyebrow: 'Gateway' },
   traffic: { title: 'Live traffic', eyebrow: 'Observe' },
   insights: { title: 'Insights', eyebrow: 'Observe' },
@@ -33,6 +34,7 @@ const NAV_GROUPS = [
     items: [
       { page: 'providers', label: 'Providers', icon: 'plug', badge: 'providers' },
       { page: 'models', label: 'Models', icon: 'layers' },
+      { page: 'playground', label: 'Playground', icon: 'flask' },
       { page: 'routing', label: 'Routing', icon: 'branch' },
     ],
   },
@@ -323,16 +325,30 @@ function initialsOf(name) {
   return initials || 'JD'
 }
 
+/* The sidebar is the owner's to size: wide enough to read the navigation,
+   never so wide that the content loses its room. */
+const SIDEBAR_MIN = 200
+const SIDEBAR_MAX = 420
+const SIDEBAR_DEFAULT = 280
+
+function clampSidebarWidth(w) {
+  const n = Math.round(Number(w))
+  if (!isFinite(n) || n <= 0) return SIDEBAR_DEFAULT
+  return Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, n))
+}
+
 function initState() {
   return {
     page: 'overview',
     profile: Object.assign({ name: 'Owner', role: 'This machine', avatar: '' }, D.profile || {}),
     theme: 'dark',
     collapsed: false,
+    sidebarW: clampSidebarWidth(D.settings && D.settings.sidebarWidth),
     mobileNav: false,
     groups: { gateway: true, observe: false, improve: false, govern: false },
     range: 'today',
     providers: clone(D.seedProviders),
+    termsReconfirmation: clone(D.termsReconfirmation || { show: false, provenance_date: '2026-12-23', providers: [], excluded: [] }),
     detectedProviders: clone(D.detectedProviders || []),
     models: clone(D.models),
     discovery: clone(D.discovery),
@@ -349,6 +365,7 @@ function initState() {
     clientTokens: {},
     clientLastRequest: {},
     routing: defaultRouting(),
+    brain: clone(D.brain || null),
     customClients: [],
     modelLists: {},
   }
@@ -367,6 +384,7 @@ function loadState() {
          the new default; a choice made from here on sticks. */
       theme: saved.themeVersion === 2 ? (saved.theme || base.theme) : (saved.theme === 'dark' ? 'dark' : base.theme),
       collapsed: Boolean(saved.collapsed),
+      sidebarW: saved.sidebarW ? clampSidebarWidth(saved.sidebarW) : base.sidebarW,
       groups: { ...base.groups, ...(saved.groups || {}) },
       range: saved.range || base.range,
       profile: { ...base.profile, avatar: (saved.profile && saved.profile.avatar) || base.profile.avatar },
@@ -382,6 +400,7 @@ function persist() {
       theme: state.theme,
       themeVersion: 2,
       collapsed: state.collapsed,
+      sidebarW: state.sidebarW,
       groups: state.groups,
       range: state.range,
       profile: { avatar: state.profile && state.profile.avatar },
@@ -421,6 +440,9 @@ const ui = {
   clientSnippet: 'curl',
   providerTesting: false,
   providerTestResult: null,
+  termsBusy: null,
+  termsReconfirmBusy: false,
+  termsReconfirmDismissed: false,
   providerTestTimer: null,
   ruleDraft: null,
   ruleExpanded: null,
@@ -445,6 +467,10 @@ const ui = {
      first paint; null means the Hub has not stated it yet. */
   policy: { on429: null, on5xx: null, timeout: null },
   testerQuery: '',
+  playgroundModel: '',
+  playgroundPrompt: 'Hello',
+  playgroundBusy: false,
+  playgroundResult: null,
   testerResult: null,
   connect: null,
   discoverySel: [],
@@ -632,6 +658,8 @@ function applyTheme() {
   document.documentElement.dataset.theme = resolved
   document.documentElement.style.colorScheme = resolved
   document.documentElement.dataset.density = state.settings && state.settings.density === 'compact' ? 'compact' : 'comfortable'
+  /* The shell's rail width. Collapsed keeps its own 64px override in hub.css. */
+  document.documentElement.style.setProperty('--sb', clampSidebarWidth(state.sidebarW) + 'px')
 }
 
 function toggleTheme() {

@@ -1237,7 +1237,6 @@
     "Spent this month": "Израсходовано в этом месяце",
     "Standalone HTML": "Автономный HTML",
     "Standard": "Стандартный",
-    "Standard traffic": "Стандартный трафик",
     "State": "Состояние",
     "Status": "Статус",
     "Status endpoints only — a health check never spends inference tokens.": "Только конечные точки состояния — при проверке работоспособности жетоны вывода никогда не расходуются.",

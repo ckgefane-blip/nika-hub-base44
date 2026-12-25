@@ -29,18 +29,17 @@ Date: 2026-12-24 · branch `rc77-installer-branding`
 | | |
 |---|---|
 | File | `NIKA-AI-HUB-Setup-1.0.0-rc.77.exe` |
-| Size | 120,106,146 bytes |
-| SHA-256 | `be74c422c3ad884bd01bb8ea6c94beb055add7b9ac049938f57427a248dc67f8` |
+| Size and SHA-256 | published in this release's `update-manifest.json`, measured from the published file itself (never typed) |
 | PE FileVersion / ProductVersion | `1.0.0.77` |
 | OriginalFilename | `NIKA-AI-HUB-Setup-1.0.0-rc.77.exe` |
 | Packaged app version | `1.0.0-rc.77` |
-| Build | `electron-builder --win dir` payload (370,584 KB) + `makensis` 3.08 |
-| Signing | **unsigned** — no Authenticode certificate exists in this environment, so SmartScreen will warn |
+| Build | `electron-builder --win dir` payload + `makensis` on `electron/installer.nsi`, by the `release-windows-installer` workflow |
+| Signing | **unsigned** — no Authenticode certificate exists, so SmartScreen will warn |
 
 The installer embeds the complete Electron 45.8.2 runtime (Node 24.24.0 inside,
-which is what `node:sqlite` needs) and the packaged `resources/app.asar`
-(1,039,254 bytes). Nothing is downloaded at install time: the NSIS script embeds
-the payload with `File /r` and compiles no download plugin.
+which is what `node:sqlite` needs) and the packaged `resources/app.asar`.
+Nothing is downloaded at install time: the NSIS script embeds the payload with
+`File /r` and compiles no download plugin.
 
 ## Owner data
 
@@ -51,8 +50,16 @@ setting, and uninstalling leaves that data folder in place.
 
 ## Update feed
 
-`release/update-manifest.json` is produced by
-`node scripts/release-manifest.mjs --exe <installer> --url <public https URL>`
-and is the only input the in-app update check needs. The Hub verifies the
-downloaded file's SHA-256 and size against it, and installs only on the owner's
-explicit action (bell → Update now), never silently.
+This release's manifest is published at
+
+    https://github.com/ckgefane-blip/nika-hub-base44/releases/latest/download/update-manifest.json
+
+and the installer it points at is
+`.../releases/download/v1.0.0-rc.77/NIKA-AI-HUB-Setup-1.0.0-rc.77.exe`.
+The manifest is produced by
+`node scripts/release-manifest.mjs --exe <installer> --url <public https URL>`,
+so its `sha256` and `size` are measured from the published file. It is the only
+input the in-app update check needs: the Hub verifies the downloaded file's
+SHA-256 and size against it, and installs only on the owner's explicit action
+(bell → Update now), never silently. `releases/latest` keeps the feed URL
+stable, so a later release moves the feed without re-configuring anything.

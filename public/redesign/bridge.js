@@ -62,6 +62,11 @@
       api('POST', '/api/notifications/read', {}).catch(failed)
     } else if (act === 'note-open' && id) {
       api('POST', '/api/notifications/read', { id: id }).catch(failed)
+    } else if (act === 'brain-toggle') {
+      var enable = el.dataset.enabled !== '1'
+      api('POST', '/api/brain/enabled', { enabled: enable })
+        .then(function () { window.location.reload() })
+        .catch(failed)
     } else if (act === 'set-theme' && el.dataset.value) {
       api('POST', '/api/settings', { theme: el.dataset.value }).catch(failed)
     }
