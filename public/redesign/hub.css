@@ -551,9 +551,32 @@ p {
   background: var(--accent-line);
   color: var(--accent-ink);
 }
-.nav-badge.warn {
+.nav-badges {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+.nav-badges .nav-badge {
+  margin-left: 0;
+}
+.nav-badge.ok,
+.nav-link.active .nav-badge.ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+  box-shadow: inset 0 0 0 1px var(--ok-line);
+}
+.nav-badge.warn,
+.nav-link.active .nav-badge.warn {
   background: var(--warn-soft);
   color: var(--warn);
+  box-shadow: inset 0 0 0 1px var(--warn-line);
+}
+.nav-badge.danger,
+.nav-link.active .nav-badge.danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger-line);
 }
 
 .side-foot {
@@ -697,12 +720,16 @@ p {
   padding: 9px 0;
   gap: 0;
 }
-.app-shell.collapsed .nav-link span:not(.nav-badge) {
+.app-shell.collapsed .nav-link span:not(.nav-badge):not(.nav-badges) {
   display: none;
 }
-.app-shell.collapsed .nav-badge {
+.app-shell.collapsed .nav-badges {
   position: absolute;
   margin: -19px 0 0 19px;
+}
+.app-shell.collapsed .nav-badge {
+  position: static;
+  margin: 0;
   min-width: 20px;
   height: 18px;
   font-size: var(--fs-caption);
@@ -4750,12 +4777,16 @@ tr:focus-within .row-actions,
     padding: 7px 10px;
     gap: 10px;
   }
-  .app-shell.collapsed .nav-link span:not(.nav-badge) {
+  .app-shell.collapsed .nav-link span:not(.nav-badge):not(.nav-badges) {
     display: inline;
+  }
+  .app-shell.collapsed .nav-badges {
+    position: static;
+    margin: 0 0 0 auto;
   }
   .app-shell.collapsed .nav-badge {
     position: static;
-    margin: 0 0 0 auto;
+    margin: 0;
     min-width: 18px;
     height: 17px;
     font-size: var(--fs-caption);
