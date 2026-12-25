@@ -1,6 +1,6 @@
 {
   "name": "nika-ai-hub",
-  "version": "1.0.0-rc.88",
+  "version": "1.0.0-rc.89",
   "private": true,
   "description": "NIKA Hub \u2014 private gateway for Jael",
   "main": "electron/main.js",

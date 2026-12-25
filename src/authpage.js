@@ -63,7 +63,8 @@ function render(opts) {
   .logo{display:block;height:auto}
   /* ---- splash ---- */
   #splash{position:fixed;inset:0;background:#0B1F33;display:grid;place-items:center;
-    transition:opacity .35s ease;z-index:10}
+    transition:opacity .35s ease;z-index:10;animation:splashTimeout .4s ease 2.4s forwards}
+  @keyframes splashTimeout{to{opacity:0;visibility:hidden;pointer-events:none}}
   #splash.gone{opacity:0;pointer-events:none}
   .splash-inner{display:grid;justify-items:center;gap:24px}
   .splash-rule{width:136px;height:3px;border-radius:99px;background:rgba(255,255,255,.16);overflow:hidden}
