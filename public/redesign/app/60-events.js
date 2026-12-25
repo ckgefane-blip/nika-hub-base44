@@ -1689,9 +1689,11 @@ function checkForUpdate(manual) {
   if (manual) { info.status='checking'; info.message='Checking the official release feed…'; paint(); }
   return hubGet('/api/update/check').then((j) => {
     updateCheckSucceeded = true; Object.assign(info,j,{checking:false});
+    const statusEl=document.getElementById('updateStatusText'); if(statusEl)statusEl.textContent=info.message||info.status;
     return refreshUpdateNotifications().then(() => { if (manual || state.page==='settings' || ui.popover==='bell') paint(); });
   }).catch((e) => {
     info.checking=false; info.status='check_failed'; info.message=e.message || 'Update check unavailable until the owner session is ready.';
+    const statusEl=document.getElementById('updateStatusText'); if(statusEl)statusEl.textContent=info.message;
     if (manual) { paint(); toast('Update check failed',info.message,'err'); }
     return null;
   });
@@ -1709,6 +1711,7 @@ function pollUpdateProgress() {
   updateProgressTimer=setInterval(() => hubGet('/api/update/progress').then((p) => {
     window.__nikaUpdateInfo.progress=p; const el=document.getElementById('updateProgressText');
     if (el) el.textContent=p.message || p.phase || 'Working…';
+    const statusEl=document.getElementById('updateStatusText'); if(statusEl)statusEl.textContent=p.message||p.phase||'Working…';
     if (p.phase==='error' || p.phase==='idle') clearInterval(updateProgressTimer);
   }).catch(() => {}),900);
 }

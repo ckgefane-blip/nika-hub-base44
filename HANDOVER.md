@@ -704,3 +704,11 @@ No release/feed publication or installer replacement was performed. Continue pro
 - A generic 403 can also rotate to another stored key before moving to the next model. Explicit invalid/expired credential responses still rotate keys and skip the affected provider for that request.
 - Extended `tests/rc62.test.mjs` with a Groq-style 500 failover case and a regression asserting that a generic NVIDIA model-entitlement 403 is reported as a provider failure, not a credential failure.
 - These changes are committed but the regression suite has not yet been executed in this environment. No release/feed publication occurred.
+
+### Session 2026-12-25 — provider entitlement scope and automated CI checks
+
+- Upstream 403 messages explicitly identifying a model entitlement/access restriction are now classified as model-incompatible, not provider credential failures. This prevents a model-specific NVIDIA 403 from poisoning provider-wide health.
+- Settings now refreshes its update status text after manual/background checks and while install progress is polled.
+- Added `tests/rc82-integration-wiring.test.mjs` to guard updater controls, bell actions, Cloudflare Account ID wiring, and provider 403 classification.
+- Updated the build-only GitHub Actions workflow to run `tests/run.mjs`, the provider lifecycle suite, and every `tests/*.test.mjs` suite before compiling the installer. This workflow remains build-only and does not publish a release or update feed.
+- The new CI test gate has not yet completed. Owner-machine Windows installation and real vendor credentials remain unavailable in this environment.

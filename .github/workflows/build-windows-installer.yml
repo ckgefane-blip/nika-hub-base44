@@ -54,6 +54,17 @@ jobs:
         with:
           node-version: '24'
 
+      - name: Run application regression suites
+        run: |
+          set -euo pipefail
+          node tests/run.mjs
+          node tests/provider-connection-lifecycle.test.mjs
+          for test in tests/*.test.mjs; do
+            echo "::group::${test}"
+            node "${test}"
+            echo "::endgroup::"
+          done
+
       - name: Install NSIS
         run: |
           set -euo pipefail

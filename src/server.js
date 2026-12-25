@@ -354,8 +354,8 @@ async function upstreamRaw(model,opts={}){
    // Model-incompatible 400/404/422 (live rc.27: "This model only supports
    // Interactions API" INVALID_ARGUMENT) is the MODEL's fault, not the
    // user's: fail over to the next queued candidate and demote this model.
-   const modelBad=/only supports|not supported for|unsupported model|does not support|interactions api|invalid model|model not found|no such model|unknown model|not a chat model/i.test(msg)
-    &&[400,404,422].includes(r.status);
+   const modelBad=/only supports|not supported for|unsupported model|does not support|interactions api|invalid model|model not found|no such model|unknown model|not a chat model|model.{0,40}(not entitled|not authorized|not available|access denied)/i.test(msg)
+    &&[400,403,404,422].includes(r.status);
    const ra=r.headers.get('retry-after')||r.headers.get('x-ratelimit-reset-requests')||r.headers.get('x-ratelimit-reset');
    const bodyDelay=(text.match(/retryDelay"?\s*[:=]\s*"?([0-9.]+)s/i)||text.match(/retry in ([0-9.]+)\s*s/i)||[])[1];
    throw Object.assign(new Error(msg),{status:r.status,
