@@ -164,9 +164,9 @@ function statusMeta(status) {
     case 'connecting':
       return { label: 'Connecting', short: 'Connecting', tone: 'warn' }
     case 'failed':
-      return { label: 'Connection failed', short: 'Failed', tone: 'warn' }
+      return { label: 'Connection failed', short: 'Failed', tone: 'err' }
     case 'disconnected':
-      return { label: 'Disconnected', short: 'Disconnected', tone: 'muted' }
+      return { label: 'Disconnected', short: 'Disconnected', tone: 'err' }
     default:
       return { label: 'Not connected', short: 'Not connected', tone: 'muted' }
   }

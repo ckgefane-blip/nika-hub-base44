@@ -41,7 +41,7 @@ function brainCardHtml() {
       : 'Off — no learning, no supervision, no adaptive score'
   const voice = (b.voice || [])[0]
   return `<section class="panel" aria-label="NIKA Brain" data-s="margin-bottom:16px">
-    ${panelHead('NIKA Brain', 'Advisory supervision + reliability learning. Deterministic routing decides every request; the mode label changes nothing by itself.', pill(on && !b.paused ? 'ok' : 'muted', on ? (b.paused ? 'Paused' : 'On') : 'Off'))}
+    ${panelHead('NIKA Brain', 'Advisory supervision + reliability learning. Deterministic routing decides every request; the mode label changes nothing by itself.', pill(on && !b.paused ? 'ok' : b.paused && on ? 'warn' : 'err', on ? (b.paused ? 'Paused' : 'On') : 'Off'))}
     <div class="panel-pad">
       <div class="setting-row"><div><div class="setting-row-label">${esc(stateText)}</div>
       <div class="setting-row-desc">Mode: ${esc(b.mode || 'UNKNOWN')}${b.modeDescription ? ' — ' + esc(b.modeDescription) : ''}</div>
@@ -262,11 +262,11 @@ function providerToggle(p) {
   const st = p.status || p.state || 'not_configured'
   const name = providerName(p.id)
   if (st === 'connected' || st === 'rate_limited')
-    return `<button type="button" class="btn btn-sm prov-toggle" data-act="provider-toggle" data-id="${p.id}" aria-label="Disconnect ${esc(name)}">Disconnect</button>`
+    return `<button type="button" class="btn btn-sm btn-off prov-toggle" data-act="provider-toggle" data-id="${p.id}" aria-label="Disconnect ${esc(name)}">Disconnect</button>`
   if (st === 'connecting')
     return `<button type="button" class="btn btn-sm prov-toggle" data-act="provider-toggle" data-id="${p.id}" disabled aria-label="Connecting ${esc(name)}">Connecting…</button>`
   const label = st === 'failed' ? 'Retry' : 'Connect'
-  return `<button type="button" class="btn btn-sm btn-primary prov-toggle" data-act="provider-toggle" data-id="${p.id}" aria-label="${label} ${esc(name)}">${label}</button>`
+  return `<button type="button" class="btn btn-sm btn-on prov-toggle" data-act="provider-toggle" data-id="${p.id}" aria-label="${label} ${esc(name)}">${label}</button>`
 }
 
 /* One-screen re-confirmation of the owner's 2026-12-23 data-terms approval.
@@ -317,9 +317,9 @@ function termsApprovePanelHtml() {
 
 function billingPanelHtml(){
  const rows=(state.providers||[]).filter(p=>p.hasCredentials).map(p=>`<div class="row wrap" data-s="gap:8px;align-items:center;justify-content:space-between;margin-top:10px">
-  <span><b>${esc(providerName(p.id))}</b> <span class="help">Billing ${p.billingOn?'ON':'OFF'}${p.billingConfirmedNoBilling?' · no-billing confirmed':''}</span></span>
-  <span><button type="button" class="btn btn-sm" data-act="billing-toggle" data-id="${esc(p.id)}" data-on="${p.billingOn?'0':'1'}">${p.billingOn?'Turn billing OFF':'Turn billing ON'}</button>
-  <button type="button" class="btn btn-sm" data-act="billing-confirm" data-id="${esc(p.id)}">${p.billingConfirmedNoBilling?'Withdraw no-billing confirmation':'Confirm no billing on this account'}</button></span></div>`).join('')
+  <span><b>${esc(providerName(p.id))}</b> <span class="help">Billing <span class="${p.billingOn?'onoff-on':'onoff-off'}">${p.billingOn?'ON':'OFF'}</span>${p.billingConfirmedNoBilling?' · no-billing confirmed':''}</span></span>
+  <span class="row" data-s="gap:8px;align-items:center"><span class="${p.billingOn?'onoff-on':'onoff-off'}">${p.billingOn?'ON':'OFF'}</span><button type="button" role="switch" aria-checked="${p.billingOn?'true':'false'}" aria-label="Billing for ${esc(providerName(p.id))}" class="switch${p.billingOn?' on':''}" data-act="billing-toggle" data-id="${esc(p.id)}" data-on="${p.billingOn?'0':'1'}"><span></span></button><button type="button" class="btn btn-sm ${p.billingOn?'btn-off':'btn-on'}" data-act="billing-toggle" data-id="${esc(p.id)}" data-on="${p.billingOn?'0':'1'}">${p.billingOn?'Turn billing OFF':'Turn billing ON'}</button>
+  <button type="button" class="btn btn-sm btn-neutral" data-act="billing-confirm" data-id="${esc(p.id)}">${p.billingConfirmedNoBilling?'Withdraw no-billing confirmation':'Confirm no billing on this account'}</button></span></div>`).join('')
  if(!rows)return ''
  return `<section class="panel" aria-label="Provider billing switches" data-s="margin-bottom:16px"><div class="panel-pad">
   <div class="drawer-section-title"><span>Billing switches — you decide, never auto</span></div>
@@ -673,7 +673,7 @@ function rtAdvancedHtml() {
   const ceilingOpts = PAID_CEILINGS.map((v) => `<option value="${v}"${Number(r.ceiling) === v ? ' selected' : ''}>${v ? '$' + v + ' / month' : 'No paid spend'}</option>`).join('')
   const profileOpts = [{ value: 'local-first', label: 'Local-first' }, { value: 'remote-first', label: 'Remote-first' }, { value: 'custom', label: 'Custom' }]
   return `<section class="panel" aria-label="Advanced routing">
-    ${panelHead('Advanced routing', 'Off until you turn it on. Every feature is opt-in and only applied when you press Apply.', pill(r.master ? 'ok' : 'muted', r.master ? 'On' : 'Off'))}
+    ${panelHead('Advanced routing', 'Off until you turn it on. Every feature is opt-in and only applied when you press Apply.', pill(r.master ? 'ok' : 'err', r.master ? 'On' : 'Off'))}
     <div class="panel-pad" data-s="padding-top:4px;padding-bottom:8px">
       <div class="setting-row"><div><div class="setting-row-label">Enable advanced routing</div><div class="setting-row-desc">The master switch. Off keeps every setting on this page but uses none of it.</div></div>${switchBtn(Boolean(r.master), 'rt-master', '', 'Enable advanced routing')}</div>
       <div class="rt-group-label">Features</div>
@@ -732,7 +732,7 @@ function rtTaskRulesHtml() {
     )
     .join('')
   return `<section class="panel" aria-label="Task rules">
-    ${panelHead('Task rules', 'Each kind of work goes to the model you pick. Private work never leaves your machine.', `<span class="row" data-s="gap:10px">${pill(r.features.tasks ? 'ok' : 'muted', r.features.tasks ? 'On' : 'Off')}<button type="button" class="btn btn-sm" data-act="rt-rule-new">${icon('plus', 14)} New task rule</button></span>`)}
+    ${panelHead('Task rules', 'Each kind of work goes to the model you pick. Private work never leaves your machine.', `<span class="row" data-s="gap:10px">${pill(r.features.tasks ? 'ok' : 'err', r.features.tasks ? 'On' : 'Off')}<button type="button" class="btn btn-sm" data-act="rt-rule-new">${icon('plus', 14)} New task rule</button></span>`)}
     ${editor}
     <div>${rows || emptyHtml('filter', 'No task rules', 'Add a rule to send code, long documents or private work to a specific model.', `<button type="button" class="btn btn-sm btn-primary" data-act="rt-rule-new">${icon('plus', 14)} New task rule</button>`)}</div>
   </section>`
@@ -752,7 +752,7 @@ function rtAgentsHtml() {
     )
     .join('')
   return `<section class="panel" aria-label="Per-agent settings">
-    ${panelHead('Per-agent settings', 'Agents are auto-detected, not auto-connected. Configure each individually; each gets its own profile and paid-route access.', pill(r.features.agents ? 'ok' : 'muted', r.features.agents ? 'On' : 'Off'))}
+    ${panelHead('Per-agent settings', 'Agents are auto-detected, not auto-connected. Configure each individually; each gets its own profile and paid-route access.', pill(r.features.agents ? 'ok' : 'err', r.features.agents ? 'On' : 'Off'))}
     <div>${rows}</div>
     <div class="panel-foot"><span>${locked ? 'Set a paid ceiling above $0 to unlock paid routes for any agent.' : 'Paid access follows the monthly ceiling set above.'}</span></div>
   </section>`

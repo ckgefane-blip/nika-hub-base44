@@ -1090,13 +1090,15 @@ p {
   box-shadow: 0 1px 2px rgba(11, 31, 51, 0.09);
 }
 
+/* STANDARD RULE (owner, across the board): On = green, Off = red.
+   Applies to every switch/toggle/checkbox and On/Off label in the Hub. */
 .switch {
   width: 34px;
   height: 20px;
   padding: 2px;
   border-radius: 999px;
-  background: var(--surface-3);
-  border: 1px solid var(--line-strong);
+  background: var(--status-error);
+  border: 1px solid var(--status-error);
   transition: background 0.16s, border-color 0.16s;
   flex: 0 0 auto;
 }
@@ -1110,8 +1112,8 @@ p {
   transition: transform 0.16s ease, background 0.16s;
 }
 .switch.on {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--status-healthy);
+  border-color: var(--status-healthy);
 }
 .switch.on span {
   transform: translateX(14px);
@@ -1219,7 +1221,7 @@ p {
 }
 .check-row input {
   margin: 2px 0 0;
-  accent-color: var(--accent);
+  accent-color: var(--status-healthy);
   width: 15px;
   height: 15px;
 }
@@ -4570,7 +4572,7 @@ tr:focus-within .row-actions,
 }
 .choose-row input {
   margin-top: 2px;
-  accent-color: var(--accent);
+  accent-color: var(--status-healthy);
   width: 15px;
   height: 15px;
 }
@@ -5224,9 +5226,9 @@ tr:focus-within .row-actions,
   height: 18px;
   flex: 0 0 auto;
   border-radius: 5px;
-  border: 1.5px solid var(--line-strong);
-  background: var(--surface);
-  color: var(--on-accent);
+  border: 1.5px solid var(--status-error);
+  background: color-mix(in srgb, var(--status-error) 14%, var(--surface));
+  color: #fff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -5234,8 +5236,8 @@ tr:focus-within .row-actions,
   cursor: pointer;
 }
 .rt-check.on {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--status-healthy);
+  border-color: var(--status-healthy);
 }
 .rt-editor {
   padding: 14px 18px;
@@ -5527,3 +5529,15 @@ tr:focus-within .row-actions,
 .panel-head .panel-sub {
   padding-left: 14px;
 }
+
+/* On = green, Off = red (standard rule) */
+.onoff-on{color:var(--status-healthy);font-weight:700}
+.onoff-off{color:var(--status-error);font-weight:700}
+input[type="checkbox"]:not(:checked){outline:1.5px solid var(--status-error);outline-offset:0;border-radius:3px}
+
+/* ON/OFF action buttons: turn ON = green, turn OFF = red */
+.btn-on{background:var(--status-healthy)!important;border-color:var(--status-healthy)!important;color:#fff!important}
+.btn-off{background:var(--status-error)!important;border-color:var(--status-error)!important;color:#fff!important}
+
+/* Confirm-no-billing: third neutral colour, distinct from ON green / OFF red */
+.btn-neutral{background:var(--surface-3)!important;border:1px dashed var(--line-strong)!important;color:var(--muted)!important}

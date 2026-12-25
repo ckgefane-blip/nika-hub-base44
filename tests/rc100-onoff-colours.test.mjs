@@ -1,0 +1,17 @@
+import fs from 'node:fs';import assert from 'node:assert';
+const read=p=>fs.readFileSync(p,'utf8');let n=0;const ok=(c,m)=>{assert.ok(c,m);n++;console.log('PASS',m)};
+ok(JSON.parse(read('package.json')).version==='1.0.0-rc.100','rc100 version');
+ok(read('electron/installer.nsi').includes('1.0.0-rc.100'),'installer rc100');
+const css=read('public/redesign/hub.css');
+ok(/\.switch \{[^}]*background: var\(--status-error\)/.test(css),'switch Off red');
+ok(/\.switch\.on \{[^}]*background: var\(--status-healthy\)/.test(css),'switch On green');
+ok(css.includes('.onoff-on')&&css.includes('.onoff-off'),'on/off label classes');
+ok(/\.rt-check\.on \{[^}]*--status-healthy/.test(css),'checkbox On green');
+const core=read('public/redesign/app/10-views-core.js');
+ok(core.includes('role="switch"')&&core.includes('billing-toggle')&&core.includes('onoff-off'),'billing real switch + red OFF');
+ok(!core.includes("? 'On' : 'Off')")||core.includes("'err'"),'Off pills red not muted');
+ok(read('public/base44/app.css').includes('.sw{width:36px;height:20px;border-radius:99px;background:var(--red)'),'legacy switch Off red');
+ok(core.includes('btn-off')&&core.includes('btn-on')&&core.includes('Turn billing OFF')&&core.includes('Turn billing ON'),'billing ON green / OFF red buttons');
+ok(css.includes('.btn-on')&&css.includes('.btn-off'),'on/off button classes');
+ok(core.includes('btn-neutral')&&core.includes('billing-confirm'),'confirm-no-billing neutral distinct');
+console.log(n+' PASS');

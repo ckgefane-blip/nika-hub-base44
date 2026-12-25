@@ -14,7 +14,7 @@ async function t(n, fn) { try { await fn(); pass++; console.log('PASS', n); }
   catch (e) { fail++; console.log('FAIL', n, '-', e.message); } }
 
 await t('version rc61', () => assert.equal(JSON.parse(
-  fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, '1.0.0-rc.99'));
+  fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, '1.0.0-rc.100'));
 await t('provider key whitespace/quotes trimmed in auth header', () => {
   assert.equal(GW.providerAuthHeaders('groq', '  "gsk_test123" \n').Authorization,
     'Bearer gsk_test123');
