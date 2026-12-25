@@ -6,8 +6,8 @@
 
    Usage:
      node scripts/release-manifest.mjs \
-       --exe release/NIKA-AI-HUB-Setup-1.0.0-rc.77.exe \
-       --url https://example.invalid/NIKA-AI-HUB-Setup-1.0.0-rc.77.exe \
+       --exe release/NIKA-Hub-Setup-1.0.0-rc.77.exe \
+       --url https://example.invalid/NIKA-Hub-Setup-1.0.0-rc.77.exe \
        [--notes-file docs/RELEASE-1.0.0-rc.77.md] \
        [--out release/update-manifest.json]
 
@@ -28,7 +28,7 @@ const arg = (name, fallback = null) => {
   return i >= 0 && argv[i + 1] ? argv[i + 1] : fallback;
 };
 
-const exe = arg('exe', `release/NIKA-AI-HUB-Setup-${pkg.version}.exe`);
+const exe = arg('exe', `release/NIKA-Hub-Setup-${pkg.version}.exe`);
 const url = arg('url');
 const out = arg('out', 'release/update-manifest.json');
 const notesFile = arg('notes-file');

@@ -80,8 +80,8 @@ t('finalisation failure restores backup + prior registration, keeps backup on re
 t('staged payload verified non-empty before swap; version is rc.84',()=>{
   assert.ok(section.includes('FileSeek $4 0 END $5'));
   assert.ok(section.indexOf('staged_ok:')<section.indexOf('Rename "$INSTDIR" "$BackupDir"'));
-  assert.ok(nsi.includes('!define APPVERSION "1.0.0-rc.84"'));
-  assert.ok(nsi.includes('VIProductVersion "1.0.0.84"'));
+  assert.ok(nsi.includes('!define APPVERSION "1.0.0-rc.85"'));
+  assert.ok(nsi.includes('VIProductVersion "1.0.0.85"'));
   assert.ok(!nsi.includes('rc.83"'));
 });
 t('uninstall uses same verified close; owner data never deleted',()=>{
@@ -148,9 +148,9 @@ function simulate(w,opts={}){
       fs.writeFileSync(path.join(w.inst,'.nika-ai-hub-install'),'new marker');
       return fs.existsSync(path.join(w.inst,'.nika-ai-hub-install'));}],
     ['registration',()=>{if(finFail!=='registration')
-      Object.assign(w.reg,{DisplayVersion:'1.0.0-rc.84',InstallLocation:w.inst,
+      Object.assign(w.reg,{DisplayVersion:'1.0.0-rc.85',InstallLocation:w.inst,
         UninstallString:`"${w.inst}\\Uninstall.exe"`});
-      return w.reg.DisplayVersion==='1.0.0-rc.84'&&!!w.reg.UninstallString;}]];
+      return w.reg.DisplayVersion==='1.0.0-rc.85'&&!!w.reg.UninstallString;}]];
   for(const [name,fn] of steps){
     if(!fn()){log.push('finalise-failed:'+name);
       assert.ok(fs.existsSync(backup),'backup must exist at finalisation failure');
@@ -171,7 +171,7 @@ t('SIM success: swap, finalise in order, backup deleted last, data intact',()=>{
   const w=makeWorld();const r=simulate(w);
   assert.ok(r.ok);assert.equal(exe(w),'NEW-EXE');assert.ok(dataOk(w));
   assert.ok(r.log.indexOf('backup-deleted')>r.log.indexOf('finalised:registration'));
-  assert.equal(w.reg.DisplayVersion,'1.0.0-rc.84');
+  assert.equal(w.reg.DisplayVersion,'1.0.0-rc.85');
 });
 t('SIM shutdown failure then Retry succeeds; Cancel aborts untouched',()=>{
   let w=makeWorld();let r=simulate(w,{closeFailures:2,userChoice:'retry'});
@@ -327,7 +327,7 @@ t('SIM invalid backup ignored; validated staging cleaned, planted kept',()=>{
   assert.ok(fs.existsSync(backup)); // never destroyed
   const w2=interruptedWorld(false).w;
   const good=w2.inst+'.nika-staging-1',bad=w2.inst+'.nika-staging-2';
-  fs.mkdirSync(good);fs.writeFileSync(path.join(good,'.nika-staging'),'NIKA Hub staging 1.0.0-rc.84 x');
+  fs.mkdirSync(good);fs.writeFileSync(path.join(good,'.nika-staging'),'NIKA Hub staging 1.0.0-rc.85 x');
   fs.mkdirSync(bad);fs.writeFileSync(path.join(bad,'.nika-staging'),'planted');
   fs.writeFileSync(path.join(bad,'keep.txt'),'KEEP');
   r=recover(w2);assert.ok(r.ok&&r.log.includes('staging-cleaned'));
