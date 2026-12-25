@@ -729,3 +729,9 @@ No release/feed publication or installer replacement was performed. Continue pro
 
 - Added the update manifest URL field to Settings → General, with Save feed URL and Use built-in feed actions. Both call the existing `POST /api/update/settings` route; saving then immediately rechecks the selected feed.
 - Extended the wiring regression test to cover feed display, save, and reset controls.
+
+### Session 2026-12-25 — updater progress terminal states
+
+- Fixed the update-apply progress state for no-update, invalid-download-URL, and missing-checksum responses: each now enters an explicit error phase instead of leaving the UI polling forever.
+- Non-Windows verified downloads now enter a complete phase (the installer remains a manual step on non-Windows), and the console progress poller stops on complete as well as error/idle.
+- Extended the updater wiring regression checks for these terminal states.

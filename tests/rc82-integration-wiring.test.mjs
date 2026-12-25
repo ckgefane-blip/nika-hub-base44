@@ -24,7 +24,10 @@ assert.ok(server.includes("return 'https://api.cloudflare.com/client/v4/accounts
 assert.ok(server.includes('presetBaseUrl(preset,b.base_url,b.account_id)'),'manual model/additional key endpoints pass Account ID');
 assert.ok(server.includes('auth_error:!!e.auth_error')&&server.includes('failedAttempts.filter(f=>f.auth_error)'),'terminal provider auth error uses explicit classification');
 assert.ok(server.includes('model.{0,40}(not entitled|not authorized|not available|access denied)'),'model entitlement 403 is classified at model scope');
+assert.ok(server.includes("setProgress('error',0,chk.message||'No update is available.')"),'no-update response terminates progress state');
+assert.ok(server.includes("setProgress('complete',100,'Update '+chk.latest"),'non-Windows verified download completes progress state');
+assert.ok(events.includes("p.phase==='complete'"),'progress poller stops on completion');
 assert.ok(server.includes('provider_account_id:cloudflare'),'Cloudflare Account ID persists separately from API token');
 assert.ok(legacy.includes('id="am-account-id"')&&legacy.includes('id="ma-account-id"')&&legacy.includes('account_id:document.getElementById'),'both legacy connect/manual forms expose and submit Account ID');
 assert.ok(bridge.includes('account_id:input.accountId||undefined'),'gateway bridge passes Account ID when manually adding a model');
-console.log('rc82 wiring: 16 PASS, 0 FAIL');
+console.log('rc82 wiring: 19 PASS, 0 FAIL');

@@ -1723,7 +1723,7 @@ function pollUpdateProgress() {
     window.__nikaUpdateInfo.progress=p; const el=document.getElementById('updateProgressText');
     if (el) el.textContent=p.message || p.phase || 'Working…';
     const statusEl=document.getElementById('updateStatusText'); if(statusEl)statusEl.textContent=p.message||p.phase||'Working…';
-    if (p.phase==='error' || p.phase==='idle') clearInterval(updateProgressTimer);
+    if (p.phase==='error' || p.phase==='idle' || p.phase==='complete') clearInterval(updateProgressTimer);
   }).catch(() => {}),900);
 }
 function applyHubUpdate() {

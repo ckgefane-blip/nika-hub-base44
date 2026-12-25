@@ -2595,12 +2595,12 @@ route('GET','/api/update/progress',async(req,res)=>send(res,200,{...updateProgre
 route('POST','/api/update/apply',async(req,res)=>{
  setProgress('checking',0,'Checking update feed…',{downloaded:0,total:0,version:null});
  const chk=await W.checkUpdate(APP_VERSION,updateManifestUrl());
- if(chk.status!=='update_available')
-  return err(res,409,'no_update',chk.message||'No update is available.');
- if(!chk.download_url||!/^https:\/\//.test(chk.download_url)&&!/^http:\/\/(127\.0\.0\.1|localhost)/.test(chk.download_url))
-  return err(res,400,'bad_download_url','Update manifest has no valid https download URL. Nothing was downloaded.');
- if(!chk.sha256||!/^[a-f0-9]{64}$/i.test(chk.sha256))
-  return err(res,400,'no_checksum','Update manifest has no SHA-256 checksum, so the download cannot be verified. Nothing was downloaded or installed.');
+ if(chk.status!=='update_available'){setProgress('error',0,chk.message||'No update is available.');
+  return err(res,409,'no_update',chk.message||'No update is available.');}
+ if(!chk.download_url||!/^https:\/\//.test(chk.download_url)&&!/^http:\/\/(127\.0\.0\.1|localhost)/.test(chk.download_url)){setProgress('error',0,'Update manifest has no valid https download URL.');
+  return err(res,400,'bad_download_url','Update manifest has no valid https download URL. Nothing was downloaded.');}
+ if(!chk.sha256||!/^[a-f0-9]{64}$/i.test(chk.sha256)){setProgress('error',0,'Update manifest has no SHA-256 checksum; download blocked.');
+  return err(res,400,'no_checksum','Update manifest has no SHA-256 checksum, so the download cannot be verified. Nothing was downloaded or installed.');}
  let buf;
  try{setProgress('downloading',0,'Downloading update '+chk.latest+'…',{version:chk.latest,total:+chk.size||0});
   const r=await PIN.pinnedFetch(chk.download_url,{method:'GET',signal:AbortSignal.timeout(300000),timeout:300000},/127\.0\.0\.1|localhost/.test(chk.download_url));
@@ -2625,9 +2625,10 @@ route('POST','/api/update/apply',async(req,res)=>{
  const file=path.join(dir,'NIKA-Hub-Setup-'+String(chk.latest).replace(/[^a-zA-Z0-9._-]/g,'')+'.exe');
  fs.writeFileSync(file,buf);
  audit('owner','update.downloaded',chk.latest+' sha256 verified');
- if(process.platform!=='win32')
+ if(process.platform!=='win32'){
+  setProgress('complete',100,'Update '+chk.latest+' downloaded and SHA-256 verified. Run Setup to install it.',{downloaded:buf.length,total:buf.length});
   return send(res,200,{ok:true,downloaded:true,launched:false,version:chk.latest,file,
-   message:'Update '+chk.latest+' downloaded and SHA-256 verified. Automatic install launch is Windows-only; run the downloaded Setup to install over the current version — your data is preserved.'});
+   message:'Update '+chk.latest+' downloaded and SHA-256 verified. Automatic install launch is Windows-only; run the downloaded Setup to install over the current version — your data is preserved.'});}
  try{const {spawn}=require('child_process');
   // rc.63 update UX (owner request, Antigravity-style): bell Update ->
   // Hub closes -> Setup window shows "Installing, please wait..." with a
