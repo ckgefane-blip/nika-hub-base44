@@ -2565,7 +2565,7 @@ route('GET','/api/update/check',async(req,res)=>{const chk=await W.checkUpdate(A
  const dismissed=setting('update_dismissed_version')||null;
  if(chk.status==='update_available'&&chk.latest!==dismissed)
   HUB2.notify(db,{kind:'update_available',title:'Update available: '+chk.latest,
-   desc:'You have '+APP_VERSION+'. Open Settings to update — data is preserved.',
+   desc:'Click to download and install '+chk.latest+'. The Hub will reopen automatically; your data is preserved.',
    page:'settings',dedupe_key:'update:'+chk.latest});
  if(chk.status==='check_failed')
   HUB2.notify(db,{kind:'update_failed',title:'Update check failed',
