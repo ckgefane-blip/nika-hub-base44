@@ -6,6 +6,8 @@
 ; NEVER modify the Setup exe after makensis compiles it — any post-edit
 ; breaks the NSIS integrity CRC and Windows refuses the installer.
 ; Paths are overridable: makensis -DUNPACKED=... -DOUTFILE=... -DICON=...
+; CI compiles this script on every source push to rc77-installer-branding-2
+; (.github/workflows/build-windows-installer.yml); docs-only pushes skip it.
 
 Unicode True
 ; rc.77: the installer/uninstaller carry the brand-book navy+teal mark
