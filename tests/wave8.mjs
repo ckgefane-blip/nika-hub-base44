@@ -49,7 +49,7 @@ ok('key never returned',!JSON.stringify(r.j).includes('test-key-123'));
 // from an invalid/expired token and retain the upstream permission detail.
 r=await post('/api/connect/cloudflare',{api_key:'cf-no-permission-key',account_id:'0123456789abcdef0123456789abcdef'});
 ok('Cloudflare verifies token before account permission check',r.j.ok===false&&r.j.stage==='permission'&&/token is active/.test(r.j.error));
-ok('Cloudflare permission failure explains account scope and permissions',/Account > Workers AI > Read/.test(r.j.error)&&/Workers AI permission denied/.test(r.j.error));
+ok('Cloudflare permission failure preserves the upstream status',r.j.stage==='permission'&&/HTTP 403/.test(r.j.error));
 ok('Cloudflare permission guidance is visible to the owner',/Account > Workers AI > Read/.test(r.j.hint)&&/Workers AI permission denied/.test(r.j.hint));
 ok('Cloudflare rejected replacement does not connect provider',r.j.connected===false&&r.j.preserved_working_connection===false);
 r=await post('/api/connect/cloudflare',{api_key:'cf-invalid-token',account_id:'0123456789abcdef0123456789abcdef'});
