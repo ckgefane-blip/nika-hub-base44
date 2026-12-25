@@ -114,6 +114,15 @@ function openConnect() {
   paint({ focus: '#connectSearch' })
 }
 
+function openManualModel() {
+  closeTransient()
+  ui.drawer = null
+  const connected = state.providers.find((p) => p.status === 'connected' && D.catalog.some((c) => c.id === p.id))
+  ui.manualModel = { providerId: connected ? connected.id : (D.catalog[0] ? D.catalog[0].id : 'custom'), modelId: '', displayName: '', capacityClass: 'free', contextLimit: '', quotaTokens: '', apiKey: '', accountId: '', baseUrl: '', providerName: '', addAnyway: false, busy: false, error: '' }
+  ui.modal = { type: 'manual-model' }
+  paint({ focus: '#manualModelId' })
+}
+
 function openDiscovery() {
   closeTransient()
   ui.drawer = null
@@ -529,9 +538,58 @@ document.addEventListener('click', function (e) {
     case 'open-connect':
       openConnect()
       break
+    case 'open-manual-model':
+      openManualModel()
+      break
     case 'open-discovery':
       openDiscovery()
       break
+    case 'manual-model-submit': {
+      const d = ui.manualModel
+      if (!d || d.busy) break
+      const providerId = document.getElementById('manualModelProvider')?.value || d.providerId
+      const preset = D.catalog.find((p) => p.id === providerId)
+      const modelId = String(document.getElementById('manualModelId')?.value || d.modelId || '').trim()
+      const capacityClass = document.getElementById('manualModelCapacity')?.value || d.capacityClass || 'free'
+      if (!modelId) { d.error = 'Enter the exact model ID from the provider.'; paint({ focus: '#manualModelId' }); break }
+      const payload = { model_id: modelId, capacity_class: capacityClass }
+      const displayName = String(document.getElementById('manualModelDisplayName')?.value || d.displayName || '').trim()
+      const apiKey = String(document.getElementById('manualModelApiKey')?.value || d.apiKey || '').trim()
+      const accountId = String(document.getElementById('manualModelAccountId')?.value || d.accountId || '').trim()
+      const baseUrl = String(document.getElementById('manualModelBaseUrl')?.value || d.baseUrl || '').trim()
+      const providerName = String(document.getElementById('manualModelProviderName')?.value || d.providerName || '').trim()
+      const contextLimit = String(document.getElementById('manualModelContextLimit')?.value || d.contextLimit || '').trim()
+      const quotaTokens = String(document.getElementById('manualModelQuotaTokens')?.value || d.quotaTokens || '').trim()
+      const addAnyway = !!document.getElementById('manualModelAddAnyway')?.checked
+      if (displayName) payload.display_name = displayName
+      if (apiKey) payload.api_key = apiKey
+      if (addAnyway) payload.add_anyway = true
+      if (contextLimit) payload.context_limit = Number(contextLimit)
+      if (quotaTokens) payload.quota_tokens = Number(quotaTokens)
+      if (providerId === 'custom') {
+        payload.provider_name = providerName
+        payload.base_url = baseUrl
+      } else {
+        payload.preset_id = providerId
+        if (providerId === 'cloudflare') payload.account_id = accountId
+        else if (preset && preset.account_specific) payload.base_url = baseUrl
+      }
+      Object.assign(d, { providerId, modelId, capacityClass, displayName, apiKey, accountId, baseUrl, providerName, contextLimit, quotaTokens, addAnyway, busy: true, error: '' })
+      paint()
+      hubPost('/api/models/manual', payload).then((result) => {
+        const addedId = result.model && result.model.id ? result.model.id : providerId + '/' + modelId
+        ui.modal = null
+        ui.manualModel = null
+        toast('Model added', addedId + ' was added. The provider remains disconnected until you connect it.', 'ok')
+        paint()
+        window.setTimeout(() => window.location.reload(), 650)
+      }).catch((error) => {
+        d.busy = false
+        d.error = error.message || 'The model could not be added.'
+        paint()
+      })
+      break
+    }
     case 'open-eval':
       openEval()
       break
@@ -1434,6 +1492,22 @@ document.addEventListener('input', function (e) {
     ui.connect.key = el.value
   } else if (id === 'connectAccountId' && ui.connect) {
     ui.connect.accountId = el.value
+  } else if (ui.manualModel && id === 'manualModelId') {
+    ui.manualModel.modelId = el.value
+  } else if (ui.manualModel && id === 'manualModelDisplayName') {
+    ui.manualModel.displayName = el.value
+  } else if (ui.manualModel && id === 'manualModelApiKey') {
+    ui.manualModel.apiKey = el.value
+  } else if (ui.manualModel && id === 'manualModelAccountId') {
+    ui.manualModel.accountId = el.value
+  } else if (ui.manualModel && id === 'manualModelBaseUrl') {
+    ui.manualModel.baseUrl = el.value
+  } else if (ui.manualModel && id === 'manualModelProviderName') {
+    ui.manualModel.providerName = el.value
+  } else if (ui.manualModel && id === 'manualModelContextLimit') {
+    ui.manualModel.contextLimit = el.value
+  } else if (ui.manualModel && id === 'manualModelQuotaTokens') {
+    ui.manualModel.quotaTokens = el.value
   } else if (id === 'budgetLimit' && ui.budgetDraft) {
     ui.budgetDraft.limit = el.value
   } else if (id === 'calcIn') {
@@ -1469,6 +1543,13 @@ document.addEventListener('change', function (e) {
   if (el.id === 'modelProvider') {
     ui.modelsProvider = el.value
     paint()
+  } else if (el.id === 'manualModelProvider' && ui.manualModel) {
+    ui.manualModel.providerId = el.value
+    paint()
+  } else if (el.id === 'manualModelCapacity' && ui.manualModel) {
+    ui.manualModel.capacityClass = el.value
+  } else if (el.id === 'manualModelAddAnyway' && ui.manualModel) {
+    ui.manualModel.addAnyway = !!el.checked
   } else if (el.id === 'activityProvider') {
     ui.activityProvider = el.value
     paint()
