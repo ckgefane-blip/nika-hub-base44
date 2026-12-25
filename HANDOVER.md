@@ -1018,3 +1018,15 @@ No release/feed publication or installer replacement was performed. Continue pro
   run.mjs 52/52, wave8 37/37.
 - Windows acceptance: owner retest Claude Desktop with rebuilt exe
   OUTSTANDING. rc.84 unpublished; no merge/feed change. Cloudflare paused.
+- Owner E2E SUCCESS (2026-12-25, installed rc.84 before this classifier
+  fix): Claude Desktop works after owner set Settings -> Privacy ->
+  Confidential traffic = "Approved providers" (approved_cloud; default
+  remains "Local only"). This proves terms approvals + approved-cloud
+  confidential routing + Claude gateway path end to end. It does NOT by
+  itself prove the system-reminder classifier fix or release readiness;
+  with the fix, ordinary Claude metadata should route as internal even
+  under Local only, while genuine confidential email content remains
+  confidential (local-only unless owner keeps Approved providers).
+  Remaining Windows acceptance: rebuilt-exe tray install, Claude retest
+  under Local only, locked Retry/Cancel, interrupted swap, rollback,
+  six-provider chat retest. No merge/publication/feed change.
