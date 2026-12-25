@@ -2293,14 +2293,35 @@ async function testAndDiscover(prov,keyRow,capacityClass){
  await C.ssrfCheck(prov.base_url,prov.base_url.includes('127.0.0.1')||prov.base_url.includes('localhost'));
  const headers=keyRow?GW.providerAuthHeaders(prov.id,C.dec(vkey,keyRow.secret_enc)):{};
  const isCf=prov.id==='cloudflare'||/api\.cloudflare\.com/.test(prov.base_url);
+ const isLocal=prov.base_url.includes('127.0.0.1')||prov.base_url.includes('localhost');
+ const cfErrors=j=>Array.isArray(j?.errors)?j.errors.map(x=>[x.code,x.message].filter(v=>v!==undefined&&v!==null&&v!=='').join(': ')).filter(Boolean).join('; '):'';
+ // Verify Cloudflare tokens independently before testing account access. A
+ // valid token denied by the account endpoint is a scope/permission problem,
+ // not evidence that the owner mistyped the secret.
+ if(isCf&&keyRow){
+  const verifyUrl=new URL('/client/v4/user/tokens/verify',prov.base_url).toString();
+  const vr=await PIN.pinnedFetch(verifyUrl,{method:'GET',headers,signal:AbortSignal.timeout(10000),timeout:10000},isLocal);
+  const vj=await vr.json().catch(()=>({}));
+  if(!vr.ok||vj.success===false||vj.result?.status!=='active'){
+   const detail=cfErrors(vj)||vj.error?.message||('Cloudflare token verification returned HTTP '+vr.status);
+   if(keyRow.id)db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=0,last_error=? WHERE id=?').run(now(),String(detail).slice(0,300),keyRow.id);
+   throw Object.assign(new Error('Cloudflare token verification failed. Check that this is an active Cloudflare API Token. Cloudflare: '+detail),
+    {status:vr.status||401,stage:'auth'});
+  }
+ }
  const listUrl=isCf?prov.base_url.replace(/\/$/,'').replace(/\/ai\/v1$/,'/ai/models/search')
   :prov.base_url.replace(/\/$/,'')+'/models';
- const r=await PIN.pinnedFetch(listUrl,{method:'GET',headers,signal:AbortSignal.timeout(15000),timeout:15000},prov.base_url.includes('127.0.0.1')||prov.base_url.includes('localhost'));
+ const r=await PIN.pinnedFetch(listUrl,{method:'GET',headers,signal:AbortSignal.timeout(15000),timeout:15000},isLocal);
  const j=await r.json().catch(()=>({}));
  if(!r.ok){if(keyRow&&keyRow.id)db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=0,last_error=? WHERE id=?')
-   .run(now(),String(j.errors?.[0]?.message||j.error?.message||('upstream '+r.status)).slice(0,300),keyRow.id);
-  throw Object.assign(new Error(j.errors?.[0]?.message||j.error?.message||('upstream '+r.status)),
-  {status:r.status,stage:r.status===401||r.status===403?'auth':'upstream'});}
+   .run(now(),String(cfErrors(j)||j.error?.message||('upstream '+r.status)).slice(0,300),keyRow.id);
+  let detail=cfErrors(j)||j.error?.message||('upstream '+r.status);
+  let stage='upstream';
+  if(isCf&&(r.status===401||r.status===403)){
+   stage='permission';
+   detail='Cloudflare verified that the API token is active, but denied access to the Workers AI account/model catalogue (HTTP '+r.status+'). Check that the Account ID belongs to the same account the token is scoped to, and that the token has Account > Workers AI > Read and Account > Workers AI > Edit permissions. Cloudflare response: '+detail;
+  }else if(r.status===401||r.status===403)stage='auth';
+  throw Object.assign(new Error(detail),{status:r.status,stage});}
  /* Evidence only: a re-test never enables a key or a provider. */
  if(keyRow&&keyRow.id)db.prepare('UPDATE provider_keys SET last_test_at=?,last_test_ok=1,last_error=NULL WHERE id=?').run(now(),keyRow.id);
  let added=0;const raws=(isCf?(j.result||[]).map(m=>({id:m.name||m.id}))
