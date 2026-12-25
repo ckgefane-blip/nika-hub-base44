@@ -172,3 +172,23 @@ Still BLOCKED: real provider-key live proof (owner enters keys in app), Claude S
     `legacy-theme.css` is gone, so `hub.css` brand tokens apply). Guarded by
     `tests/rc79.test.mjs`. Version bumped to 1.0.0-rc.79 so the updater delivers
     it. Not yet checked on real Windows; publish via the release workflow.
+
+108. **rc.80 PREPARED — HELD, not published.** Versions bumped to `1.0.0-rc.80`
+    (`package.json`, `APPVERSION`, `VIProductVersion`/`VIFileVersion` `1.0.0.80`), the
+    20 test files that pin the version updated as every previous bump did,
+    `docs/RELEASE-1.0.0-rc.80.md` written from the real diffs since rc.79, and
+    `ESTIMATEDSIZE_KB` set to the measured payload 370,824. Cross-built on Linux with
+    the documented route (electron-builder `--win dir` + `makensis` 3.08, no Wine):
+    `NIKA-AI-HUB-Setup-1.0.0-rc.80.exe`, 120,077,443 bytes, sha256
+    `93bd736ebf485e070dc98240762bf7f0e065b4eca327f54a6c462069846e9157`, PE
+    FileVersion/ProductVersion `1.0.0-rc.80`, unsigned. Portable ZIP
+    `NIKA-Hub-1.0.0-rc.80-portable.zip`, 1,499,597 bytes, sha256
+    `26c7e645beea0ba30364c041fe54d8eaf14892247a7271acba757b43bc866096`, verified by
+    extracting and running it (Node 24, `/healthz` `1.0.0-rc.80`). Manifest generated
+    from the EXE (6,979 bytes, sha256 `05761d13…a470913d`) and the app's own
+    `checkUpdate()` answers `update_available` from rc.76/rc.78/rc.79 and `up_to_date`
+    from rc.80. Tests after the bump: `run.mjs` 52/0, lifecycle 20/0, all 34
+    `tests/*.test.mjs` suites exit 0. **Nothing uploaded, no release, no tag** — the
+    live feed still answers rc.79 and the rc.80 asset URL is 404. Publishing is the
+    single workflow-comment edit described in `HANDOVER.md` §7 step 5, and the ZIP has
+    to be uploaded separately because the workflow uploads only the EXE and manifest.

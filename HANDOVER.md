@@ -16,18 +16,17 @@ a file size or a hash may be stated.
 | --- | --- |
 | Repository | `ckgefane-blip/nika-hub-base44` (GitHub is the only source of truth) |
 | Development branch | `rc77-installer-branding-2` |
-| Branch head this handover was written against | the head of `rc77-installer-branding-2` that contains this file; its parent is `8d071236d455de2f420857cf12d233ca84e6b87f` — *Improve provider branding, model verification status, and sidebar resizing* |
-| Application version | `1.0.0-rc.79` (`package.json`, `electron/installer.nsi`) |
-| Published release | `v1.0.0-rc.79` (2026-12-24 21:58Z), preceded by `v1.0.0-rc.78` and `v1.0.0-rc.77` |
-| Next release | **rc.80** — rc.79 is already published and can never be re-issued |
+| Branch head this handover was written against | the head of `rc77-installer-branding-2` that contains this file; its parent is `682dc6a189267955828a08066102a39904a08723` — *Update handover documentation* |
+| Application version | `1.0.0-rc.80` (`package.json`, `electron/installer.nsi`) — bumped in this commit, not yet released |
+| Published release | `v1.0.0-rc.79` (2026-12-24 21:58Z), preceded by `v1.0.0-rc.78` and `v1.0.0-rc.77`. **rc.79 is the current update feed and can never be re-issued** |
+| Next release | **rc.80 — prepared, built and verified, publication HELD** (§2). No release, tag or asset exists for it |
 
 This handover ships in the same commit as the work it describes, so the resume point
-is **the head of `rc77-installer-branding-2`**, and its parent is `8d07123` (the
-session that drove the provider flow and the sidebar and added the model Verification
-row). The commit before that, `adb61b4`, is the rc.79 handover that recorded the
-published artifact, and `e98e72e` is *its* parent. **Neither `adb61b4` nor `e98e72e`
-is the branch head** — earlier notes that called either one the head were stale by
-one and two commits respectively.
+is **the head of `rc77-installer-branding-2`**, and its parent is `682dc6a` (*Update
+handover documentation*). The commit before that, `8d07123`, is the provider-flow and
+sidebar session; `adb61b4` is the rc.79 handover, and `e98e72e` is *its* parent.
+**None of `8d07123`, `adb61b4` or `e98e72e` is the branch head** — earlier notes that
+called one of them the head were stale by one, two and three commits respectively.
 
 **Never treat a Base44 sandbox, a cached snapshot or a local workspace as
 authoritative.** Fetch, compare, then work.
@@ -86,6 +85,55 @@ environment) and any installed behaviour on Windows.
 rc.79 tags point at main `09fb648` (see §1), whose `package.json` says
 `1.0.0-rc.70`, so those archives are **not** the released source. The rc.79 source
 is `4dcceb9` on `rc77-installer-branding-2`.
+
+### rc.80 — candidate built and verified, NOT uploaded, NOT published
+
+| | |
+| --- | --- |
+| Status | **prepared and held.** No GitHub Release, no tag, no asset. `releases/latest` still answers `1.0.0-rc.79`, and the rc.80 asset URL below currently answers **404**, which is exactly what "not published" means |
+| Built from | this branch's tree during the session that wrote this handover (parent `682dc6a189267955828a08066102a39904a08723` — *Update handover documentation*). Every change made after the build is a doc or a test, and the installer packages neither, so the measured bytes describe this commit's shippable content |
+| Source branch | `rc77-installer-branding-2` |
+| Installer file | `NIKA-AI-HUB-Setup-1.0.0-rc.80.exe` |
+| Exact size | **120,077,443 bytes** (114.5 MiB) |
+| SHA-256 | `93bd736ebf485e070dc98240762bf7f0e065b4eca327f54a6c462069846e9157` |
+| Portable ZIP | `NIKA-Hub-1.0.0-rc.80-portable.zip` — **1,499,597 bytes**, SHA-256 `26c7e645beea0ba30364c041fe54d8eaf14892247a7271acba757b43bc866096`, 129 entries, 4,536,191 bytes uncompressed. Needs Node.js 24+ (the documented portable route) |
+| Update manifest | `update-manifest.json` — **6,979 bytes**, SHA-256 `05761d133493a947b4e4e50434037d3ddb6f536d8c4415cd1a93a15aa470913d`, carrying `version 1.0.0-rc.80`, the installer's size and SHA-256 above, and `docs/RELEASE-1.0.0-rc.80.md` as `notes` |
+| Intended asset URL | https://github.com/ckgefane-blip/nika-hub-base44/releases/download/v1.0.0-rc.80/NIKA-AI-HUB-Setup-1.0.0-rc.80.exe |
+| Intended feed | https://github.com/ckgefane-blip/nika-hub-base44/releases/latest/download/update-manifest.json — unchanged until rc.80 is published |
+| Artifact location | the build directory of the preparing session only (`release/`, git-ignored). **Nothing is stored in the repository and no release asset exists.** These exact bytes are lost when that sandbox is destroyed; the release workflow rebuilds equivalent bytes from the same commit |
+
+**How they were produced and measured** (this is a Linux cross-build, not a Windows build):
+
+- **Installer** — the documented route in `docs/WINDOWS-INSTALLER.md`: `electron@45.8.2`
+  and `electron-builder` installed with `--no-save`, `electron-builder --win dir --x64
+  --publish never --config electron/electron-builder.json`, then `makensis` 3.08 over
+  `electron/installer.nsi` with `-DUNPACKED` and `-DOUTFILE` absolute, the Yoruba
+  language-name workaround applied as the workflow does. No Wine was used. Payload
+  measured at 379,548,399 bytes / 370,824 KiB — the value now in
+  `ESTIMATEDSIZE_KB` — and `resources/app.asar` carries `1.0.0-rc.80`.
+- **PE metadata, read with `pefile`, not assumed** — FileVersion `1.0.0-rc.80`,
+  ProductVersion `1.0.0-rc.80`, ProductName `NIKA Hub`, CompanyName `OTSI Ltd`,
+  FileDescription `NIKA Hub Setup - private gateway for Jael`, OriginalFilename
+  `NIKA-AI-HUB-Setup-1.0.0-rc.80.exe`. The file starts `MZ` and carries the Nullsoft
+  installer signature. **Unsigned:** electron-builder logged "no code signing
+  certificate configured, signing is skipped". No Authenticode signature was verified
+  because none exists.
+- **ZIP** — the source/portable package the docs describe (needs Node 24+), built from
+  this tree. Verified by extracting it and running the extracted copy:
+  `/healthz` answered `version 1.0.0-rc.80` and the console page served.
+- **Manifest** — generated by `scripts/release-manifest.mjs` from the real EXE, so its
+  size and SHA-256 are measured, never typed.
+- **Updater** — the app's own `checkUpdate()` (`src/wave4.js`) was run against these
+  exact manifest bytes served over loopback: installed `1.0.0-rc.76`, `1.0.0-rc.78`
+  and `1.0.0-rc.79` all answer `update_available` with `latest 1.0.0-rc.80`,
+  `size 120077443`, `sha256 93bd736e…`; installed `1.0.0-rc.80` answers `up_to_date`.
+  Not verified against the published feed, because rc.80 is not published.
+
+**Publishing rc.80 is one deliberate action, and it was not taken.** The workflow
+`.github/workflows/release-windows-installer.yml` triggers on a push to this branch
+only when that file itself changes, so its top comment is the publish switch. Editing
+that comment and pushing makes CI rebuild, upload the EXE and manifest, and create the
+public release. This session deliberately did **not** touch that file.
 
 ### rc.78 and rc.77 — published, superseded by the feed
 
@@ -224,10 +272,17 @@ and the branch to work on**; rc.75/rc.76 are closed lines and must not be merged
   splash, sign-in page, tour and console dark theme (`56-style-apply.js`,
   `hub.css`, `legacy-theme.css`); create-account option on the sign-in form;
   `tests/rc79.test.mjs`, `tests/rc79-brand.test.mjs`.
-- **rc.80 (in preparation, not published)** — the provider/model connection flow and
-  the sidebar were driven end to end in the sandbox (§6); the model drawer now shows
-  a model's own verification state. No version bump: rc.80 waits for the two
-  owner-machine checks in §5.
+- **rc.80 (built and verified, publication held — §2)** — Connect step 3 renders the
+  provider's own returned catalogue instead of a list rebuilt from the Hub's approved
+  models; the model drawer states Verified / Connection pending / Failing from health
+  plus the `inference` proof; the sidebar is owner-resizable (200–420 px, persisted
+  through `/api/settings` as `sidebar_width`), its duplicated status block is gone and
+  "Getting started" moved to the account menu. Versions bumped to `1.0.0-rc.80`
+  (`package.json`, `APPVERSION`, `VIProductVersion`/`VIFileVersion` `1.0.0.80`), the
+  version assertions in the 20 test files that pin it were updated as every previous
+  bump did, `docs/RELEASE-1.0.0-rc.80.md` added, and `ESTIMATEDSIZE_KB` set to the
+  measured 370,824. Installer, portable ZIP and update manifest built and measured;
+  nothing uploaded or published.
 
 ### Recovered Muse references
 
@@ -260,7 +315,9 @@ left needs an owner credential or an owner machine:
 3. **Installer on Windows** — install, launch, upgrade over rc.79 and repair, and
    confirm `%APPDATA%\NIKA AI HUB\data` (`nika.db`, `vault.key`) survives all three.
    The installer is unsigned, so SmartScreen warns.
-4. **rc.80** — publish only after 1–3 pass, and read the workflow note in §7 first.
+4. **rc.80** — built, verified and held (§2). Publish only after 1–3 pass: one comment
+   edit at the top of `.github/workflows/release-windows-installer.yml`, then push.
+   Nothing else is outstanding for the release itself.
 5. Deferred: `CSP unsafe-inline` remediation.
 
 ---
@@ -320,12 +377,12 @@ were cleared and the test traffic rows removed, so the workspace is back to firs
 | **Every** `tests/*.test.mjs` suite — 34 files | **all exit 0** — 407 counted assertions plus `brain.test.mjs`, which reports no count. This is the first session to run the whole directory; earlier records named only the two suites above |
 | rc.79 release record, re-read with `gh release view` | passed — published, not draft, not prerelease, exactly two assets (`NIKA-AI-HUB-Setup-1.0.0-rc.79.exe`, `update-manifest.json`), **no ZIP** |
 | Version declarations | `package.json` `1.0.0-rc.79`; `installer.nsi` `APPVERSION "1.0.0-rc.79"` and `VIProductVersion` / `VIFileVersion` `1.0.0.79` |
-| `docs/RELEASE-1.0.0-rc.80.md` | **absent** — the workflow feeds it to `gh release create --notes-file`, so rc.80 cannot publish until that file exists (§7 step 5) |
+| `docs/RELEASE-1.0.0-rc.80.md` | **absent** at that point — the workflow feeds it to `gh release create --notes-file`, so rc.80 could not publish until it existed. The rc.80 session below adds it |
 | Verification-law audit — static, source read only | passed — `provider_keys.verified_at` is written only in the `/api/connect/:presetId` success branch (after `testAndDiscover` resolved) and in key rotate; `testAndDiscover` itself writes only `last_test_at` / `last_test_ok`; `/api/connect/:presetId/test` writes neither |
 | Upstream 5xx during Connect | **not exercised** — `/api/connect/*` requires a console (owner) session, and the 401 `auth` path was already driven last session. The 500 `upstream` branch was read in source (`stage: r.status===401||403?'auth':'upstream'`, caught by the `ok:false` handler) but not run |
 | Provider flow with a vendor key | **not verified** — no provider credential in this environment |
 | Sidebar and installer on real Windows | **not verified** — needs a Windows machine |
-| rc.80 artifact | **none built, none published** |
+| rc.80 artifact | **none built, none published** at that point; the rc.80 session below builds and measures it (§2) |
 
 **No product file changed in this session** — the only edited file is this handover.
 
@@ -348,8 +405,54 @@ was built or published** — see §5 and §7.
 
 ---
 
+### Session 2026-12-25 — rc.80 prepared, publication held
+
+Baseline: workspace at `682dc6a`, `0` ahead / `0` behind
+`origin/rc77-installer-branding-2`, clean tree.
+
+| Check | Result |
+| --- | --- |
+| Remote head before any edit | **verified** — `682dc6a189267955828a08066102a39904a08723` (*Update handover documentation*), parent `8d07123`. GitHub had advanced one commit past the documented head; the work continued from there |
+| Version bump | `package.json` `1.0.0-rc.80`; `installer.nsi` `APPVERSION "1.0.0-rc.80"`, `VIProductVersion` / `VIFileVersion` `1.0.0.80`; `ESTIMATEDSIZE_KB` set to the measured payload, 370,824 |
+| Stale version declarations | none — a tree-wide search for `1.0.0-rc.79` / `1.0.0.79` outside `docs/`, `HANDOVER.md` and `BUILD-PROGRESS.md` returns nothing |
+| Version assertions in tests | 20 files updated `rc.79 → rc.80`, the same mechanical change the rc.78 bump commit (`a140aca`) made to the same files |
+| `node tests/run.mjs` (in the container) | **52 passed, 0 failed** |
+| `node tests/provider-connection-lifecycle.test.mjs` | **20 PASS, 0 FAIL** |
+| Every `tests/*.test.mjs` suite — 34 files | **all exit 0**; per-suite counts are listed in `docs/RELEASE-1.0.0-rc.80.md` |
+| The Hub on port 3000 | **verified** — `curl /` returned 200 with the console page; `/healthz` reported `version 1.0.0-rc.80` |
+| Installer cross-build | **built** — the documented Linux route; the measured file is in §2 |
+| PE version strings | **verified** with `pefile`: FileVersion and ProductVersion `1.0.0-rc.80` |
+| Code signature | **absent** — electron-builder reported no signing certificate. Nothing was signed, and no signature was verified |
+| Portable ZIP | **built and run** — extracted, started with Node 24, `/healthz` answered `1.0.0-rc.80` |
+| Update manifest | **generated** from the real EXE by `scripts/release-manifest.mjs`; its version, size and SHA-256 agree with the installer |
+| In-app updater against these manifest bytes | **verified** — `checkUpdate()` from `src/wave4.js`: rc.76 / rc.78 / rc.79 → `update_available` with latest `1.0.0-rc.80` and the manifest's size and SHA-256; rc.80 → `up_to_date` |
+| GitHub release state | **verified untouched** — `gh release list` shows rc.77–rc.79 only, no rc.80; the live feed still answers `1.0.0-rc.79`; the rc.80 asset URL answers **404** |
+| Upload of the rc.80 assets | **NOT done** — this environment has no GitHub write credential for shell use, and the `gh` tool available here is read-only for releases. Uploading needs the owner's authorisation, the same gate as publication (§7 step 5) |
+| Owner-data safety | **reviewed in source; nothing changed** — the uninstaller deletes app files only and refuses a folder without the install marker; upgrade adopts the recorded install location and overwrites app files without running the old uninstaller; `vaultKey()` creates a key only when `vault.key` is absent; schema changes are `CREATE TABLE IF NOT EXISTS` / `ALTER TABLE ADD COLUMN` in try/catch. This session changed no schema, migration, vault or first-run code |
+| Provider flow with a vendor key | **not verified** — no vendor credential exists here |
+| Windows install / upgrade over rc.79 / repair / data preservation / sidebar after restart | **not verified** — no Windows machine |
+| Upstream 5xx during Connect | **not exercised** — source read only, unchanged from the previous session's note |
+
+**Changes made this session**
+
+| File | Change |
+| --- | --- |
+| `package.json` | version `1.0.0-rc.80` |
+| `electron/installer.nsi` | `APPVERSION` `1.0.0-rc.80`; `VIProductVersion` / `VIFileVersion` `1.0.0.80`; `ESTIMATEDSIZE_KB` 370824 (measured) |
+| `docs/RELEASE-1.0.0-rc.80.md` | **new** — the release notes the workflow feeds to `gh release create --notes-file` |
+| `tests/rc55, rc57, rc58, rc59, rc60, rc61, rc62, rc63, rc63-antigravity, rc64, rc65, rc66, rc67, rc68, rc69, rc70, rc73, rc74, rc76, classifier` | version assertions `1.0.0-rc.79 → 1.0.0-rc.80` and `1.0.0.79 → 1.0.0.80` (20 files, 43 lines) |
+| `HANDOVER.md` | this file |
+
+No product behaviour changed: the only non-doc, non-test edits are the version strings
+and the installer's estimated size.
+
+---
+
 ## 7. Exact next steps
 
+0. **rc.80 is already prepared** — version bumped everywhere, `docs/RELEASE-1.0.0-rc.80.md`
+   written, installer + portable ZIP + update manifest built and measured (§2). Do not
+   repeat the bump; the only release action left is publishing.
 1. Fetch the remote, confirm the head of `rc77-installer-branding-2`, and read this
    file before changing anything.
 2. Run `node tests/run.mjs` and `node tests/provider-connection-lifecycle.test.mjs`
@@ -361,14 +464,25 @@ was built or published** — see §5 and §7.
 4. **Owner machine — Windows.** Sidebar: drag, minimum and maximum, reload, restart,
    both themes, narrow-window drawer. Installer: install, launch, upgrade over rc.79,
    repair — and confirm `%APPDATA%\NIKA AI HUB\data` survives all of it.
-5. Only then prepare rc.80, in one commit: bump `package.json` to `1.0.0-rc.80`, bump
-   `electron/installer.nsi` (`APPVERSION`, and `VIProductVersion` / `VIFileVersion` →
-   `1.0.0.80`), add `docs/RELEASE-1.0.0-rc.80.md`, and edit the comment at the top of
-   `.github/workflows/release-windows-installer.yml` — its `paths` filter watches only
-   that file, so a version bump alone builds nothing.
-6. After the run, verify the two release assets: download the EXE and check its size
-   and SHA-256 against the manifest and GitHub's asset digest, fetch
-   `releases/latest/download/update-manifest.json`, and only then record it in §2.
+5. **Publishing rc.80 — only with explicit owner authorisation.** Edit the comment at
+   the top of `.github/workflows/release-windows-installer.yml` (its `paths` filter
+   watches only that file, so a version bump alone builds nothing) and push. CI rebuilds
+   from this commit, uploads the EXE and `update-manifest.json`, and creates the public
+   release. Two caveats: CI rebuilds, so the published bytes will differ slightly from
+   the hashes in §2 and its own manifest will describe what it actually uploaded; and
+   **the workflow uploads only the EXE and the manifest — the portable ZIP must be
+   uploaded separately**:
+   `gh release upload v1.0.0-rc.80 NIKA-Hub-1.0.0-rc.80-portable.zip`.
+   To serve instead the exact bytes measured in §2, upload them with a write
+   credential: `gh release create v1.0.0-rc.80 NIKA-AI-HUB-Setup-1.0.0-rc.80.exe
+   update-manifest.json --title "NIKA Hub 1.0.0-rc.80" --notes-file
+   docs/RELEASE-1.0.0-rc.80.md`, then the ZIP as above. A `--draft` release is not
+   public but does **not** move `releases/latest`, so the in-app feed only reaches
+   rc.80 once the release is published.
+6. After the run, verify the release assets: download the EXE and check its size and
+   SHA-256 against the manifest and GitHub's asset digest, fetch
+   `releases/latest/download/update-manifest.json`, confirm it names `1.0.0-rc.80`, and
+   only then record it in §2 and move the rc.79 block to "superseded".
 7. Before touching the provider flow, read `40-overlays.js` (`connectModalHtml` step 3)
    and `60-events.js` (`connect-check`, `connect-finish`). Do **not** reintroduce a
    catalogue built from `state.models` or `D.catalogModels` — that is the regression.
