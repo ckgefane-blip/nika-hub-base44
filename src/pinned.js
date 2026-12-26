@@ -28,9 +28,17 @@ async function resolveValidated(url,allowLocal=false){
     if(/^169\.254\./.test(ip))throw new Error('ssrf_blocked_metadata');
     if(isPrivateIp(ip)&&!(allowLocal&&isLoopIp(ip)))throw new Error('ssrf_blocked_private');
   }
-  return {url:u,host,address:addrs[0].address,family:addrs[0].family};}
+  const sorted=[...addrs].sort((a,b)=>(a.family===4?0:1)-(b.family===4?0:1));
+  return {url:u,host,address:sorted[0].address,family:sorted[0].family,addresses:sorted};}
 async function pinnedFetch(url,opts={},allowLocal=false,redirects=0){
-  const {url:u,host,address,family}=await resolveValidated(url,allowLocal);
+  const rv=await resolveValidated(url,allowLocal);
+  const {url:u,host}=rv;
+  let lastErr=null;
+  for(const cand of (rv.addresses||[{address:rv.address,family:rv.family}])){
+   try{return await pinnedOnce(u,host,cand,opts,allowLocal,redirects);}
+   catch(e){lastErr=e;if(opts.signal&&opts.signal.aborted)throw e;}}
+  throw lastErr;}
+async function pinnedOnce(u,host,{address,family},opts,allowLocal,redirects){
   const lib=u.protocol==='https:'?https:http;
   const headers={...(opts.headers||{}),Host:u.host};
   const res=await new Promise((resolve,reject)=>{
