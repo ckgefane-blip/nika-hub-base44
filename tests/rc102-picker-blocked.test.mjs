@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
 const read = (p) => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8')
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++ }
-ok(JSON.parse(read('package.json')).version === '1.0.0-rc.103', 'rc102 version')
+ok(JSON.parse(read('package.json')).version === '1.0.0-rc.104', 'rc102 version')
 const S1 = require('../src/stage1.js')
 const H = require('../src/hero.js')
 ok(S1.typeOf({ upstream_id: 'canopylabs/orpheus-v1-english' }) === 'audio', 'Orpheus speech not chat')

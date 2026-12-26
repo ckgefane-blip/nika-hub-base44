@@ -5,8 +5,8 @@ const require = createRequire(import.meta.url)
 const read = (p) => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8')
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++ }
 const pkg = JSON.parse(read('package.json'))
-ok(pkg.version === '1.0.0-rc.103', 'rc98 version')
-ok(read('electron/installer.nsi').includes('1.0.0-rc.103'), 'installer rc98')
+ok(pkg.version === '1.0.0-rc.104', 'rc98 version')
+ok(read('electron/installer.nsi').includes('1.0.0-rc.104'), 'installer rc98')
 
 /* Functional: notification signals are acted on / waiting / logged truthfully. */
 const { DatabaseSync } = require('node:sqlite')
@@ -30,7 +30,7 @@ const cds = JSON.parse(db.prepare("SELECT v FROM settings WHERE k='model_cooldow
 ok(cds['prov/gone'] && cds['prov/gone'].until > Date.now(), 'vanished model benched in cooldowns')
 // consent gates never auto-apply
 HUB2.notify(db, { kind: 'free_model_available', title: 'New free model available: x', dedupe_key: 'f:1' })
-HUB2.notify(db, { kind: 'update_available', title: 'Update available: 1.0.0-rc.104', dedupe_key: 'update:1.0.0-rc.104' })
+HUB2.notify(db, { kind: 'update_available', title: 'Update available: 1.0.0-rc.105', dedupe_key: 'update:1.0.0-rc.105' })
 // advisory/catalog logged, expiry acted (draw earliest-expiry first)
 HUB2.notify(db, { kind: 'brain', title: 'Approve Groq?', dedupe_key: 'b:1' })
 HUB2.notify(db, { kind: 'official_page_changed', title: 'page changed', dedupe_key: 'p:1' })
@@ -39,7 +39,7 @@ HUB2.notify(db, { kind: 'expiry', title: 'pool expires', dedupe_key: 'e:1' })
 db.prepare('INSERT INTO provider_keys VALUES(?,?,1,?)')
   .run('k1', 'openrouter', new Date(Date.now() + 3600e3).toISOString())
 
-const list = HUB2.notifications(db, 50, '1.0.0-rc.103')
+const list = HUB2.notifications(db, 50, '1.0.0-rc.104')
 const by = (k, t) => list.find((x) => x.kind === k && (!t || x.title.includes(t)))
 ok(by('model_live', 'live is').action_state === 'acted', 'green live = acted')
 ok(by('model_live', 'other is').action_state === 'logged', 'unproven live = logged, not claimed acted')
@@ -57,8 +57,8 @@ ok(HUB2.brainSensors(db, { approvedModels: () => [] }).notificationSignals.acted
   'Brain sensors carry notification signal counts')
 // dedupe: quota sync does not duplicate
 const before = list.filter((x) => x.kind === 'rate_limited').length
-HUB2.notifications(db, 50, '1.0.0-rc.103')
-ok(HUB2.notifications(db, 50, '1.0.0-rc.103')
+HUB2.notifications(db, 50, '1.0.0-rc.104')
+ok(HUB2.notifications(db, 50, '1.0.0-rc.104')
   .filter((x) => x.kind === 'rate_limited').length === before, 'rate-limit notice deduped')
 
 const shell = read('public/redesign/app/50-shell.js')

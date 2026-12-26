@@ -4,5 +4,5 @@ assert(core.includes("stat.requests != null ? stat.requests"),'Requests today us
 assert(core.includes("' answered · '"),'answered/failed meta consistent');
 assert(core.includes("toFixed(1) + '%'"),'percent 1 decimal');
 assert(!core.includes("stat.successRate + '%'"),'no raw percent');
-assert.equal(JSON.parse(fs.readFileSync('package.json','utf8')).version,'1.0.0-rc.103');
+assert.equal(JSON.parse(fs.readFileSync('package.json','utf8')).version,'1.0.0-rc.104');
 console.log('rc88-kpi 5 PASS');

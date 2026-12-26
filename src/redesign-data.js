@@ -709,6 +709,7 @@ function buildHubData(db, port, setting) {
     incidents,
     slos,
     clients,
+    clientModelLists: (L.clientModelLists && typeof L.clientModelLists === 'object') ? L.clientModelLists : {},
     notifications,
     budgets,
     audit,
