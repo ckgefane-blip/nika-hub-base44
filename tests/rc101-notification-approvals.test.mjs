@@ -2,8 +2,8 @@ import assert from 'node:assert'
 import fs from 'node:fs'
 const read = (p) => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8')
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++ }
-ok(JSON.parse(read('package.json')).version === '1.0.0-rc.101', 'rc101 version')
-ok(read('electron/installer.nsi').includes('1.0.0-rc.101'), 'installer rc101')
+ok(JSON.parse(read('package.json')).version === '1.0.0-rc.103', 'rc101 version')
+ok(read('electron/installer.nsi').includes('1.0.0-rc.103'), 'installer rc101')
 
 /* Cause: boot payload folded kind to info/warn and dropped model_id, so a
    waiting-approval click went to Models, never the approval list. */

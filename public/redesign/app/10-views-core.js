@@ -323,7 +323,7 @@ function billingPanelHtml(){
  if(!rows)return ''
  return `<section class="panel" aria-label="Provider billing switches" data-s="margin-bottom:16px"><div class="panel-pad">
   <div class="drawer-section-title"><span>Billing switches — you decide, never auto</span></div>
-  <div class="drawer-section-sub" data-s="margin-top:6px">Default OFF. OFF blocks Paid/Limited/Unknown traffic for that provider. Turning ON still respects your paid ceiling. Confirm no-billing only after checking the provider console; it resets on key change.</div>${rows}</div></section>`}
+  <div class="drawer-section-sub" data-s="margin-top:6px">Default OFF. OFF blocks Paid/Limited/Unknown traffic, and blocked models are hidden from Claude/client pickers (they stay in Hub Models). <b>To unblock a Paid model:</b> 1) Turn billing ON for its provider below, 2) raise the paid ceiling above $0 in Settings, 3) reopen the client picker. <b>To unblock an Unknown model</b> (e.g. NVIDIA): either Confirm no billing after checking the provider console, or Turn billing ON + raise ceiling + confirm when asked. Confirm no-billing resets on key change.</div>${rows}</div></section>`}
 
 function viewProviders() {
   const connected = state.providers.filter((p) => p.status === 'connected').length
