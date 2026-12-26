@@ -522,6 +522,14 @@ function normalizeSensors(raw = {}) {
       : (Array.isArray(s.pendingApprovals) ? s.pendingApprovals : []),
     outcomes: Array.isArray(s.outcomes) ? s.outcomes : [],
     pendingRestricted: s.pendingRestricted === true,
+    // rc.107: Brain consumes notification signals, not just carries them.
+    notificationSignals: (() => { const n = s.notificationSignals || {};
+      const acted = +n.acted || 0, waiting = +n.waiting || 0, logged = +n.logged || 0;
+      const recent = Array.isArray(n.recent_acted) ? n.recent_acted : [];
+      const rateLimited = recent.filter((r) => /rate_limited|quota/.test(String(r.kind || ''))).length;
+      const vanished = recent.filter((r) => String(r.kind || '') === 'model_vanished').length;
+      return { acted, waiting, logged, recent_acted: recent, rateLimited, vanished,
+        pressure: acted + waiting }; })(),
   };
 }
 
@@ -534,6 +542,11 @@ export function candidateMode(sensors, forecast) {
   if (s.externalReady === 0) return MODES.LOCAL_ONLY;
   if (f.exhaustsBeforeReset) return MODES.CONSERVE;
   if (s.externalReady === 1) return MODES.FRAGILE;
+  // Notification pressure: repeated rate-limit/vanished signals acted on
+  // recently means the free pool is fragile even if routes still exist.
+  const ns = s.notificationSignals || {};
+  if ((ns.rateLimited || 0) >= 2 || (ns.vanished || 0) >= 2) return MODES.FRAGILE;
+  if ((ns.pressure || 0) >= 6 && (ns.waiting || 0) >= 3) return MODES.CONSERVE;
   return MODES.NORMAL;
 }
 

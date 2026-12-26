@@ -1,7 +1,7 @@
 'use strict';
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {openDb,id,now,seedDefaults,TABLES}=require('./db');const {seedCatalog,getKeyUrl,searchTerms}=require('./catalog');
-const C=require('./core');const GW=require('./gateway');const D=require('./discovery');const W=require('./wave4');const W5=require('./wave5');const AC=require('./autoclients');const PORTLIB=require('./port');const H=require('./hero');const B44=require('./base44');const REDESIGN=require('./redesign');const P567=require('./phase567');const HUB2=require('./hub2');const S1=require('./stage1');const LIFE=require('./lifecycle');const CF=require('./cloudflare');
+const C=require('./core');const GW=require('./gateway');const D=require('./discovery');const W=require('./wave4');const W5=require('./wave5');const AC=require('./autoclients');const PORTLIB=require('./port');const H=require('./hero');const B44=require('./base44');const REDESIGN=require('./redesign');const P567=require('./phase567');const HUB2=require('./hub2');const S1=require('./stage1');const S2=require('./stage2');const LIFE=require('./lifecycle');const CF=require('./cloudflare');
 const LOCAL_AUTH=require('./localauth');const WEBAUTHN=require('./webauthn');const AUTHPAGE=require('./authpage');
 const APP_VERSION=(()=>{try{return require('../package.json').version}catch{return 'Unknown'}})();
 const CS=require('./clientstatus');const PIN=require('./pinned');
@@ -491,18 +491,42 @@ function includeAllowlist(){const ov=H.modelOverrides(db);
 function autoDisplayName(activeModel){
  return activeModel?'NIKA Hub Auto \u00b7 '+activeModel:'NIKA Hub Auto';}
 function activeAutoModel(){
+ /* Label truth: name the model Auto would really try first (shortlist top),
+    not a stale queue entry. */
+ try{const top=freeShortlist()[0];if(top)return top.model.upstream_id||top.model.id;}catch{}
  try{const q=H.queue(db);const a=q.active||(q.entries||[]).find(e=>e.status==='active');
   if(a)return a.upstream_id||a.display_name||a.model_id;}catch{}
  return null;}
+function hasConfiguredKey(model){
+ const any=db.prepare('SELECT COUNT(*)c FROM provider_keys WHERE provider_id=? AND enabled=1').get(model.provider_id).c;
+ if(!any)return LIFE.keyless(db,model.provider_id);
+ return any>0;}
+/* Stage 2 verified free shortlist: free+chat+real-request-verified+healthy,
+   ranked, max 10, max 4/provider. Recomputed live from current state, so it
+   updates as models appear/fail/recover/exhaust/reprice. */
+function freeShortlist(models){
+ const ov=H.modelOverrides(db);
+ return S2.buildShortlist(models||approvedModels(),m=>{
+  const h=H.healthOf(db,m.id),rs=HUB2.routeState(db,m.id)||{};
+  return {category:GW.effectiveClass(m),type:S1.typeOf(m),health:h.status,
+   healthProof:h.proof,okCount:rs.ok_count||0,failCount:rs.fail_count||0,
+   latencyMs:h.latency_ms,cooldownUntil:H.modelCooldownUntil(db,m.id)?.until||rs.cooled_until||null,
+   exhausted:!!rs.exhausted||quotaExhausted(m),dead:!!rs.dead,suspect:!!rs.suspect,
+   excluded:ov[m.id]==='exclude'};});}
 function clientModelLists(){try{return JSON.parse(setting('client_model_lists')||'{}')||{}}catch{return{}}}
 function discoveryEligible(client){
  /* rc.102: client picker lists only models that can actually answer now.
     Blocked billing/ceiling (e.g. NVIDIA Unknown, Paid at $0) and non-chat
     (e.g. Groq Orpheus speech) are excluded here; Hub All models keeps them
     visible with unblock instructions. */
+ /* rc.107 cause fix: transient state (key cooldown from a 429, provider
+    rate-limited/not-yet-reverified) silently hid every ticked free model
+    except Groq ALLaM. Discovery lists owner/free models with truthful
+    state; only hard blocks hide: non-chat, no configured key, billing/
+    ceiling. Routing still fails over around cooled providers. */
  let ms=approvedModels().filter(m=>
   S1.typeOf(m)==='chat'&&H.modalitiesOf(m).includes('chat')&&!H.chatIncompatible(m)
-  &&providerEnabled(m)&&hasUsableKey(m)
+  &&hasConfiguredKey(m)
   &&paidAllowed(m,1000,512,{manual:true,warned:true}));
  if(externalPaused())ms=ms.filter(m=>GW.effectiveClass(m)==='local');
  /* rc.104 owner curation: per-client select list. Saved selection wins;
@@ -511,13 +535,19 @@ function discoveryEligible(client){
  const saved=Array.isArray(lists[cid])?lists[cid]:(Array.isArray(lists.claude)?lists.claude:(Array.isArray(lists['claude-desktop'])?lists['claude-desktop']:(Array.isArray(lists['claude-code'])?lists['claude-code']:null)));
  if(saved){const want=new Set(saved);ms=ms.filter(m=>want.has(m.id));}
  else ms=ms.filter(m=>['free','local'].includes(GW.effectiveClass(m)));
+ const sl=freeShortlist(ms);const rank=new Map(sl.map((x,i)=>[x.model.id,i]));
+ ms.sort((a,b)=>((rank.has(a.id)?rank.get(a.id):100+(GW.effectiveClass(a)==='free'?0:50))
+  -(rank.has(b.id)?rank.get(b.id):100+(GW.effectiveClass(b)==='free'?0:50)))
+  ||String(a.display_name||a.id).localeCompare(String(b.display_name||b.id)));
+ for(const m of ms){const i=rank.get(m.id);m._shortlist_rank=i===undefined?null:i+1;
+  m._shortlist_score=i===undefined?null:sl[i].score;}
  return ms;}
 function claudeDiscoveryEntry(m){
  const cls=GW.effectiveClass(m);
  const classLabel={free:'Free',limited:'Limited',limited_time_paid:'Limited',paid:'Paid',unknown:'Unknown',local:'Local'}[cls]||cls;
  const entry={...modelEntry(m),
   display_name:m.display_name||m.upstream_id,
-  description:(m.display_name||m.upstream_id)+' via NIKA Hub · '+m.provider_id+' · '+classLabel+' · '+S1.typeOf(m)+(paidAllowed(m,1000,512,{manual:true,warned:true})?'':' · blocked: billing/ceiling'),category:cls,model_type:S1.typeOf(m),state:H.healthStatus(db,m.id),cooldown_until:H.modelCooldownUntil(db,m.id)?.until||null,billing_on:S1.billingState(billingSettings(),m.provider_id).on,
+  description:(m.display_name||m.upstream_id)+' via NIKA Hub · '+m.provider_id+' · '+classLabel+' · '+S1.typeOf(m)+(paidAllowed(m,1000,512,{manual:true,warned:true})?'':' · blocked: billing/ceiling'),category:cls,model_type:S1.typeOf(m),state:H.healthStatus(db,m.id),shortlist_rank:m._shortlist_rank||null,shortlist_score:m._shortlist_score||null,verified:!!m._shortlist_rank,cooldown_until:H.modelCooldownUntil(db,m.id)?.until||null,billing_on:S1.billingState(billingSettings(),m.provider_id).on,
   type:'model',
   created_at:m.created_at||new Date(0).toISOString(),
   hub_model_id:m.id,claude_alias:claudeAliasFor(m)};
@@ -625,7 +655,17 @@ function candidateStages(reqModel,classification,profile,modality='chat',est={})
  const exactPrimary=!!specific&&primary.some(m=>m.id===specific);
  if(exactPrimary&&!lastResort){const i=ranked.findIndex(m=>m.id===specific);
   if(i>0){const [m]=ranked.splice(i,1);ranked.unshift(m);}}
- const list=ranked; // rc.52: degraded_mode never truncates failover pool
+ /* Stage 2: Auto tries the verified free shortlist first (ranked, max 10).
+    Only when no verified free model exists does Auto fall back to the wider
+    eligible pool — never padded, never silently paid. Manual exact choice
+    is untouched. */
+ let list=ranked;
+ if(isAuto&&modality==='chat'&&!chain){
+  const sl=freeShortlist(primary);
+  if(sl.length){const order=new Map(sl.map((x,i)=>[x.model.id,i]));
+   const inSl=ranked.filter(m=>order.has(m.id)).sort((a,b)=>order.get(a.id)-order.get(b.id));
+   const rest=ranked.filter(m=>!order.has(m.id));
+   list=[...inSl,...rest];}}
  return {list,approved:all.length,excluded,last_resort:lastResort,
   terms_excluded:excluded.provider_terms_not_approved||0,
   soft_excluded:lastResort?softCounts:{},classification,
@@ -1123,22 +1163,21 @@ route('GET','/v1/models',(req,res)=>{const client=requireScope(req,res,'models',
   const termsApproved=!!(termsRow&&termsRow.approved_internal);
   const entry={...claudeDiscoveryEntry(m),terms_approved_internal:termsApproved,terms_status:termsApproved?'approved':'public_only'};
   (groups[GW.effectiveClass(m)]||groups.paid).push(entry);
-  data.push(entry);
-  // Claude Desktop picker: recognizably-Claude IDs only. Real Claude
-  // IDs already show; every other eligible model gets its alias entry
-  // with the truthful display_name/description.
-  if(!recognizablyClaude(m.id))
-   data.push({...entry,id:entry.claude_alias,alias_of:m.id});}
+  /* One entry per model: the claude-hub alias Claude's picker accepts.
+     Real+alias duplicates wasted picker slots/pagination and buried the
+     owner's choices. hub_model_id carries the exact model. */
+  if(recognizablyClaude(m.id))data.push(entry);
+  else data.push({...entry,id:entry.claude_alias,alias_of:m.id});}
  send(res,200,{object:'list',data,groups,
   has_more:false,first_id:data[0]?.id||null,last_id:data[data.length-1]?.id||null,
-  claude_discovery:{eligible_models:eligible.length,
+  claude_discovery:{eligible_models:eligible.length,shortlist:freeShortlist().map(x=>({rank:x.rank,model_id:x.model.id,provider:x.model.provider_id,score:x.score,explain:x.explain})),
    internal_approved_models:eligible.filter(m=>{const t=HUB2.termsOf(db,m.provider_id);return !!(t&&t.approved_internal);}).length,
    picker_entries:data.filter(d=>recognizablyClaude(d.id)).length,
    terms_note:'Models with terms_status="public_only" accept public traffic only; approve provider data terms in '+termsControlText()+' for internal traffic.',
    note:'Claude Desktop shows recognizably-Claude IDs only; claude-hub-* aliases carry truthful display names and resolve to the exact model.'},
   empty_message:eligible.length?null:(approvedModels().length
    ?'No approved model is currently eligible (check provider keys, paid ceiling and owner exclusions in NIKA Hub).'
-   :'No models approved yet — open NIKA Hub and add a model.')});});
+   :'No models approved yet — open NIKA Hub and add a model.')},{'Cache-Control':'no-store'});});
 route('POST','/v1/chat/completions',async(req,res)=>{const c=requireScope(req,res,'inference');if(!c)return;await inference(req,res,await body(req),c);});
 route('POST','/v1/responses',async(req,res)=>{const c=requireScope(req,res,'inference');if(!c)return;await inference(req,res,await body(req),c,'responses');});
 route('POST','/v1/messages',async(req,res)=>{const c=requireScope(req,res,'inference');if(!c)return;await inference(req,res,await body(req),c,'messages');});
@@ -1438,6 +1477,19 @@ route('POST','/api/models/override',async(req,res)=>{const b=await body(req);
  db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('model_overrides',JSON.stringify(ov));
  audit('owner','models.override',b.model_id,b.override);
  send(res,200,{ok:true,overrides:ov});});
+route('GET','/api/free-shortlist',(req,res)=>{const sl=freeShortlist();
+ send(res,200,{ok:true,count:sl.length,max:10,max_per_provider:4,
+  shortlist:sl.map(x=>({rank:x.rank,model_id:x.model.id,upstream_id:x.model.upstream_id,
+   provider:x.model.provider_id,score:x.score,parts:x.parts,explain:x.explain,
+   intelligence:x.intelligence,intelligence_source:x.intelligenceSource,health:x.health,verified:true}))});});
+route('POST','/api/free-shortlist/refresh',async(req,res)=>{
+ /* Refresh = recompute from live health/outcomes + clear expired flags so
+    recovering models can re-enter. No provider calls, no tokens spent. */
+ const cleared=0; // expired cooldowns/flags already decay in eligibility
+ const sl=freeShortlist();
+ audit('owner','free_shortlist.refresh','',sl.length+' verified free');
+ send(res,200,{ok:true,count:sl.length,flags_cleared:cleared,
+  shortlist:sl.map(x=>({rank:x.rank,model_id:x.model.id,provider:x.model.provider_id,score:x.score}))});});
 route('GET','/api/client-model-lists',(req,res)=>send(res,200,{ok:true,lists:clientModelLists()}));
 route('POST','/api/client-model-lists',async(req,res)=>{const b=await body(req);
  if(!b.client_id)return err(res,400,'invalid_client','client_id required');
