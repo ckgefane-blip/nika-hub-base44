@@ -280,11 +280,12 @@ function restoreClientConfigs(){
   try{if(fs.existsSync(bak)){fs.copyFileSync(bak,c.config_path);custom++;}
    else if(fs.existsSync(absent)){try{fs.unlinkSync(c.config_path)}catch{}custom++;}}catch{}}
  return {...out,custom_restored:custom};}
-function keysForModel(model){
+function keysForModel(model,opts={}){
  const t=new Date().toISOString();
  return db.prepare('SELECT * FROM provider_keys WHERE provider_id=? AND enabled=1 ORDER BY COALESCE(last_used_at,created_at),created_at')
   .all(model.provider_id).filter(k=>P567.keyAllowsModel(k,model)
-   &&(!k.expires_at||k.expires_at>t)&&(!k.cooldown_until||k.cooldown_until<=t));}
+   &&(!k.expires_at||k.expires_at>t)
+   &&(opts.includeCooled||!k.cooldown_until||k.cooldown_until<=t));}
 function keyForModel(model){return keysForModel(model)[0]||null;}
 function hasUsableKey(model){
  const any=db.prepare('SELECT COUNT(*)c FROM provider_keys WHERE provider_id=?').get(model.provider_id).c;
@@ -536,18 +537,42 @@ function discoveryEligible(client){
  if(saved){const want=new Set(saved);ms=ms.filter(m=>want.has(m.id));}
  else ms=ms.filter(m=>['free','local'].includes(GW.effectiveClass(m)));
  const sl=freeShortlist(ms);const rank=new Map(sl.map((x,i)=>[x.model.id,i]));
- ms.sort((a,b)=>((rank.has(a.id)?rank.get(a.id):100+(GW.effectiveClass(a)==='free'?0:50))
-  -(rank.has(b.id)?rank.get(b.id):100+(GW.effectiveClass(b)==='free'?0:50)))
+ /* rc.108: selected list quality-ordered (shortlist first, then free-rank
+    score) so any client-side cap/pagination shows best models first. */
+ const FR108=require('./free-rank');
+ for(const m of ms){const h=H.healthOf(db,m.id),rs=HUB2.routeState(db,m.id)||{};
+  m._quality_score=FR108.rankFreeModel(m,{health:h.status,healthProof:h.proof,
+   okCount:rs.ok_count||0,failCount:rs.fail_count||0,latencyMs:h.latency_ms}).score;}
+ ms.sort((a,b)=>((rank.has(a.id)?rank.get(a.id):1000)-(rank.has(b.id)?rank.get(b.id):1000))
+  ||(b._quality_score-a._quality_score)
   ||String(a.display_name||a.id).localeCompare(String(b.display_name||b.id)));
  for(const m of ms){const i=rank.get(m.id);m._shortlist_rank=i===undefined?null:i+1;
   m._shortlist_score=i===undefined?null:sl[i].score;}
  return ms;}
+function pickerDiagnostics(client){
+ const lists=clientModelLists();
+ const saved=Array.isArray(lists.claude)?lists.claude:null;
+ const picker=discoveryEligible(client||{client_id:'claude-desktop'});
+ const inPicker=new Set(picker.map(m=>m.id));
+ const excluded=[];
+ if(saved)for(const mid of saved){if(inPicker.has(mid))continue;
+  const m=approvedModels().find(x=>x.id===mid);
+  excluded.push({model_id:mid,reason:!m?'not_approved_or_missing'
+   :S1.typeOf(m)!=='chat'||H.chatIncompatible(m)?'non_chat'
+   :!hasConfiguredKey(m)?'no_configured_key'
+   :!paidAllowed(m,1000,512,{manual:true,warned:true})?'blocked_billing_ceiling':'not_eligible'});}
+ return {selected_count:saved?saved.length:null,picker_count:picker.length,
+  picker_entries:picker.length+1,auto_entry:'claude-hub-auto',
+  excluded_count:excluded.length,excluded,
+  order:picker.map((m,i)=>({rank:i+1,model_id:m.id,display_name:m.display_name||m.upstream_id,
+   provider:m.provider_id,category:GW.effectiveClass(m),quality_score:m._quality_score??null,
+   shortlist_rank:m._shortlist_rank||null}))};}
 function claudeDiscoveryEntry(m){
  const cls=GW.effectiveClass(m);
  const classLabel={free:'Free',limited:'Limited',limited_time_paid:'Limited',paid:'Paid',unknown:'Unknown',local:'Local'}[cls]||cls;
  const entry={...modelEntry(m),
   display_name:m.display_name||m.upstream_id,
-  description:(m.display_name||m.upstream_id)+' via NIKA Hub · '+m.provider_id+' · '+classLabel+' · '+S1.typeOf(m)+(paidAllowed(m,1000,512,{manual:true,warned:true})?'':' · blocked: billing/ceiling'),category:cls,model_type:S1.typeOf(m),state:H.healthStatus(db,m.id),shortlist_rank:m._shortlist_rank||null,shortlist_score:m._shortlist_score||null,verified:!!m._shortlist_rank,cooldown_until:H.modelCooldownUntil(db,m.id)?.until||null,billing_on:S1.billingState(billingSettings(),m.provider_id).on,
+  description:(m.display_name||m.upstream_id)+' via NIKA Hub · '+m.provider_id+' · '+classLabel+' · '+S1.typeOf(m)+(paidAllowed(m,1000,512,{manual:true,warned:true})?'':' · blocked: billing/ceiling'),category:cls,model_type:S1.typeOf(m),state:H.healthStatus(db,m.id),shortlist_rank:m._shortlist_rank||null,shortlist_score:m._shortlist_score||null,quality_score:m._quality_score??null,verified:!!m._shortlist_rank,cooldown_until:H.modelCooldownUntil(db,m.id)?.until||null,billing_on:S1.billingState(billingSettings(),m.provider_id).on,
   type:'model',
   created_at:m.created_at||new Date(0).toISOString(),
   hub_model_id:m.id,claude_alias:claudeAliasFor(m)};
@@ -586,7 +611,11 @@ function candidateStages(reqModel,classification,profile,modality='chat',est={})
  const all=approvedModels();
  let ms=stage(all,'wrong_modality',m=>H.modalitiesOf(m).includes(modality));
  ms=stage(ms,'provider_disabled',m=>providerEnabled(m));
- ms=stage(ms,'no_usable_key',m=>hasUsableKey(m));
+ /* rc.108 manual exact: listed model must be attemptable — key/model
+    cooldown flags never hard-block an exact owner choice (configured
+    key required; attempt uses cooled key, success clears flags). */
+ const exactReq=(modality==='chat'&&reqModel&&!reqModel.startsWith('auto:'))?reqModel:null;
+ ms=stage(ms,'no_usable_key',m=>hasUsableKey(m)||(m.id===exactReq&&hasConfiguredKey(m)));
  if(modality==='chat')ms=stage(ms,'chat_incompatible',m=>!H.chatIncompatible(m));
  const chain=chainFor(reqModel);
  const clsLocalOnly=localOnlyEnforced(classification);
@@ -624,6 +653,7 @@ function candidateStages(reqModel,classification,profile,modality='chat',est={})
  const hard=ms;
  // Soft state: count each cause over the hard-eligible set for the report.
  const softReason=m=>{
+  if(specific&&m.id===specific)return null; // manual exact always attempted
   if(quotaExhausted(m))return 'quota_exhausted';
   if(W.circuitOpen(db,m.provider_id))return 'circuit_open';
   if(modality==='chat'&&isAuto&&H.modelCooldownUntil(db,m.id))return 'model_cooldown';
@@ -679,7 +709,7 @@ function exactIneligibleReason(m,classification){
  if(!m.approved||!m.enabled)return {code:'not_approved',message:'model is not approved/enabled in Hub'};
  if(!H.modalitiesOf(m).includes('chat')||H.chatIncompatible(m))return {code:'non_chat',message:'not a chat model ('+H.modalityOf(m)+')'};
  if(!providerEnabled(m))return {code:'provider_not_connected',message:'provider is not connected/verified for routing'};
- if(!hasUsableKey(m))return {code:'no_usable_key',message:'no usable API key (missing, disabled, or cooling down)'};
+ if(!hasConfiguredKey(m))return {code:'no_usable_key',message:'no configured API key (missing or disabled)'};
  if((localOnlyEnforced(classification)||externalPaused())&&GW.effectiveClass(m)!=='local')
   return {code:'local_only',message:externalPaused()?'external routing is paused by owner':'classification is local-only'};
  if(!HUB2.termsAllows(classification,{local:GW.effectiveClass(m)==='local',
@@ -723,11 +753,14 @@ function consumeQuota(model,tokens){const pool=poolFor(model.id);
   .run(id(),pool.id,'consume',tokens,now(),model.id);}catch{}
  const after=pool.quota_tokens!==null?Math.max(0,before-tokens):null;
  return {pool_id:pool.id,before,after};}
+function exactIdEarly(model){const r=aliasModel(model);
+ return !!(model&&r&&!String(r).startsWith('auto:')
+  &&db.prepare('SELECT id FROM models WHERE id=?').get(r));}
 async function inference(req,res,b,client,format='chat'){const rid=id();const started=Date.now();
  const ierr=(_res,code,ecode,msg,extra={})=>{
   if(format==='messages'){
    const t=code===401?'authentication_error':code===403?'permission_error':code===429?'rate_limit_error':code===400||code===422?'invalid_request_error':'api_error';
-   return send(_res,code,{type:'error',error:{type:t,code:ecode,message:msg,request_id:extra.request_id||rid,retryable:!!extra.retryable,retry_after:extra.retry_after||null,...(extra.eligibility?{eligibility:extra.eligibility}:{}),...(extra.attempts?{attempts:extra.attempts}:{})}},extra.headers||{});
+   return send(_res,code,{type:'error',request_id:extra.request_id||rid,error:{type:t,code:ecode,message:msg,retryable:!!extra.retryable,retry_after:extra.retry_after||null,...(extra.eligibility?{eligibility:extra.eligibility}:{}),...(extra.attempts?{attempts:extra.attempts}:{})}},extra.headers||{});
   }
   return err(_res,code,ecode,msg,extra);};
  // Idempotency: same client+key+body replays the stored response, never re-charges
@@ -759,6 +792,18 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
   cands=filterAllowed(cands,client,Math.ceil(text.length/4),b.max_tokens||b.max_output_tokens||512);
   if(before>cands.length)stages.excluded.agent_allowed_classes=
    (stages.excluded.agent_allowed_classes||0)+(before-cands.length);}
+ /* rc.108 coding/agent Auto: tools present or Claude Code client =>
+    weak/small/no-tool/context-short models excluded (ALLaM-2-7b class),
+    quality-ordered. Manual exact choice untouched. */
+ const codingAuto=(!exactIdEarly(b.model))&&((canon.tools&&canon.tools.length)
+  ||/claude-code|coding/i.test(String(client.client_id||'')+' '+String(client.profile||''))
+  ||b.nika?.goal==='coding'||b.nika?.intent==='coding');
+ if(codingAuto&&cands.length){
+  const fc=S2.filterCoding(cands,{needTokens:Math.ceil(text.length/4)+(b.max_tokens||b.max_output_tokens||512),
+   ctxOf:m=>{const h=H.healthOf(db,m.id),rs=HUB2.routeState(db,m.id)||{};
+    return {health:h.status,healthProof:h.proof,okCount:rs.ok_count||0,failCount:rs.fail_count||0,latencyMs:h.latency_ms};}});
+  if(fc.list.length){cands=fc.list;stages.coding_excluded=fc.excluded;
+   if(fc.fallback_weak)stages.coding_fallback_weak=true;}}
  const reservation=reservePaid(cands,Math.ceil(text.length/4),b.max_tokens||b.max_output_tokens||512);
  cands=reservation.cands;
  // rc.49 Routing 2.0: exact pin (Hub model id or claude-hub alias) is never
@@ -786,6 +831,10 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
      ...(JSON.stringify(canon.messages).includes('image_url')?['vision']:[])],
    chainOrder:chainFor(b.model)?chainFor(b.model).model_ids:null});
   routerRejected=ordered2.rejected;
+  /* rc.108: router state (cooled/dead/suspect) must not veto manual exact. */
+  if(exactId&&!fallbackAllowed&&!ordered2.list.some(m=>m.id===exactId)){
+   const exactCand=cands.find(m=>m.id===exactId);
+   if(exactCand)ordered2.list=[exactCand];}
   if(routerMode==='shadow')HUB2.logShadow(db,rid,cands,ordered2.list);
   else cands=ordered2.list;
   if(routerMode==='new'&&exactId&&!fallbackAllowed&&!cands.some(m=>m.id===exactId)){
@@ -883,7 +932,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
      quota_exhausted:true,error:e.message,circuit_open:false});
     throw e;}
    leases=rv.leases;}
-  const keys=keysForModel(m);let lastKeyErr=null;
+  const keys=keysForModel(m,{includeCooled:!!(exactId&&m.id===exactId)});let lastKeyErr=null;
   if(!keys.length&&GW.effectiveClass(m)!=='local'&&db.prepare('SELECT COUNT(*)c FROM provider_keys WHERE provider_id=?').get(m.provider_id).c>0)
    throw Object.assign(new Error('No usable key for '+m.provider_id+' right now (cooled or disabled) — skipped, no unauthenticated call sent'),{status:503,code:'no_usable_key',retryable:true,auth_error:true,retry_after:60});
   for(let ki=0;ki<Math.max(1,keys.length);ki++){
@@ -895,6 +944,11 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
    keyRow:keys[ki]||undefined});
    if(S1.isEmptyResult(GW.normalizeResult(j)))throw Object.assign(new Error('Empty response from provider (200 with no content/tool call)'),{status:502,code:'EMPTY_RESPONSE',retryable:true});
    H.setModelHealth(db,m,{status:'green',proof:'inference',latency_ms:Date.now()-t0,reason:'Live — answered a real request'});
+   /* rc.108 success clears cooldown/key/route flags for this model. */
+   try{db.prepare('UPDATE provider_keys SET cooldown_until=NULL WHERE provider_id=?').run(m.provider_id);
+    const mc=H.modelCooldowns(db);if(mc[m.id]){delete mc[m.id];
+     db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('model_cooldowns',JSON.stringify(mc));}
+    db.prepare('UPDATE hub_route_state SET dead=0,exhausted=0,suspect=0,cooled_until=NULL,blocked_until=NULL WHERE model_id=?').run(m.id);}catch{}
    HUB2.recordSpeed(db,m,ttftMs,Date.now()-t0,'inference');
    HUB2.recordOutcome(db,m,true);
    HUB2.brainOutcome({id:rid+':'+m.id+':'+ki,providerId:m.provider_id,modelId:m.id,
@@ -950,7 +1004,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
   throw lastKeyErr;}
  let result=null,lastErr=null,fallback=false;
  const hedgeMs=b.nika?.hedge_ms??(+setting('hedge_ms')||0);
- const pool=cands.slice(0,24);
+ const pool=cands.slice(0,(canon.tools&&canon.tools.length)?40:24);
  if(hedgeMs>0&&pool.length>1&&!b.stream){
   // hedging: start #2 after hedgeMs if #1 hasn't answered; first success wins
   result=await new Promise(resolve=>{let settled=false,pending=0,errs=[];const ctrls=[];
@@ -964,7 +1018,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
    setTimeout(()=>{if(!settled&&launched<2){launched=2;launch(pool[1],1);}},hedgeMs);});
   if(!result&&pool.length>2){for(const m of pool.slice(2)){fallback=true;try{result=await attempt(m);break}catch(e){lastErr=e;if(clientGone)break;}}}
  }else{
-  const budgetMs=b.nika?.retry_budget_ms??(+setting('retry_budget_ms')||45000);
+  const budgetMs=b.nika?.retry_budget_ms??Math.max(+setting('retry_budget_ms')||45000,(canon.tools&&canon.tools.length)?90000:0);
   const maxAttempts=Math.min(pool.length,b.nika?.max_attempts??(+setting('max_attempts')||20),routerMode==='new'?HUB2.R2.MAX_ATTEMPTS:99);
   /* rc.61: a provider whose key was just rejected (401/403) or has no
      usable key must not burn the whole attempt budget with its sibling
@@ -983,7 +1037,11 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
        incompatible, bucket full) walk to the next candidate without
        burning the generic attempt budget — Auto must reach a working
        model ranked behind several failing ones. */
+    /* rc.108: 5xx/429/context/tool/model errors are route failures:
+       fail over to next candidate, never return server error while
+       untried eligible models remain; they don't burn generic budget. */
     else if(![400,402,403,404,408,409,422,429].includes(e.status)
+      &&!(e.status>=500)
       &&!e.quota_exhausted&&!e.model_incompatible
       &&e.code!=='bucket_full')nonAuthAttempts++;
     if(e.committed||streamState.committed)break;
@@ -1157,7 +1215,10 @@ route('GET','/v1/models',(req,res)=>{const client=requireScope(req,res,'models',
  if(hasLocal)virtual.push({id:'auto:private',display_name:'Auto · Private (local)',description:'Local models only',type:'model',capacity_class:'virtual'});
  virtual.push(...H.listChains(db).map(c=>({id:c.callable,display_name:'Auto · Chain '+c.name,description:'NIKA Hub routing chain',type:'model',capacity_class:'virtual',chain:c.name,model_ids:c.model_ids})));
  const groups={virtual,free:[],limited:[],limited_time_paid:[],paid:[],unknown:[],local:[]};
- const data=[...virtual];
+ /* rc.108: Claude picker data = Auto + selected only. Other virtual
+    entries (auto:*) wasted picker cap slots and aren't recognizably
+    Claude; they remain in groups.virtual for API clients. */
+ const data=[virtual[0]];
  for(const m of eligible){
   const termsRow=HUB2.termsOf(db,m.provider_id);
   const termsApproved=!!(termsRow&&termsRow.approved_internal);
@@ -1168,11 +1229,21 @@ route('GET','/v1/models',(req,res)=>{const client=requireScope(req,res,'models',
      owner's choices. hub_model_id carries the exact model. */
   if(recognizablyClaude(m.id))data.push(entry);
   else data.push({...entry,id:entry.claude_alias,alias_of:m.id});}
- send(res,200,{object:'list',data,groups,
-  has_more:false,first_id:data[0]?.id||null,last_id:data[data.length-1]?.id||null,
+ /* Anthropic pagination: honour limit/after_id/before_id; no limit =>
+    every selected model (77 selected => 78 entries incl. Auto). */
+ const q108=new URL(req.url,'http://x').searchParams;
+ let page=data;const after=q108.get('after_id'),before=q108.get('before_id');
+ if(after){const i=data.findIndex(d=>d.id===after);if(i>=0)page=data.slice(i+1);}
+ if(before){const i=data.findIndex(d=>d.id===before);if(i>=0)page=data.slice(0,i);}
+ const lim108=parseInt(q108.get('limit')||'',10);
+ const hasMore=Number.isFinite(lim108)&&lim108>0&&page.length>lim108;
+ if(hasMore)page=page.slice(0,lim108);
+ send(res,200,{object:'list',data:page,groups,
+  has_more:hasMore,first_id:page[0]?.id||null,last_id:page[page.length-1]?.id||null,
+  total_entries:data.length,selected_count:eligible.length,
   claude_discovery:{eligible_models:eligible.length,shortlist:freeShortlist().map(x=>({rank:x.rank,model_id:x.model.id,provider:x.model.provider_id,score:x.score,explain:x.explain})),
    internal_approved_models:eligible.filter(m=>{const t=HUB2.termsOf(db,m.provider_id);return !!(t&&t.approved_internal);}).length,
-   picker_entries:data.filter(d=>recognizablyClaude(d.id)).length,
+   picker_entries:data.length,total_entries:data.length,diagnostics:pickerDiagnostics(client),
    terms_note:'Models with terms_status="public_only" accept public traffic only; approve provider data terms in '+termsControlText()+' for internal traffic.',
    note:'Claude Desktop shows recognizably-Claude IDs only; claude-hub-* aliases carry truthful display names and resolve to the exact model.'},
   empty_message:eligible.length?null:(approvedModels().length
@@ -1490,7 +1561,8 @@ route('POST','/api/free-shortlist/refresh',async(req,res)=>{
  audit('owner','free_shortlist.refresh','',sl.length+' verified free');
  send(res,200,{ok:true,count:sl.length,flags_cleared:cleared,
   shortlist:sl.map(x=>({rank:x.rank,model_id:x.model.id,provider:x.model.provider_id,score:x.score}))});});
-route('GET','/api/client-model-lists',(req,res)=>send(res,200,{ok:true,lists:clientModelLists()}));
+route('GET','/api/client-model-lists',(req,res)=>send(res,200,{ok:true,lists:clientModelLists(),diagnostics:pickerDiagnostics()}));
+route('GET','/api/client-model-lists/diagnostics',(req,res)=>send(res,200,{ok:true,...pickerDiagnostics()}));
 route('POST','/api/client-model-lists',async(req,res)=>{const b=await body(req);
  if(!b.client_id)return err(res,400,'invalid_client','client_id required');
  const lists=clientModelLists();
@@ -1503,7 +1575,7 @@ route('POST','/api/client-model-lists',async(req,res)=>{const b=await body(req);
  audit('owner','client_model_list',b.client_id,b.model_ids===null?'reset-default-free':lists[targets[0]].length+' selected');
  const picker=discoveryEligible({client_id:'claude-desktop'});
  send(res,200,{ok:true,lists,applied_to:targets,selected_count:b.model_ids===null?null:lists[targets[0]].length,
-  picker_count:picker.length,picker_models:picker.map(m=>m.display_name||m.upstream_id).slice(0,50)});});
+  picker_count:picker.length,picker_entries:picker.length+1,diagnostics:pickerDiagnostics(),picker_models:picker.map(m=>m.display_name||m.upstream_id)});});
 route('GET','/api/routing/queue',(req,res)=>{const q=H.queue(db);
  const mode=HUB2.routerMode(db);
  let hub2=null;
