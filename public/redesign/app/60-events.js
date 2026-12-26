@@ -551,6 +551,17 @@ document.addEventListener('click', function (e) {
         paint()
       }).catch((e) => toast('Refresh failed', e.message, 'err'))
       break
+    case 'coding-tool-test':
+      fetch('/api/coding-tool-test/preview').then((r) => r.json()).then((p) => {
+        if (!window.confirm('Test ' + p.eligible + ' eligible FREE models for coding?\nEstimated: ' + p.estimated_requests + ' requests, ~' + p.estimated_tokens + ' tokens. Paid/unknown models are never tested.')) return
+        hubPost('/api/coding-tool-test/start', { confirm: true }).then((r) =>
+          toast('Coding tool test started', r.total + ' free model(s), ~' + r.estimated_tokens + ' tokens. Cancel anytime.', 'ok'))
+          .catch((err) => toast('Not started', err.message, 'err'))
+      }).catch((err) => toast('Preview failed', err.message, 'err'))
+      break
+    case 'coding-tool-test-cancel':
+      hubPost('/api/coding-tool-test/cancel', {}).then(() => toast('Cancelling', 'Coding tool test will stop after current model.', 'ok'))
+      break
     case 'lists-apply': {
       const sel = listsSelection()
       hubPost('/api/client-model-lists', { client_id: ui.listsClient, model_ids: sel }).then((r) => {

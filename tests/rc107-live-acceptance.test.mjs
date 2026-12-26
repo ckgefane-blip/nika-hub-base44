@@ -36,7 +36,7 @@ const up = `http://127.0.0.1:${upstream.address().port}/v1`;
     .run(pid + '-key', pid, C.enc(vkey, 'test-key-123456'), now, now, now,
       cooled ? new Date(Date.now() + 3600e3).toISOString() : null);
   const model = (id, pid, upId, cls, pin) => db.prepare(`INSERT INTO models(id,provider_id,upstream_id,display_name,capacity_class,context_limit,capabilities,approved,enabled,quality,speed,reliability,price_in,price_out,source,modality,created_at)
-    VALUES(?,?,?,?,?,128000,'{"tools":true,"json":true}',1,1,50,50,50,?,?,'test','chat',?)`)
+    VALUES(?,?,?,?,?,128000,'{"tools":true,"json":true,"tool_test":{"passed":true,"tokens":20000}}',1,1,50,50,50,?,?,'test','chat',?)`)
     .run(id, pid, upId, upId, cls, pin, pin, now);
   for (const p of ['groq', 'google', 'openrouter', 'nvidia']) { prov(p); key(p, p === 'openrouter'); }
   model('groq/allam-2-7b', 'groq', 'allam-2-7b', 'free', 0);
@@ -88,8 +88,8 @@ try {
     assert.ok(names[0].startsWith('NIKA Hub Auto'), names[0]);
     assert.ok(names.some(n => n.includes('glm-5.3:free')), 'glm free ticked+cooled must show');
     assert.ok(names.some(n => n.includes('gemini-2.5-pro')), 'gemini must show');
-    assert.ok(!j.data.some(d => d.hub_model_id === 'openrouter/z-ai/glm-5.3'), 'paid blocked hidden');
-    assert.ok(!j.data.some(d => d.hub_model_id === 'nvidia/bigcode/starcoder2-15b'), 'unknown blocked hidden');
+    assert.ok(j.data.find(d=>d.hub_model_id==='openrouter/z-ai/glm-5.3')?.blocked_reason,'paid blocked shown with reason B3');
+    assert.ok(j.data.find(d=>d.hub_model_id==='nvidia/bigcode/starcoder2-15b')?.blocked_reason,'unknown blocked shown with reason B3');
     const ids = j.data.map(d => d.id);
     assert.equal(new Set(ids).size, ids.length, 'no duplicate entries');
     assert.ok(j.claude_discovery.shortlist.length >= 3, 'shortlist verified free');

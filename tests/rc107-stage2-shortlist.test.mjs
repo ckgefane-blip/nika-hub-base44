@@ -44,8 +44,8 @@ t('picker: cooled key no longer hides ticked free models (source)', () => {
   const s = fs.readFileSync(new URL('../src/server.js', import.meta.url), 'utf8');
   const disc = s.slice(s.indexOf('function discoveryEligible'), s.indexOf('function claudeDiscoveryEntry'));
   assert.ok(disc.includes('hasConfiguredKey(m)'));
-  assert.ok(!disc.includes('hasUsableKey(m)'));
-  assert.ok(!disc.includes('providerEnabled(m)'));
+  assert.ok(disc.includes('blocked_reason')) /* B3 picker parity: blocked shown with reason */;
+  assert.ok(disc.includes('providerEnabled(m)')); /* B3 parity */
   assert.ok(s.includes("Cache-Control':'no-store'") || s.includes('no-store'));
   assert.ok(s.includes('/api/free-shortlist/refresh'));
 });

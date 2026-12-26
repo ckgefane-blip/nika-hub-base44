@@ -1136,3 +1136,6 @@ separation can be undertaken deliberately.
 
 ## rc.100 — On green / Off red standard rule (owner, 2026-12-26)
 - Every switch/toggle/checkbox and On/Off label: On = green, Off = red, across redesign + legacy surfaces. Billing is now a real switch with coloured ON/OFF.
+
+## rc.109 (2026-12-26)
+Auto cross-provider failover, reserve tier, wait-reset <=10s, last-attempts diagnostics. Tests rc109 5 PASS, rc108 6, stage1 19, classifier 54.
