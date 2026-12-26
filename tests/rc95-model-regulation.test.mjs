@@ -5,7 +5,7 @@ const server = read('src/server.js'), core = read('public/redesign/app/00-core.j
 const views = read('public/redesign/app/10-views-core.js'), events = read('public/redesign/app/60-events.js')
 const pkg = JSON.parse(read('package.json'))
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++ }
-ok(pkg.version === '1.0.0-rc.103', 'rc96')
+ok(pkg.version === '1.0.0-rc.104', 'rc96')
 ok(server.includes('function includeAllowlist'), 'allowlist helper')
 ok(server.includes('(!allow||allow.has(m.id))'), 'discovery governed by Include allowlist')
 ok(server.includes('not_in_owner_include_list'), 'Auto governed by Include allowlist')

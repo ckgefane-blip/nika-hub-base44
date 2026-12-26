@@ -494,6 +494,7 @@ function activeAutoModel(){
  try{const q=H.queue(db);const a=q.active||(q.entries||[]).find(e=>e.status==='active');
   if(a)return a.upstream_id||a.display_name||a.model_id;}catch{}
  return null;}
+function clientModelLists(){try{return JSON.parse(setting('client_model_lists')||'{}')||{}}catch{return{}}}
 function discoveryEligible(client){
  /* rc.102: client picker lists only models that can actually answer now.
     Blocked billing/ceiling (e.g. NVIDIA Unknown, Paid at $0) and non-chat
@@ -504,6 +505,12 @@ function discoveryEligible(client){
   &&providerEnabled(m)&&hasUsableKey(m)
   &&paidAllowed(m,1000,512,{manual:true,warned:true}));
  if(externalPaused())ms=ms.filter(m=>GW.effectiveClass(m)==='local');
+ /* rc.104 owner curation: per-client select list. Saved selection wins;
+    default = free usable only. Auto virtual entry always stays on top. */
+ const lists=clientModelLists();const cid=client?.client_id||'';
+ const saved=Array.isArray(lists[cid])?lists[cid]:(cid.startsWith('claude')&&Array.isArray(lists.claude)?lists.claude:null);
+ if(saved){const want=new Set(saved);ms=ms.filter(m=>want.has(m.id));}
+ else ms=ms.filter(m=>['free','local'].includes(GW.effectiveClass(m)));
  return ms;}
 function claudeDiscoveryEntry(m){
  const cls=GW.effectiveClass(m);
@@ -1102,7 +1109,7 @@ route('GET','/v1/models',(req,res)=>{const client=requireScope(req,res,'models',
  const eligible=discoveryEligible(client);
  const hasLocal=eligible.some(m=>GW.effectiveClass(m)==='local');
  const virtual=[];
- if(eligible.length)virtual.push(
+ virtual.push(
   {id:'claude-hub-auto',display_name:autoDisplayName(activeAutoModel()),active_model:activeAutoModel(),description:'NIKA Hub intelligent routing · free first, then limited-time paid, then paid within ceiling',type:'model',capacity_class:'virtual',anthropic_family_tier:'sonnet',is_family_default:true},
   {id:'auto:free-first',display_name:'Auto · Free first',description:'NIKA Hub intelligent routing · free first',type:'model',capacity_class:'virtual'},
   {id:'auto:best',display_name:'Auto · Best',description:'NIKA Hub intelligent routing · best measured',type:'model',capacity_class:'virtual'},
@@ -1431,6 +1438,16 @@ route('POST','/api/models/override',async(req,res)=>{const b=await body(req);
  db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('model_overrides',JSON.stringify(ov));
  audit('owner','models.override',b.model_id,b.override);
  send(res,200,{ok:true,overrides:ov});});
+route('GET','/api/client-model-lists',(req,res)=>send(res,200,{ok:true,lists:clientModelLists()}));
+route('POST','/api/client-model-lists',async(req,res)=>{const b=await body(req);
+ if(!b.client_id)return err(res,400,'invalid_client','client_id required');
+ const lists=clientModelLists();
+ if(b.model_ids===null)delete lists[b.client_id];
+ else if(Array.isArray(b.model_ids))lists[b.client_id]=[...new Set(b.model_ids.map(String))].slice(0,2000);
+ else return err(res,400,'invalid_list','model_ids array or null required');
+ db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('client_model_lists',JSON.stringify(lists));
+ audit('owner','client_model_list',b.client_id,b.model_ids===null?'reset-default-free':lists[b.client_id].length+' selected');
+ send(res,200,{ok:true,lists});});
 route('GET','/api/routing/queue',(req,res)=>{const q=H.queue(db);
  const mode=HUB2.routerMode(db);
  let hub2=null;

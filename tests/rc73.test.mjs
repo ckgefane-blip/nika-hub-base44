@@ -1,4 +1,4 @@
-/* rc73: build version 1.0.0-rc.103 — one version across package metadata,
+/* rc73: build version 1.0.0-rc.104 — one version across package metadata,
    the NSIS installer script and the running console's About/gateway display.
    Plus the owner's confidential-traffic policy: 'local_only' stays the
    fail-closed default, 'approved_cloud' is an explicit opt-in that lets
@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process'; import assert from 'node:assert';
 import { openDb } from '../src/db.js'; import C from '../src/core.js';
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
-const V = '1.0.0-rc.103';
+const V = '1.0.0-rc.104';
 let pass = 0, fail = 0;
 async function t(n, fn) {
   try { await fn(); pass++; console.log('PASS', n) }

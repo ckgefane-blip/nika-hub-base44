@@ -445,33 +445,37 @@ function thSort(label, key) {
   return `<th><button type="button" class="th-sort${on ? ' on' : ''}" data-act="sort-model" data-key="${key}">${esc(label)}${on ? icon(ui.modelsDir === 1 ? 'arrowUp' : 'arrowDown', 11) : ''}</button></th>`
 }
 
+function listsSelection() {
+  if (Array.isArray(ui.listsSel)) return ui.listsSel
+  const saved = (state.clientModelLists || {})[ui.listsClient]
+  if (Array.isArray(saved)) return saved.slice()
+  return state.models.filter((m) => (m.capacityClass === 'free' || m.capacityClass === 'local') && (!m.modality || m.modality === 'chat')).map((m) => m.id)
+}
 function modelsListsHtml() {
   if (!ui.modelsShowLists) return ''
-  const includedCount = Object.values(state.modelLists || {}).filter(Boolean).length
-  const base = state.models.filter((m) => ui.listsMode === 'all' || (m.priceIn <= 1 && m.latency != null && m.latency <= 700))
-  const list = base.slice().sort((a, b) => a.name.localeCompare(b.name))
-  const rows = list
-    .map((m) => {
-      const mark = state.modelLists[m.id]
-      return `<div class="ml-row${mark === true ? ' inc' : ''}${mark === false ? ' exc' : ''}">
-        <span data-s="min-width:0"><span class="ml-name">${esc(m.name)}</span><span class="ml-meta">${esc(providerName(m.provider))} · ${contextText(m.context)} · ${priceText(m.priceIn)} / 1M in</span></span>
-        <span class="row" data-s="gap:4px">
-          <button type="button" class="btn btn-xs${mark === true ? ' btn-primary' : ''}" aria-pressed="${mark === true}" data-act="list-inc" data-id="${esc(m.id)}">Include</button>
-          <button type="button" class="btn btn-xs${mark === false ? ' btn-danger' : ''}" aria-pressed="${mark === false}" data-act="list-exc" data-id="${esc(m.id)}">Exclude</button>
-          <button type="button" class="btn btn-xs${mark === undefined ? ' btn-primary' : ''}" aria-pressed="${mark === undefined}" data-act="list-default" data-id="${esc(m.id)}">Default</button>
-        </span></div>`
-    })
-    .join('')
-  return `<section class="panel" data-s="margin-bottom:16px" aria-label="Model lists">
-    ${panelHead('Model lists — regulate the client model list', 'Include = allowlist: if you Include any model, Claude/client list and NIKA Hub Auto use ONLY Included models. Exclude always hides. Default = normal eligibility (only while no Include list exists). Nothing changes until you Apply.', `<span class="row" data-s="gap:8px"><span class="chip">${includedCount} selected</span><button type="button" class="btn btn-sm" data-act="models-lists">Close</button></span>`)}
+  const sel = listsSelection()
+  const q = String(ui.listsQuery || '').toLowerCase()
+  const usable = state.models.filter((m) => !m.modality || m.modality === 'chat')
+  const list = usable.filter((m) => !q || (m.name + ' ' + providerName(m.provider) + ' ' + (m.capacityClass || '')).toLowerCase().includes(q))
+    .slice().sort((a, b) => a.name.localeCompare(b.name))
+  const clientOpts = [['claude-desktop', 'Claude Desktop'], ['claude-code', 'Claude Code'], ['claude', 'Claude (both)']]
+    .concat((state.clients || []).filter((c) => !String(c.id).startsWith('claude')).map((c) => [c.id, c.name]))
+  const rows = list.map((m) => `<label class="ml-row${sel.includes(m.id) ? ' inc' : ''}" data-s="cursor:pointer">
+      <span data-s="min-width:0"><span class="ml-name">${esc(m.name)}</span><span class="ml-meta">${esc(providerName(m.provider))} \u00b7 ${esc(m.capacityClass || 'unknown')} \u00b7 ${contextText(m.context)} \u00b7 ${priceText(m.priceIn)} / 1M in</span></span>
+      <input type="checkbox" data-act="list-check" data-id="${esc(m.id)}"${sel.includes(m.id) ? ' checked' : ''} aria-label="Show ${esc(m.name)} in client select list"></label>`).join('')
+  return `<section class="panel" data-s="margin-bottom:16px" aria-label="Client model select list">
+    ${panelHead('Client select list \u2014 you determine the models', 'Tick exactly the models this client may pick. NIKA Hub Auto always stays on top. Only selected usable models appear in the client picker; blocked/non-chat never appear. Default (no saved list) = free usable models. Nothing changes until you Apply.', `<span class="row" data-s="gap:8px"><span class="chip">${sel.length} selected</span><button type="button" class="btn btn-sm" data-act="models-lists">Close</button></span>`)}
     <div class="panel-pad">
-      <div class="row wrap" data-s="gap:10px;margin-bottom:12px">
-        ${segHtml(ui.listsMode, [{ value: 'recommended', label: 'Recommended' }, { value: 'all', label: 'All' }], 'lists-mode', 'Model list view')}
-        <span class="help">Recommended: at or under $1 / 1M input tokens with a measured p50 under 700 ms.</span>
+      <div class="row wrap" data-s="gap:10px;margin-bottom:12px;align-items:center">
+        <select class="select" id="listsClient" data-s="width:210px" aria-label="Client">${clientOpts.map(([id, name]) => `<option value="${esc(id)}"${ui.listsClient === id ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select>
+        <div class="input-icon" data-s="flex:1;min-width:200px">${icon('search', 15)}<input class="input" id="listsSearch" placeholder="Search models or providers\u2026" aria-label="Search select list" value="${esc(ui.listsQuery || '')}"></div>
+        <button type="button" class="btn btn-sm" data-act="lists-select-all">Select all shown</button>
+        <button type="button" class="btn btn-sm" data-act="lists-clear">Clear</button>
+        <button type="button" class="btn btn-sm" data-act="lists-reset">Reset to default free</button>
       </div>
-      <div class="ml-grid">${rows || emptyHtml('layers', 'No models in this view', 'Switch to All to see every model you have.')}</div>
+      <div class="ml-grid">${rows || emptyHtml('layers', 'No models match', 'Clear the search to see every usable chat model.')}</div>
     </div>
-    <div class="panel-foot"><span>Apply saves to the Hub immediately; reopen/refresh Claude model picker to see the regulated list. NIKA Hub Auto always stays, showing the active model after its name.</span>
+    <div class="panel-foot"><span>Apply saves to the Hub immediately; reopen/refresh the Claude model picker. NIKA Hub Auto always stays on top, showing the active model after its name.</span>
       <span class="row" data-s="gap:8px"><button type="button" class="btn btn-sm" data-act="lists-clear">Clear</button><button type="button" class="btn btn-sm btn-primary" data-act="lists-apply">Apply list</button></span></div>
   </section>`
 }
