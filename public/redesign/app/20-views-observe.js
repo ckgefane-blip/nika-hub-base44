@@ -77,10 +77,26 @@ function syncTrafficFeed() {
 
 /* Kept under the name the shell's afterPaint hook calls: it keeps the rendered
    list in step with the records, and starts no timer of its own. */
+let trafficFetchAt=0;
+setInterval(()=>{if(state.page==='traffic')syncTrafficTimer();},5000);
 function syncTrafficTimer() {
   if (state.page !== 'traffic') return
   const list = document.getElementById('feedList')
   if (list) list.innerHTML = syncTrafficFeed().map(feedRowHtml).join('')
+  /* rc.113: boot payload activity was stale forever (no refetch), so new
+     rows incl. coding-tool-test never appeared. Refetch /api/traffic. */
+  if (Date.now()-trafficFetchAt<4000) return; trafficFetchAt=Date.now();
+  hubGet('/api/traffic').then(r=>{
+    if(!r||!Array.isArray(r.requests))return;
+    state.activity=r.requests.slice(0,100).map(x=>({id:x.id,
+      t:x.created_at?new Date(x.created_at).toLocaleTimeString('en-GB'):'',
+      requested:x.requested_model||'',model:x.upstream_model||x.requested_model||'',
+      provider:x.provider||'',client:x.client_name||x.client_id||'',
+      status:x.status==='ok'||x.status==='cached'?200:(String(x.error||'').match(/\b(4\d\d|5\d\d)\b/)?.[1]?+String(x.error).match(/\b(4\d\d|5\d\d)\b/)[1]:x.status==='blocked'?403:500),
+      latency:x.latency_ms,tokens:(x.tokens_in||0)+(x.tokens_out||0),cost:x.cost_usd||0,failover:!!x.fallback}));
+    const l=document.getElementById('feedList');
+    if(l&&state.page==='traffic')l.innerHTML=syncTrafficFeed().map(feedRowHtml).join('');
+  }).catch(()=>{});
 }
 
 function viewTraffic() {

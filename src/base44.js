@@ -321,7 +321,7 @@ function liveData(db, port, setting) {
   };
   const activity = q(`SELECT * FROM requests ORDER BY created_at DESC LIMIT 100`).map(r => ({
     id: r.id, at: r.created_at || '',
-    t: String(r.created_at || '').slice(11, 19),
+    t: r.created_at ? new Date(r.created_at).toLocaleTimeString('en-GB') : '', /* rc.113 local time, was UTC slice */
     requested: r.requested_model || '', model: r.upstream_model || '',
     provider: r.provider || '', client: r.client_id || '',
     status: httpStatus(r), rawStatus: r.status || '',
@@ -563,7 +563,7 @@ function liveData(db, port, setting) {
       onTimeout: set('failover_onTimeout') === '1'
     },
     log: switches.slice(0, 12).map(s => ({
-      t: String(s.at || '').slice(11, 19),
+      t: s.at ? new Date(s.at).toLocaleTimeString('en-GB') : '',
       text: (s.from_model || '—') + ' → ' + (s.to_model || '—') + ' · ' + (s.reason || 'switch')
     })),
     strategy: strategy ? strategy.name : (set('routing_strategy') || 'balanced'),

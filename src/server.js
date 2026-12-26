@@ -1673,14 +1673,20 @@ function toolTestPreview(){const ms=toolTestEligible();
    limits:FIT.limitsWithMeta(m),tool_test:FIT.toolTested(m)}))};}
 route('GET','/api/coding-tool-test/preview',(req,res)=>
  send(res,200,{ok:true,...toolTestPreview(),running:!!toolTestJob&&!toolTestJob.done}));
+function persistToolTest(job){try{db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('coding_tool_test_last',JSON.stringify({done:job.done,cancelled:job.cancelled,total:job.total,results:job.results,started_at:job.started_at,finished_at:job.done?Date.now():null}))}catch{}}
 route('GET','/api/coding-tool-test/status',(req,res)=>{
- const j=toolTestJob;
+ let j=toolTestJob;
+ if(!j){try{const r=db.prepare("SELECT v FROM settings WHERE k='coding_tool_test_last'").get();if(r){const v=JSON.parse(r.v);j={...v,current:null,persisted:true}}}catch{}}
+ if(!j){try{const rows=db.prepare("SELECT * FROM requests WHERE client_id='coding-tool-test' ORDER BY created_at DESC LIMIT 10").all().reverse();
+  if(rows.length)j={done:true,cancelled:false,total:rows.length,current:null,persisted:true,recovered:true,
+   started_at:Date.parse(rows[0].created_at)||null,finished_at:Date.parse(rows[rows.length-1].created_at)||null,
+   results:rows.map(r=>({model_id:r.requested_model,provider:r.provider||'',passed:r.status==='ok',reason:r.status==='ok'?null:(r.error||r.status)}))};}catch{}}
  send(res,200,{ok:true,job:j?{done:j.done,cancelled:j.cancelled,running:!j.done,
   done_count:j.results.length,total:j.total,
   passed:j.results.filter(r=>r.passed).length,
   failed:j.results.filter(r=>!r.passed).length,
   current:j.current||null,started_at:j.started_at||null,
-  elapsed_ms:j.started_at?Date.now()-j.started_at:null,
+  elapsed_ms:j.started_at?((j.finished_at||Date.now())-j.started_at):null,persisted:!!j.persisted,finished_at:j.finished_at||null,
   percent:j.total?Math.round(j.results.length/j.total*100):100,
   results:j.results}:null});});
 route('POST','/api/coding-tool-test/cancel',async(req,res)=>{await body(req).catch(()=>({}));
@@ -1690,7 +1696,7 @@ route('POST','/api/coding-tool-test/start',async(req,res)=>{const b=await body(r
   'Owner confirmation required. Preview first: GET /api/coding-tool-test/preview');
  if(toolTestJob&&!toolTestJob.done)return err(res,409,'already_running','Coding tool test already running');
  const ms=toolTestEligible();
- const job={done:false,cancelled:false,total:ms.length,results:[],current:null,started_at:Date.now()};toolTestJob=job;
+ const job={done:false,cancelled:false,total:ms.length,results:[],current:null,started_at:Date.now()};toolTestJob=job;persistToolTest(job);
  audit('owner','coding_tool_test.start','',ms.length+' free models');
  (async()=>{const tools=[{type:'function',function:{name:'nika_probe',
    description:'Probe tool. Call it with ok=true.',
@@ -1711,13 +1717,13 @@ route('POST','/api/coding-tool-test/start',async(req,res)=>{const b=await body(r
      db.prepare('INSERT INTO usage_ledger VALUES(?,?,?,?,?,?,?,?,?)').run(id(),rid,'coding-tool-test',m.provider_id,m.id,toks,0,'free',now());
      db.prepare("UPDATE requests SET status='ok',provider=?,upstream_model=?,tokens_in=?,tokens_out=?,latency_ms=? WHERE id=?").run(m.provider_id,m.upstream_id,norm.usage?.prompt_tokens||m._plan.tokens_in,norm.usage?.completion_tokens||0,Date.now()-t0,rid);}catch{}
     job.results.push({model_id:m.id,provider:m.provider_id,passed:v.ok,
-     reason:v.ok?null:v.reason});}
+     reason:v.ok?null:v.reason});persistToolTest(job);}
    catch(e){try{db.prepare('INSERT INTO request_attempts VALUES(?,?,?,?,?,?,?,?)').run(id(),rid,m.provider_id,m.id,'error','coding_tool_test: '+String(e.message).slice(0,200),Date.now()-t0,now());
      db.prepare('INSERT INTO usage_ledger VALUES(?,?,?,?,?,?,?,?,?)').run(id(),rid,'coding-tool-test',m.provider_id,m.id,m._plan.total,0,'free',now());
      db.prepare("UPDATE requests SET status='error',provider=?,upstream_model=?,error=?,latency_ms=? WHERE id=?").run(m.provider_id,m.upstream_id,String(e.message).slice(0,300),Date.now()-t0,rid);}catch{}
     job.results.push({model_id:m.id,provider:m.provider_id,passed:false,
-     reason:String(e.message).slice(0,200),status:e.status||null});}}
-  job.current=null;job.done=true;audit('owner','coding_tool_test.done','',
+     reason:String(e.message).slice(0,200),status:e.status||null});persistToolTest(job);}}
+  job.current=null;job.done=true;persistToolTest(job);audit('owner','coding_tool_test.done','',
    job.results.filter(r=>r.passed).length+'/'+job.total+' passed');})();
  send(res,202,{ok:true,started:true,total:ms.length,
   estimated_requests:ms.length,estimated_tokens:ms.reduce((a,m)=>a+m._plan.total,0)});});

@@ -66,6 +66,7 @@ function renderToolTestProgress(job){
     +'<div data-s="margin-top:6px;color:#475569">'+cur+'</div>'
     +(job.results&&job.results.length?'<div data-s="margin-top:6px">'+job.results.map(r=>(r.passed?'\u2713 ':'\u2717 ')+r.model_id+(r.reason?' \u2014 '+String(r.reason).slice(0,120):'')).join('<br>')+'</div>':'');
 }
+setInterval(()=>{if(document.getElementById('codingToolTestProgress')&&!toolTestPollTimer)pollToolTest();},1500);
 function pollToolTest(){
   if(toolTestPollTimer)clearInterval(toolTestPollTimer);
   const tick=()=>hubGet('/api/coding-tool-test/status').then(r=>{
