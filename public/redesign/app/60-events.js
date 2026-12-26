@@ -550,7 +550,7 @@ document.addEventListener('click', function (e) {
       hubPost('/api/client-model-lists', { client_id: ui.listsClient, model_ids: sel }).then((r) => {
         state.clientModelLists = r.lists || {}
         ui.listsSel = null
-        toast('Select list applied', sel.length + ' model(s) + NIKA Hub Auto on top. Refresh the Claude model picker.', 'ok')
+        toast('Applied to all Claude clients \u2713', (r.picker_count ?? sel.length) + ' model(s) now in Claude picker + NIKA Hub Auto on top' + (r.picker_count < sel.length ? ' (' + (sel.length - r.picker_count) + ' selected are blocked/non-chat and excluded)' : '') + '. Close and reopen the Claude model picker.', 'ok')
         paint()
       }).catch((e) => toast('Select list not applied', e.message, 'err'))
       break
