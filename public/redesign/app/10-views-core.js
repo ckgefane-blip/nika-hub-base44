@@ -481,6 +481,8 @@ function modelsListsHtml() {
         <button type="button" class="btn btn-sm" data-act="lists-clear">Clear</button>
         <button type="button" class="btn btn-sm" data-act="lists-reset">Reset to default free</button>
         <button type="button" class="btn btn-sm" data-act="free-shortlist-refresh">Refresh free tiers</button>
+        <button type="button" class="btn btn-sm" data-act="coding-tool-test">Test free models for coding</button>
+        <button type="button" class="btn btn-sm" data-act="coding-tool-test-cancel">Cancel test</button>
       </div>
       <div class="ml-grid">${rows || emptyHtml('layers', 'No models match', 'Clear the search to see every usable chat model.')}</div>
     </div>

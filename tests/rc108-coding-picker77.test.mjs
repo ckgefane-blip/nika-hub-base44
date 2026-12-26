@@ -10,7 +10,7 @@ const C = require(path.join(ROOT, 'src/core.js'));
 const HUB2 = require(path.join(ROOT, 'src/hub2.js'));
 const S2 = require(path.join(ROOT, 'src/stage2.js'));
 let pass = 0; const t = async (n, fn) => { await fn(); pass++; console.log('PASS', n); };
-assert.equal(S2.codingFit({ id: 'groq/allam-2-7b', upstream_id: 'allam-2-7b', context_limit: 128000, capabilities: '{"tools":true}' }).ok, false);
+assert.equal(S2.codingFit({ id: 'groq/allam-2-7b', upstream_id: 'allam-2-7b', context_limit: 128000, capabilities: '{"tools":true,"tool_test":{"passed":true,"tokens":20000}}' }).ok, false);
 assert.equal(S2.codingFit({ id: 'x/big-120b', upstream_id: 'big-120b', context_limit: 128000, capabilities: '{"tools":false}' }).reason, 'no_tools');
 pass++; console.log('PASS codingFit unit');
 
@@ -41,7 +41,7 @@ const selected = [];
       VALUES(?,?,'main',?,'free',1,?,'[]',?,1,?)`).run(p + '-key', p, C.enc(vkey, 'test-key-123456'), now, now, now);
     HUB2.ensureSchema(db); HUB2.approveTerms(db, p, true, 'owner');
   }
-  const model = (id, pid, upId, caps = '{"tools":true,"json":true}') => db.prepare(
+  const model = (id, pid, upId, caps = '{"tools":true,"json":true,"tool_test":{"passed":true,"tokens":20000}}') => db.prepare(
     `INSERT INTO models(id,provider_id,upstream_id,display_name,capacity_class,context_limit,capabilities,approved,enabled,quality,speed,reliability,price_in,price_out,source,modality,created_at)
      VALUES(?,?,?,?, 'free',128000,?,1,1,50,50,50,0,0,'test','chat',?)`).run(id, pid, upId, upId, caps, now);
   model('groq/allam-2-7b', 'groq', 'allam-2-7b'); selected.push('groq/allam-2-7b');
@@ -122,7 +122,7 @@ try {
     assert.ok(calls.length >= 2, '500 failover to next coding model');
     assert.match(JSON.stringify(j.content), /hello from/);
   });
-  await t('manual exact listed model attempted despite key/route/model cooldown, flags cleared', async () => {
+  await t('manual exact daily-cooled key: skipped with reset, never substituted B4/B8', async () => {
     const before = calls.length;
     { const db2 = openDb(path.join(data, 'nika.db'));
       db2.prepare("UPDATE provider_keys SET cooldown_until=? WHERE provider_id='openrouter'")
@@ -138,8 +138,9 @@ try {
         messages: [{ role: 'user', content: 'hi' }] }) });
     const j = await r.json();
     console.log('manual cooled calls', calls.slice(before), 'status', r.status);
-    assert.equal(r.status, 200, JSON.stringify(j).slice(0, 400));
-    assert.deepEqual(calls.slice(before), ['model-0-32b:free']);
+    assert.equal(r.status, 403, JSON.stringify(j).slice(0, 400));
+    assert.deepEqual(calls.slice(before), []);
+    assert.match(JSON.stringify(j),/daily quota exhausted\/cooled until/);
   });
   await t('Anthropic error shape after exhausting exact manual', async () => {
     const r = await fetch(`http://127.0.0.1:${hubPort}/v1/messages`, {

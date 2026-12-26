@@ -1,7 +1,7 @@
 'use strict';
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {openDb,id,now,seedDefaults,TABLES}=require('./db');const {seedCatalog,getKeyUrl,searchTerms}=require('./catalog');
-const C=require('./core');const GW=require('./gateway');const D=require('./discovery');const W=require('./wave4');const W5=require('./wave5');const AC=require('./autoclients');const PORTLIB=require('./port');const H=require('./hero');const B44=require('./base44');const REDESIGN=require('./redesign');const P567=require('./phase567');const HUB2=require('./hub2');const S1=require('./stage1');const S2=require('./stage2');const LIFE=require('./lifecycle');const CF=require('./cloudflare');
+const C=require('./core');const GW=require('./gateway');const D=require('./discovery');const W=require('./wave4');const W5=require('./wave5');const AC=require('./autoclients');const PORTLIB=require('./port');const H=require('./hero');const B44=require('./base44');const REDESIGN=require('./redesign');const P567=require('./phase567');const HUB2=require('./hub2');const S1=require('./stage1');const S2=require('./stage2');const FIT=require('./fit');const LIFE=require('./lifecycle');const CF=require('./cloudflare');
 const LOCAL_AUTH=require('./localauth');const WEBAUTHN=require('./webauthn');const AUTHPAGE=require('./authpage');
 const APP_VERSION=(()=>{try{return require('../package.json').version}catch{return 'Unknown'}})();
 const CS=require('./clientstatus');const PIN=require('./pinned');
@@ -294,9 +294,21 @@ function hasUsableKey(model){
  if(!any)return LIFE.keyless(db,model.provider_id);
  return keysForModel(model).length>0;}
 function providerEnabled(model){
- /* Routing eligibility is the lifecycle's Connected state, never catalogue
-    presence: only an enabled provider with verified credentials routes. */
  return LIFE.routingEligible(db,model.provider_id);}
+/* B2 fit-before-routing usage from real attempt/ledger records. */
+function usageFor(m){
+ const min=new Date(Date.now()-60000).toISOString();
+ const day=new Date();day.setUTCHours(0,0,0,0);const dayIso=day.toISOString();
+ const q=(sql,...a)=>{try{return db.prepare(sql).get(...a)||{}}catch{return{}}};
+ /* Account-wide limits count across ALL models of the provider, not per
+    model: attempts/ledger rows are summed by provider. */
+ const a1=q("SELECT COUNT(*)c FROM request_attempts WHERE provider=? AND at>?",m.provider_id,min);
+ const a2=q("SELECT COUNT(*)c FROM request_attempts WHERE provider=? AND at>?",m.provider_id,dayIso);
+ const t1=q("SELECT COALESCE(SUM(tokens),0)t FROM usage_ledger WHERE provider=? AND at>?",m.provider_id,min);
+ const t2=q("SELECT COALESCE(SUM(tokens),0)t FROM usage_ledger WHERE provider=? AND at>?",m.provider_id,dayIso);
+ return {requests_last_minute:a1.c||0,requests_today:a2.c||0,
+  tokens_last_minute:t1.t||0,tokens_today:t2.t||0};}
+function fitOf(m,est){return FIT.fitCheck(m,est||{},usageFor(m));}
 
 /* rc64 genuine incremental upstream streaming: parse SSE as it arrives,
    forward text deltas immediately (commit point = first delta), and
@@ -525,17 +537,31 @@ function discoveryEligible(client){
     except Groq ALLaM. Discovery lists owner/free models with truthful
     state; only hard blocks hide: non-chat, no configured key, billing/
     ceiling. Routing still fails over around cooled providers. */
- let ms=approvedModels().filter(m=>
-  S1.typeOf(m)==='chat'&&H.modalitiesOf(m).includes('chat')&&!H.chatIncompatible(m)
-  &&hasConfiguredKey(m)
-  &&paidAllowed(m,1000,512,{manual:true,warned:true}));
+ /* B3 picker/request parity: same hard rules as candidateStages.
+    Picker assumes classification=internal (terms must be approved);
+    public-only models are shown blocked with that reason, not hidden
+    silently when owner-selected. */
+ const termsApproved=HUB2.termsApprovedSet(db);
+ const hardReason=m=>{
+  if(S1.typeOf(m)!=='chat'||!H.modalitiesOf(m).includes('chat')||H.chatIncompatible(m))return'non_chat';
+  if(!providerEnabled(m))return'provider_not_connected';
+  if(!hasConfiguredKey(m))return'no_configured_key';
+  if(!hasUsableKey(m))return'key_cooled_or_disabled';
+  if(GW.effectiveClass(m)!=='local'&&!termsApproved.has(m.provider_id))return'provider_terms_not_approved_for_internal';
+  if(!paidAllowed(m,1000,512,{manual:true,warned:true}))return'blocked_billing_ceiling';
+  const f=fitOf(m,{tokens_in:1000,tokens_out:512});
+  if(!f.ok&&f.permanent)return f.reason;
+  return null;};
+ let ms=approvedModels();
+ for(const m of ms)m._blocked_reason=hardReason(m);
+ ms=ms.filter(m=>!m._blocked_reason||true); /* selection filter below decides visibility */
  if(externalPaused())ms=ms.filter(m=>GW.effectiveClass(m)==='local');
  /* rc.104 owner curation: per-client select list. Saved selection wins;
     default = free usable only. Auto virtual entry always stays on top. */
  const lists=clientModelLists();const cid=client?.client_id||'';
  const saved=Array.isArray(lists[cid])?lists[cid]:(Array.isArray(lists.claude)?lists.claude:(Array.isArray(lists['claude-desktop'])?lists['claude-desktop']:(Array.isArray(lists['claude-code'])?lists['claude-code']:null)));
  if(saved){const want=new Set(saved);ms=ms.filter(m=>want.has(m.id));}
- else ms=ms.filter(m=>['free','local'].includes(GW.effectiveClass(m)));
+ else ms=ms.filter(m=>!m._blocked_reason&&['free','local'].includes(GW.effectiveClass(m)));
  const sl=freeShortlist(ms);const rank=new Map(sl.map((x,i)=>[x.model.id,i]));
  /* rc.108: selected list quality-ordered (shortlist first, then free-rank
     score) so any client-side cap/pagination shows best models first. */
@@ -572,7 +598,7 @@ function claudeDiscoveryEntry(m){
  const classLabel={free:'Free',limited:'Limited',limited_time_paid:'Limited',paid:'Paid',unknown:'Unknown',local:'Local'}[cls]||cls;
  const entry={...modelEntry(m),
   display_name:m.display_name||m.upstream_id,
-  description:(m.display_name||m.upstream_id)+' via NIKA Hub · '+m.provider_id+' · '+classLabel+' · '+S1.typeOf(m)+(paidAllowed(m,1000,512,{manual:true,warned:true})?'':' · blocked: billing/ceiling'),category:cls,model_type:S1.typeOf(m),state:H.healthStatus(db,m.id),shortlist_rank:m._shortlist_rank||null,shortlist_score:m._shortlist_score||null,quality_score:m._quality_score??null,verified:!!m._shortlist_rank,cooldown_until:H.modelCooldownUntil(db,m.id)?.until||null,billing_on:S1.billingState(billingSettings(),m.provider_id).on,
+  description:(m.display_name||m.upstream_id)+' via NIKA Hub · '+m.provider_id+' · '+classLabel+' · '+S1.typeOf(m)+(m._blocked_reason?' · blocked: '+m._blocked_reason+' (picker assumes internal classification)':''),category:cls,model_type:S1.typeOf(m),state:H.healthStatus(db,m.id),shortlist_rank:m._shortlist_rank||null,shortlist_score:m._shortlist_score||null,quality_score:m._quality_score??null,verified:!!m._shortlist_rank,cooldown_until:H.modelCooldownUntil(db,m.id)?.until||null,billing_on:S1.billingState(billingSettings(),m.provider_id).on,blocked_reason:m._blocked_reason||null,picker_assumes_classification:'internal',
   type:'model',
   created_at:m.created_at||new Date(0).toISOString(),
   hub_model_id:m.id,claude_alias:claudeAliasFor(m)};
@@ -615,7 +641,7 @@ function candidateStages(reqModel,classification,profile,modality='chat',est={})
     cooldown flags never hard-block an exact owner choice (configured
     key required; attempt uses cooled key, success clears flags). */
  const exactReq=(modality==='chat'&&reqModel&&!reqModel.startsWith('auto:'))?reqModel:null;
- ms=stage(ms,'no_usable_key',m=>hasUsableKey(m)||hasConfiguredKey(m)); /* rc.109 cooled key = reserve, not vanished */
+ ms=stage(ms,'no_usable_key',m=>hasUsableKey(m)); /* B4 daily-cooled key: skip provider until cooldown ends */
  if(modality==='chat')ms=stage(ms,'chat_incompatible',m=>!H.chatIncompatible(m));
  const chain=chainFor(reqModel);
  const clsLocalOnly=localOnlyEnforced(classification);
@@ -643,6 +669,15 @@ function candidateStages(reqModel,classification,profile,modality='chat',est={})
  if(chain){const order=new Map(chain.model_ids.map((mid,i)=>[mid,i]));
   ms=stage(ms,'not_in_chain',m=>order.has(m.id));}
  ms=stage(ms,'paid_over_ceiling',m=>paidAllowed(m,est.tokens_in||0,est.tokens_out||0,{manual:!!specific&&m.id===specific,confirmed:!!est.confirm_unknown,warned:!!est.warned_unknown}));
+ /* B2 fit before routing: context/TPM/TPD/RPM/RPD skip, never 429-first. */
+ const fitReasons={};
+ const beforeFit=ms;
+ ms=stage(ms,'request_does_not_fit',m=>{const f=fitOf(m,est);m._fit=f;
+  if(!f.ok)fitReasons[m.id]=f;return f.ok;});
+ if(!ms.length&&beforeFit.length){const unk=beforeFit.filter(m=>fitReasons[m.id]?.assumed);
+  if(unk.length){ms=unk;excluded.unknown_limit_last_resort=unk.length;
+   excluded.request_does_not_fit=Math.max(0,(excluded.request_does_not_fit||0)-unk.length);}}
+ excluded.fit_reasons=fitReasons;
  const circuits=W.circuits(db);
  ms=stage(ms,'provider_benched',m=>!circuits[m.provider_id]?.benched);
  const isAuto=!reqModel||reqModel.startsWith('auto:')||(specific&&!approvedModels().some(m=>m.id===specific));
@@ -717,6 +752,8 @@ function exactIneligibleReason(m,classification){
  if(!H.modalitiesOf(m).includes('chat')||H.chatIncompatible(m))return {code:'non_chat',message:'not a chat model ('+H.modalityOf(m)+')'};
  if(!providerEnabled(m))return {code:'provider_not_connected',message:'provider is not connected/verified for routing'};
  if(!hasConfiguredKey(m))return {code:'no_usable_key',message:'no configured API key (missing or disabled)'};
+ if(!hasUsableKey(m)){const k=db.prepare('SELECT cooldown_until FROM provider_keys WHERE provider_id=? AND enabled=1 AND cooldown_until IS NOT NULL ORDER BY cooldown_until LIMIT 1').get(m.provider_id);
+  return {code:'key_cooled',message:'provider key daily quota exhausted/cooled until '+(k?.cooldown_until||'reset unknown')+'; exact model not substituted',reset_at:k?.cooldown_until||null};}
  if((localOnlyEnforced(classification)||externalPaused())&&GW.effectiveClass(m)!=='local')
   return {code:'local_only',message:externalPaused()?'external routing is paused by owner':'classification is local-only'};
  if(!HUB2.termsAllows(classification,{local:GW.effectiveClass(m)==='local',
@@ -779,6 +816,8 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
    if(rec.hash!==idemHash)return ierr(res,409,'idempotency_conflict','Idempotency-Key reused with a different request body',{request_id:rid});
    return send(res,200,rec.out,{'X-NIKA-Request-ID':rec.out.nika?.request_id||rid,'X-NIKA-Idempotent-Replay':'true','X-Routed-Via':rec.out.nika?.provider||''});}}
  const text=JSON.stringify(canon.messages);
+ const estTokens=FIT.estimateTokens(canon,b); /* B1 system+tools included */
+ const estIn=estTokens.tokens_in,estOut=estTokens.tokens_out;
  const agentProf=W5.agentProfiles(db)[client.client_id]||{};
  // rc.57 separate inspection: boilerplate parts (system/developer/tool
  // definitions) raise only on genuine credential values; user/assistant
@@ -792,11 +831,11 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
  const profile=(b.model?.startsWith('auto:')||b.model==='claude-hub-auto')?aliasModel(b.model):client.profile;
  if(b.model?.startsWith('auto:')&&!isKnownVirtual(b.model))return ierr(res,400,'unknown_virtual_model','Unknown virtual model',{request_id:rid});
  const stages=candidateStages(b.model,classification,profile,'chat',
-  {tokens_in:Math.ceil(text.length/4),
+  {tokens_in:estIn,
    tokens_out:b.max_tokens||b.max_output_tokens||512});
  let cands=stages.list;
  {const before=cands.length;
-  cands=filterAllowed(cands,client,Math.ceil(text.length/4),b.max_tokens||b.max_output_tokens||512);
+  cands=filterAllowed(cands,client,estIn,b.max_tokens||b.max_output_tokens||512);
   if(before>cands.length)stages.excluded.agent_allowed_classes=
    (stages.excluded.agent_allowed_classes||0)+(before-cands.length);}
  /* rc.108 coding/agent Auto: tools present or Claude Code client =>
@@ -806,12 +845,15 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
   ||/claude-code|coding/i.test(String(client.client_id||'')+' '+String(client.profile||''))
   ||b.nika?.goal==='coding'||b.nika?.intent==='coding');
  if(codingAuto&&cands.length){
-  const fc=S2.filterCoding(cands,{needTokens:Math.ceil(text.length/4)+(b.max_tokens||b.max_output_tokens||512),
+  const fc=S2.filterCoding(cands,{needTokens:estIn+(b.max_tokens||b.max_output_tokens||512),
    ctxOf:m=>{const h=H.healthOf(db,m.id),rs=HUB2.routeState(db,m.id)||{};
     return {health:h.status,healthProof:h.proof,okCount:rs.ok_count||0,failCount:rs.fail_count||0,latencyMs:h.latency_ms};}});
-  if(fc.list.length){cands=fc.list;stages.coding_excluded=fc.excluded;
-   if(fc.fallback_weak)stages.coding_fallback_weak=true;}}
- const reservation=reservePaid(cands,Math.ceil(text.length/4),b.max_tokens||b.max_output_tokens||512);
+  /* B7 coding Auto only tool-tested at realistic size. */
+  const tested=fc.list.filter(m=>FIT.toolTested(m,Math.min(8000,Math.max(1000,estIn))).ok);
+  stages.coding_excluded=[...fc.excluded,...fc.list.filter(m=>!tested.includes(m))
+   .map(m=>({model_id:m.id,reason:FIT.toolTested(m).reason}))];
+  cands=tested;stages.coding_tool_test_required=true;stages.no_tool_tested_model=!tested.length;}
+ const reservation=reservePaid(cands,estIn,b.max_tokens||b.max_output_tokens||512);
  cands=reservation.cands;
  // rc.49 Routing 2.0: exact pin (Hub model id or claude-hub alias) is never
  // substituted unless fallback is explicitly allowed; unknown/non-exact
@@ -824,7 +866,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
    ||b.allow_fallback===true;
  let routerRejected=[];let goalInfo=null;
  if(routerMode!=='legacy'&&cands.length){
-  const est2={tokens_in:Math.ceil(text.length/4),tokens_out:b.max_tokens||b.max_output_tokens||512};
+  const est2={tokens_in:estIn,tokens_out:b.max_tokens||b.max_output_tokens||512};
   goalInfo=(b.model==='auto:goal'||b.nika?.goal||b.nika?.intent)
     ?HUB2.classifyGoal(b.nika?.goal||b.nika?.intent,
       [...canon.messages].reverse().find(m=>m.role==='user')?.content||''):null;
@@ -893,6 +935,8 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
    ?'Confidential/restricted is local-only and no eligible local model is available. Fail-closed — raised by '+classificationReason(classDetail)+'. Add a local model, or allow confidential traffic to your approved providers in Settings → Privacy.'
    :externalPaused()
     ?'External routing is paused by the owner. Only local models may answer until resumed.'
+    :stages.no_tool_tested_model?'No model has passed the coding tool test yet, so Auto will not guess for a tool/coding request. Run Models → Choose Claude models → Test free models for coding (you start it; preview shows request count first), or pick a manual model. Non-retryable until a model passes.'
+    :stages.excluded.request_does_not_fit?'No free/eligible model can fit this request ('+estIn+' input tokens incl. system+tools; fit reasons in eligibility.excluded.fit_reasons). Non-retryable: shorten request/tools or choose a larger-limit model manually.'
     :'No eligible approved model. Exclusion reasons are in error.eligibility.excluded (approved='+stages.approved+').';
   return ierr(res,blockedCode==='no_eligible_model'?503:403,blockedCode,blockedMsg,{request_id:rid,eligibility:elig});}
  let messages=canon.messages;
@@ -902,7 +946,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
  const cacheKey=C.hash(JSON.stringify([b.model,messages,canon.tools,canon.tool_choice,classification,routerMode,goalInfo?goalInfo.goal:null]));
  if(!b.stream&&format==='chat'&&!canon.tools.length){const hit=db.prepare('SELECT v FROM response_cache WHERE k=?').get(cacheKey);
   if(hit){const j=JSON.parse(hit.v);releasePaid(reservation.id);db.prepare("UPDATE requests SET status='cached',latency_ms=? WHERE id=?").run(Date.now()-started,rid);
-   const saved=Math.ceil(text.length/4);db.prepare("INSERT INTO settings VALUES('cache_tokens_saved',?) ON CONFLICT(k) DO UPDATE SET v=CAST(v AS INTEGER)+?").run(String(saved),saved);
+   const saved=estIn;db.prepare("INSERT INTO settings VALUES('cache_tokens_saved',?) ON CONFLICT(k) DO UPDATE SET v=CAST(v AS INTEGER)+?").run(String(saved),saved);
    return send(res,200,j,{'X-NIKA-Request-ID':rid,'X-NIKA-Cache':'hit'});}}
  // cancellation propagation: client disconnect aborts upstream
  const ctrl=new AbortController();let clientGone=false;
@@ -924,11 +968,11 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
   else if(format==='responses')res.write(`event: response.output_text.delta\ndata: ${JSON.stringify({type:'response.output_text.delta',delta:d.text})}\n\n`);
   else res.write(`data: ${JSON.stringify({id:'chatcmpl-'+rid,object:'chat.completion.chunk',model:m.id,choices:[{index:0,delta:{content:d.text},finish_reason:null}]})}\n\n`);};
  const failedAttempts=[]; // for routing-switch recording on failover
- async function attempt(m,signal){const t0=Date.now();let ttftMs=null;
+ async function attempt(m,signal){attemptsUsed++;const t0=Date.now();let ttftMs=null;
   // Quota lease first (new router): bucket-full fails over, never overdraws.
   let leases=[];
   if(routerMode==='new'){
-   const rv=HUB2.reserve(db,m,{tokens_in:Math.ceil(text.length/4),
+   const rv=HUB2.reserve(db,m,{tokens_in:estIn,
     tokens_out:b.max_tokens||b.max_output_tokens||512},rid);
    if(!rv.ok){const e=Object.assign(new Error(
      'Quota bucket full: '+(rv.bucket?rv.bucket.label:'bucket')+' ('+
@@ -939,12 +983,12 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
      quota_exhausted:true,error:e.message,circuit_open:false});
     throw e;}
    leases=rv.leases;}
-  const keys=keysForModel(m,{includeCooled:true}); /* rc.109 reserve attemptable */let lastKeyErr=null;
+  const keys=keysForModel(m); /* B4 never use daily-cooled key */let lastKeyErr=null;
   if(!keys.length&&GW.effectiveClass(m)!=='local'&&db.prepare('SELECT COUNT(*)c FROM provider_keys WHERE provider_id=?').get(m.provider_id).c>0)
    throw Object.assign(new Error('No usable key for '+m.provider_id+' right now (cooled or disabled) — skipped, no unauthenticated call sent'),{status:503,code:'no_usable_key',retryable:true,auth_error:true,retry_after:60});
   for(let ki=0;ki<Math.max(1,keys.length);ki++){
   try{const j=await upstreamCall(m,messages,{temperature:b.temperature,
-   max_tokens:b.max_tokens||b.max_output_tokens,tools:canon.tools,
+   max_tokens:(m._fit?.clamped_out??(b.max_tokens||b.max_output_tokens)),tools:canon.tools,
    tool_choice:canon.tool_choice,parallel_tool_calls:b.parallel_tool_calls,
    response_format:b.response_format,signal:signal||ctrl.signal,
    onFirstByte:t=>{ttftMs=t-t0;},stream:!!b.stream,onDelta:d=>writeDelta(m,d),
@@ -952,7 +996,10 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
    if(S1.isEmptyResult(GW.normalizeResult(j)))throw Object.assign(new Error('Empty response from provider (200 with no content/tool call)'),{status:502,code:'EMPTY_RESPONSE',retryable:true});
    H.setModelHealth(db,m,{status:'green',proof:'inference',latency_ms:Date.now()-t0,reason:'Live — answered a real request'});
    /* rc.108 success clears cooldown/key/route flags for this model. */
-   try{db.prepare('UPDATE provider_keys SET cooldown_until=NULL WHERE provider_id=?').run(m.provider_id);
+   try{if(keys[ki])db.prepare('UPDATE provider_keys SET cooldown_until=NULL WHERE id=?').run(keys[ki].id); /* B4 only used key */
+    if(canon.tools&&canon.tools.length&&FIT.validToolCall(GW.normalizeResult(j),canon.tools).ok){const caps=FIT.capsOf(m);
+     caps.tool_test={passed:true,tokens:estIn,at:now(),provider_id:m.provider_id,key_id:keys[ki]?.id||null};
+     db.prepare('UPDATE models SET capabilities=? WHERE id=?').run(JSON.stringify(caps),m.id);}
     const mc=H.modelCooldowns(db);if(mc[m.id]){delete mc[m.id];
      db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('model_cooldowns',JSON.stringify(mc));}
     db.prepare('UPDATE hub_route_state SET dead=0,exhausted=0,suspect=0,cooled_until=NULL,blocked_until=NULL WHERE model_id=?').run(m.id);}catch{}
@@ -965,7 +1012,10 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
    C.banditUpdate(db,m.id,true,Date.now()-t0);W.circuitRecord(db,m.provider_id,true);
    db.prepare('INSERT INTO request_attempts VALUES(?,?,?,?,?,?,?,?)').run(id(),rid,m.provider_id,m.id,'ok','',Date.now()-t0,now());
    return {m,j,latency:Date.now()-t0};}
-  catch(e){C.banditUpdate(db,m.id,false,Date.now()-t0);if(!clientGone&&!e.model_incompatible&&e.status!==429)W.circuitRecord(db,m.provider_id,false,{threshold:+setting('circuit_threshold')||3,cooldownMs:+setting('circuit_cooldown_ms')||60000});
+  catch(e){if(FIT.isTooLarge(e)){e.code='request_too_large';e.status=413;e.retryable=true;e.non_retryable_same_model=true;
+     try{const caps=FIT.capsOf(m);caps.too_large_at_tokens=estIn;
+      db.prepare('UPDATE models SET capabilities=? WHERE id=?').run(JSON.stringify(caps),m.id);}catch{}}
+    C.banditUpdate(db,m.id,false,Date.now()-t0);if(!clientGone&&!e.model_incompatible&&e.status!==429&&!(e.status===403&&!e.auth_error))W.circuitRecord(db,m.provider_id,false,{threshold:+setting('circuit_threshold')||3,cooldownMs:+setting('circuit_cooldown_ms')||60000});
    if(!clientGone){failedAttempts.push({model_id:m.id,provider:m.provider_id,
      status:e.status||null,auth_error:!!e.auth_error,quota_exhausted:!!e.quota_exhausted,
      model_incompatible:!!e.model_incompatible,retry_after:+e.retry_after||null,error:String(e.message).slice(0,200),
@@ -988,7 +1038,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
     const verdict=HUB2.R2.applyFailure(HUB2.R2.createState(),
      {id:m.id,providerId:m.provider_id,modelId:m.upstream_id,keyId:e.key_id||keys[ki]?.id},
      {status:e.status,code:e.code,message:e.message,retryAfter:e.retry_after,
-      committed:!!e.committed},{request:{estIn:Math.ceil(text.length/4),
+      committed:!!e.committed},{request:{estIn:estIn,
       maxOut:b.max_tokens||b.max_output_tokens||512}});
     HUB2.persistFailure(db,m,verdict);
     // Failure outcomes feed Brain learning (reliability discriminates);
@@ -1010,8 +1060,13 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
   if(leases.length)HUB2.settle(db,leases,'failure');
   throw lastKeyErr;}
  let result=null,lastErr=null,fallback=false;
+ const MAX_ATTEMPTS=Math.max(1,b.nika?.max_attempts??(+setting('max_attempts')||20));
+ const DEADLINE_MS=b.nika?.retry_budget_ms??Math.max(+setting('retry_budget_ms')||45000,(canon.tools&&canon.tools.length)?150000:0);
+ let attemptsUsed=0;
  const hedgeMs=b.nika?.hedge_ms??(+setting('hedge_ms')||0);
- const pool=(exactId&&!fallbackAllowed)?cands.slice(0,1):S2.interleaveProviders(cands).slice(0,(canon.tools&&canon.tools.length)?60:36); /* rc.109 cross-provider */
+ const orderedPool=(exactId&&!fallbackAllowed)?cands.slice(0,1):S2.interleaveProviders(cands);
+ const pool=orderedPool.slice(0,(canon.tools&&canon.tools.length)?60:36);
+ const untriedEligible=Math.max(0,orderedPool.length-pool.length); /* B6 not exhaustion */
  if(hedgeMs>0&&pool.length>1&&!b.stream){
   // hedging: start #2 after hedgeMs if #1 hasn't answered; first success wins
   result=await new Promise(resolve=>{let settled=false,pending=0,errs=[];const ctrls=[];
@@ -1023,10 +1078,10 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
     .catch(e=>{errs.push(e);pending--;if(!settled&&pending===0&&launched>=Math.min(2,pool.length)){settled=true;lastErr=errs[errs.length-1];resolve(null);}});};
    let launched=1;launch(pool[0],0);
    setTimeout(()=>{if(!settled&&launched<2){launched=2;launch(pool[1],1);}},hedgeMs);});
-  if(!result&&pool.length>2){for(const m of pool.slice(2)){fallback=true;try{result=await attempt(m);break}catch(e){lastErr=e;if(clientGone)break;}}}
+  if(!result&&pool.length>2){for(const m of pool.slice(2)){if(attemptsUsed>=MAX_ATTEMPTS)break;fallback=true;try{result=await attempt(m);break}catch(e){lastErr=e;if(clientGone)break;}}}
  }else{
-  const budgetMs=b.nika?.retry_budget_ms??Math.max(+setting('retry_budget_ms')||45000,(canon.tools&&canon.tools.length)?150000:0);
-  const maxAttempts=Math.min(pool.length,b.nika?.max_attempts??(+setting('max_attempts')||20),routerMode==='new'?HUB2.R2.MAX_ATTEMPTS:99);
+  const budgetMs=DEADLINE_MS;
+  const maxAttempts=Math.min(pool.length,MAX_ATTEMPTS);
   /* rc.61: a provider whose key was just rejected (401/403) or has no
      usable key must not burn the whole attempt budget with its sibling
      models — that left other healthy providers untried and surfaced as
@@ -1036,6 +1091,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
   for(let i=0;i<pool.length;i++){
    if(authDeadProviders.has(pool[i].provider_id))continue;
    if(nonAuthAttempts>=maxAttempts)break;
+   if(attemptsUsed>=Math.max(1,MAX_ATTEMPTS-1))break; /* one limit; reserve final slot for wait-reset retry */
    if(i>0&&Date.now()-started>budgetMs){lastErr=Object.assign(new Error('retry_budget_exceeded'),{code:'retry_budget_exceeded'});break;}
    try{result=await attempt(pool[i]);fallback=i>0;break;}
    catch(e){lastErr=e;if(clientGone)break;
@@ -1057,9 +1113,15 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
  /* rc.109 wait-for-reset: pool exhausted on 429 with reset <=10s ->
     wait once, retry pool, only then surface 429 to Claude. */
  if(!result&&!clientGone&&!streamState.committed&&!(exactId&&!fallbackAllowed)){
-  const waitMs=S2.waitForResetMs(failedAttempts,10000);
-  if(waitMs>0){await new Promise(r=>setTimeout(r,waitMs+250));
-   for(const m of pool){try{result=await attempt(m);fallback=true;break;}
+  /* B5 one bounded controller: deadline+attempt limit+per-provider reset,
+     auth-failed providers never retried. */
+  const plan=FIT.retryPlan(failedAttempts,{deadline:started+DEADLINE_MS,
+   attemptsMade:attemptsUsed,maxAttempts:MAX_ATTEMPTS});
+  if(plan.waitMs>0){await new Promise(r=>setTimeout(r,plan.waitMs+250));
+   const retryIds=new Set(plan.retry.map(f=>f.model_id));
+   for(const m of pool.filter(x=>retryIds.has(x.id))){
+    if(attemptsUsed>=MAX_ATTEMPTS)break;
+    try{result=await attempt(m);fallback=true;break;}
     catch(e){lastErr=e;if(clientGone||streamState.committed)break;}}}}
  if(clientGone){releasePaid(reservation.id);db.prepare("UPDATE requests SET status='cancelled' WHERE id=?").run(rid);if(!res.writableEnded)res.end();return;}
  // Record the routing switch when failover landed on the next queued model,
@@ -1079,7 +1141,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
   const recent=db.prepare("SELECT COUNT(*)c FROM health_events WHERE kind='failure' AND at>?").get(new Date(Date.now()-300000).toISOString()).c;
   if(recent>=5)db.prepare("INSERT OR REPLACE INTO settings VALUES('degraded_mode','1')").run();
   releasePaid(reservation.id);
-  const trail=failedAttempts.map(f=>({provider:f.provider,model_id:f.model_id,status:f.status,error:f.error}));
+  const trail=failedAttempts.map(f=>({provider:f.provider,model_id:f.model_id,status:f.status,error:f.error,untried_eligible:untriedEligible}));
   if(streamState.committed){if(streamState.ping)clearInterval(streamState.ping);
    try{res.write(`event: ${format==='messages'?'error':'nika.error'}\ndata: ${JSON.stringify({type:'error',error:{type:'api_error',code:'stream_interrupted',message:String(lastErr?.message||'Stream interrupted after output began; no model switch was made.')}})}\n\n`);
    res.write('data: [DONE]\n\n');}catch{}
@@ -1090,6 +1152,8 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
    return ierr(res,502,'provider_auth_failed',
     'NIKA Hub accepted your Hub token, but provider authentication failed for: '+provs+'. Check that provider key in NIKA Hub → Providers → Manage → Test connection. Attempts: '+trail.map(f=>f.provider+' '+(f.status||'err')).join(', '),
     {request_id:rid,retryable:true,attempts:trail});}
+  if(failedAttempts.length&&failedAttempts.every(f=>f.status===413))
+   return ierr(res,400,'request_too_large','Request too large for every eligible model at this size ('+estIn+' input tokens). Non-retryable: shorten request/tools or pick a larger-limit model manually.',{request_id:rid,retryable:false,attempts:trail});
   if(lastErr?.status===429&&failedAttempts.some(f=>f.status===429)){const ra=Math.max(1,+lastErr.retry_after||60);
    return ierr(res,429,'quota_exhausted',String(lastErr.message||'Rate limited by provider'),
     {request_id:rid,retryable:true,retry_after:ra,attempts:trail,headers:{'Retry-After':String(ra)}});}
@@ -1211,8 +1275,8 @@ route('GET','/api/menu/state',(req,res)=>send(res,200,{theme:setting('theme')||'
 route('GET','/healthz',(req,res)=>send(res,200,{status:'ok',...gatewayEvidence()}));
 route('POST','/v1/messages/count_tokens',async(req,res)=>{const client=requireScope(req,res,'inference','models');if(!client)return;
  const b=await body(req);const canon=GW.canonRequest(b,'messages');
- const chars=JSON.stringify(canon.messages).length+JSON.stringify(canon.tools||[]).length;
- send(res,200,{input_tokens:Math.ceil(chars/4),estimated:true,method:'chars/4 estimate'});});
+ const e=FIT.estimateTokens(canon,b);
+ send(res,200,{input_tokens:e.tokens_in,estimated:true,method:'chars/4 incl system+tools',system_chars:e.system_chars,tool_chars:e.tool_chars});});
 route('GET','/readyz',(req,res)=>send(res,200,{status:'ready',models:approvedModels().length}));
 route('GET','/nika/v1/capabilities',(req,res)=>send(res,200,{api_versions:['v1'],inference:{chat_completions:true,responses:true,anthropic_messages:true,embeddings:true,streaming:true,cancellation:true},features:{tools:true,structured_outputs:true,vision:true,mcp:true,fusion:true,compression:true,hedging:true,discovery_watchers:true,connect_flow:true,circuit_breaker:true,sticky_sessions:true,idempotency:true,prometheus_metrics:true,client_detection:true,auto_client_configuration:true,playground:true,command_palette:true,modalities:P567.MODALITY_IDS,keys_depth:true,analytics:true,logs_inspector:true,degraded_mode:setting('degraded_mode')==='1',external_routing_paused:externalPaused()},classification:{supported:C.CLASSES,default:'internal',external_client_default:'internal',per_client:true},attribution:{provider:true,upstream_model:true,hub_model:true,fallback:true,mapped_to_auto:true},model_mapping:{specific_chat_name_maps_to_eligible_auto:true,paid_ceiling_respected:true,local_only_respected:true},virtual_models:['auto:free-first','auto:best','auto:private','auto:goal',...H.listChains(db).map(c=>c.callable)]}));
 route('GET','/nika/v1/runtime',(req,res)=>send(res,200,{short_name:'NIKA HUB',...gatewayEvidence()}));
@@ -1575,6 +1639,81 @@ route('POST','/api/free-shortlist/refresh',async(req,res)=>{
  audit('owner','free_shortlist.refresh','',sl.length+' verified free');
  send(res,200,{ok:true,count:sl.length,flags_cleared:cleared,
   shortlist:sl.map(x=>({rank:x.rank,model_id:x.model.id,provider:x.model.provider_id,score:x.score}))});});
+
+/* Owner-started coding tool test (bootstrap). Free eligible only, never
+   paid/unknown-price. Preview first; cancellation supported. */
+let toolTestJob=null;
+function accountUsageToday(provider){const day=new Date();day.setUTCHours(0,0,0,0);
+ try{return db.prepare('SELECT COUNT(*)c FROM request_attempts WHERE provider=? AND at>?').get(provider,day.toISOString()).c||0}catch{return 0}}
+function toolTestEligible(){
+ const all=approvedModels().filter(m=>GW.effectiveClass(m)==='free'
+  &&(m.price_in===0||m.price_in==null&&/:free$/i.test(m.upstream_id||''))
+  &&S1.typeOf(m)==='chat'&&!H.chatIncompatible(m)
+  &&providerEnabled(m)&&hasUsableKey(m));
+ const perProvider={};const out=[];
+ for(const m of all){const plan=FIT.toolTestPlan(m);
+  if(plan.tokens_in<1000)continue;
+  if(!FIT.fitCheck(m,{tokens_in:plan.tokens_in,tokens_out:plan.tokens_out},usageFor(m)).ok)continue;
+  const rpd=FIT.limitsWithMeta(m).rpd; /* account-wide: cap test at 20% of daily allowance, leave most unused */
+  const usedToday=accountUsageToday(m.provider_id);
+  const budget=rpd?Math.max(0,Math.floor(rpd*0.2)-usedToday):Math.max(0,10-usedToday);
+  perProvider[m.provider_id]=(perProvider[m.provider_id]||0);
+  if(perProvider[m.provider_id]>=budget)continue;
+  if(out.length>=10)break; /* one run cap 10 default */
+  perProvider[m.provider_id]++;out.push({...m,_plan:plan});}
+ return out;}
+function toolTestPreview(){const ms=toolTestEligible();
+ const toks=ms.reduce((a,m)=>a+m._plan.total,0);
+ return{eligible:ms.length,cap:10,estimated_requests:ms.length,
+  estimated_tokens:toks,per_model_tokens:ms.length?Math.round(toks/ms.length):0,
+  typical_claude_code_tokens_in:'estimated 12000-25000 (system+tools+history; not measured on owner PC)',
+  models:ms.map(m=>({model_id:m.id,provider:m.provider_id,plan:m._plan,
+   account_requests_today:accountUsageToday(m.provider_id),
+   test_budget_remaining:Math.max(0,Math.floor((FIT.limitsWithMeta(m).rpd||50)*0.2)-accountUsageToday(m.provider_id)),
+   limits:FIT.limitsWithMeta(m),tool_test:FIT.toolTested(m)}))};}
+route('GET','/api/coding-tool-test/preview',(req,res)=>
+ send(res,200,{ok:true,...toolTestPreview(),running:!!toolTestJob&&!toolTestJob.done}));
+route('GET','/api/coding-tool-test/status',(req,res)=>
+ send(res,200,{ok:true,job:toolTestJob?{done:toolTestJob.done,cancelled:toolTestJob.cancelled,
+  done_count:toolTestJob.results.length,total:toolTestJob.total,results:toolTestJob.results}:null}));
+route('POST','/api/coding-tool-test/cancel',async(req,res)=>{await body(req).catch(()=>({}));
+ if(toolTestJob)toolTestJob.cancelled=true;send(res,200,{ok:true,cancelled:!!toolTestJob});});
+route('POST','/api/coding-tool-test/start',async(req,res)=>{const b=await body(req);
+ if(b.confirm!==true)return err(res,400,'confirm_required',
+  'Owner confirmation required. Preview first: GET /api/coding-tool-test/preview');
+ if(toolTestJob&&!toolTestJob.done)return err(res,409,'already_running','Coding tool test already running');
+ const ms=toolTestEligible();
+ const job={done:false,cancelled:false,total:ms.length,results:[]};toolTestJob=job;
+ audit('owner','coding_tool_test.start','',ms.length+' free models');
+ (async()=>{const tools=[{type:'function',function:{name:'nika_probe',
+   description:'Probe tool. Call it with ok=true.',
+   parameters:{type:'object',properties:{ok:{type:'boolean'}},required:['ok']}}}];
+  const padFor=n=>'Context padding for realistic coding request size. '.repeat(Math.max(10,Math.floor(n/12)));
+  for(const m of ms){if(job.cancelled)break;
+   const key=keyForModel(m);const rid=id();const t0=Date.now();
+   try{db.prepare("INSERT INTO requests(id,client_id,requested_model,classification,status,modality,created_at,hub_version,boot_id) VALUES(?,'coding-tool-test',?,'internal','running','chat',?,?,?)").run(rid,m.id,now(),APP_VERSION,BOOT_ID);}catch{}
+   try{const j=await upstreamCall(m,[{role:'system',content:padFor(m._plan.tokens_in)},
+     {role:'user',content:'Call nika_probe with ok=true. Do not reply with text.'}],
+     {tools,tool_choice:'auto',max_tokens:m._plan.tokens_out,keyRow:key||undefined,timeout:60000});
+    const v=FIT.validToolCall(GW.normalizeResult(j),tools);
+    if(v.ok){const caps=FIT.capsOf(m);
+     caps.tool_test={passed:true,tokens:m._plan.tokens_in,at:now(),provider_id:m.provider_id,key_id:key?.id||null,can_serve_claude_coding:m._plan.can_serve_claude_coding};
+     db.prepare('UPDATE models SET capabilities=? WHERE id=?').run(JSON.stringify(caps),m.id);}
+    const norm=GW.normalizeResult(j);const toks=norm.usage?.total_tokens||m._plan.total;
+    try{db.prepare('INSERT INTO request_attempts VALUES(?,?,?,?,?,?,?,?)').run(id(),rid,m.provider_id,m.id,'ok','coding_tool_test',Date.now()-t0,now());
+     db.prepare('INSERT INTO usage_ledger VALUES(?,?,?,?,?,?,?,?,?)').run(id(),rid,'coding-tool-test',m.provider_id,m.id,toks,0,'free',now());
+     db.prepare("UPDATE requests SET status='ok',provider=?,upstream_model=?,tokens_in=?,tokens_out=?,latency_ms=? WHERE id=?").run(m.provider_id,m.upstream_id,norm.usage?.prompt_tokens||m._plan.tokens_in,norm.usage?.completion_tokens||0,Date.now()-t0,rid);}catch{}
+    job.results.push({model_id:m.id,provider:m.provider_id,passed:v.ok,
+     reason:v.ok?null:v.reason});}
+   catch(e){try{db.prepare('INSERT INTO request_attempts VALUES(?,?,?,?,?,?,?,?)').run(id(),rid,m.provider_id,m.id,'error','coding_tool_test: '+String(e.message).slice(0,200),Date.now()-t0,now());
+     db.prepare('INSERT INTO usage_ledger VALUES(?,?,?,?,?,?,?,?,?)').run(id(),rid,'coding-tool-test',m.provider_id,m.id,m._plan.total,0,'free',now());
+     db.prepare("UPDATE requests SET status='error',provider=?,upstream_model=?,error=?,latency_ms=? WHERE id=?").run(m.provider_id,m.upstream_id,String(e.message).slice(0,300),Date.now()-t0,rid);}catch{}
+    job.results.push({model_id:m.id,provider:m.provider_id,passed:false,
+     reason:String(e.message).slice(0,200),status:e.status||null});}}
+  job.done=true;audit('owner','coding_tool_test.done','',
+   job.results.filter(r=>r.passed).length+'/'+job.total+' passed');})();
+ send(res,202,{ok:true,started:true,total:ms.length,
+  estimated_requests:ms.length,estimated_tokens:ms.reduce((a,m)=>a+m._plan.total,0)});});
 route('GET','/api/diagnostics/last-attempts',(req,res)=>{
  const rows=db.prepare(`SELECT a.request_id,a.provider,a.model_id,a.status,a.detail error,a.latency_ms,a.at,
   r.requested_model,r.status request_status FROM request_attempts a
@@ -2746,7 +2885,11 @@ route('POST','/api/providers/:id/keys/:keyId/rotate',async(req,res,p)=>{const b=
  try{const out=await testAndDiscover(prov,{secret_enc:C.enc(vkey,b.api_key)},old.capacity_class);
   db.prepare('UPDATE provider_keys SET secret_enc=?,last_test_at=?,last_test_ok=1,last_error=NULL,enabled=1,verified_at=? WHERE id=?').run(C.enc(vkey,b.api_key),now(),now(),p.keyId);
   db.prepare('UPDATE providers SET enabled=1 WHERE id=?').run(p.id);
-  HUB2.clearRouteFlags(db,p.id,'key_change');setBilling(p.id,{on:false,confirmed_no_billing:false});audit('owner','key.rotate',p.id);
+  HUB2.clearRouteFlags(db,p.id,'key_change');setBilling(p.id,{on:false,confirmed_no_billing:false});
+  try{for(const mm of db.prepare('SELECT id,capabilities FROM models WHERE provider_id=?').all(p.id)){
+   const caps=FIT.capsOf(mm);if(caps.tool_test&&(caps.tool_test.key_id===p.keyId||!caps.tool_test.key_id)){
+    delete caps.tool_test;db.prepare('UPDATE models SET capabilities=? WHERE id=?').run(JSON.stringify(caps),mm.id);}}}catch{}
+  audit('owner','key.rotate',p.id);
   const keyRow=db.prepare('SELECT * FROM provider_keys WHERE id=?').get(p.keyId);
   send(res,200,{ok:true,rotated:true,provider:p.id,key:keyMeta(keyRow),...out,...providerModelsDetail(p.id)});}
  catch(e){audit('owner','key.rotate_failed',p.id,String(e.message).slice(0,200));

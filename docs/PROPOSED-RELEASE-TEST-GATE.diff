@@ -1,0 +1,27 @@
+# PROPOSED ONLY — do not apply/push without owner written approval per version.
+# Required tests block the Windows build (build needs: tests).
+--- a/.github/workflows/release-windows-installer.yml
++++ b/.github/workflows/release-windows-installer.yml
+@@
+ jobs:
++  tests:
++    runs-on: windows-latest
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-node@v4
++        with: { node-version: '24' }
++      - name: Required gate (mock providers, no keys, no quota)
++        run: |
++          node tests/bootstrap-limits.test.mjs
++          node tests/tool-test-quota.test.mjs
++          node tests/fix-auto-manual.test.mjs
++          node tests/rc109-auto-failover.test.mjs
++          node tests/rc108-coding-picker77.test.mjs
++          node tests/rc107-live-acceptance.test.mjs
++          node tests/rc107-stage2-shortlist.test.mjs
++          node tests/stage1-safety-truth.test.mjs
++          node tests/classifier.test.mjs
++          node tests/brain.test.mjs
+   build:
++    needs: tests
+     runs-on: windows-latest
