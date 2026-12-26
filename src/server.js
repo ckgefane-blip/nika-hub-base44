@@ -3061,7 +3061,14 @@ try{db.prepare("DELETE FROM settings WHERE k IN ('port','gateway_port','endpoint
    development environment. A feed set in Settings & System still wins. */
 const DEFAULT_UPDATE_MANIFEST='https://github.com/ckgefane-blip/nika-hub-base44/releases/latest/download/update-manifest.json';
 const updateManifestUrl=()=>setting('update_manifest_url')||DEFAULT_UPDATE_MANIFEST;
-route('GET','/api/update/check',async(req,res)=>{const chk=await W.checkUpdate(APP_VERSION,updateManifestUrl());
+route('GET','/api/update/check',async(req,res)=>{let chk=await W.checkUpdate(APP_VERSION,updateManifestUrl());
+ /* rc.111: a stale saved feed URL must not block updates forever. If the
+    saved feed fails but the built-in feed answers, use it and clear the
+    stale setting. */
+ if(chk.status==='check_failed'&&setting('update_manifest_url')&&setting('update_manifest_url')!==DEFAULT_UPDATE_MANIFEST){
+  const fallback=await W.checkUpdate(APP_VERSION,DEFAULT_UPDATE_MANIFEST);
+  if(fallback.status!=='check_failed'){try{db.prepare('DELETE FROM settings WHERE k=?').run('update_manifest_url');}catch(e){}
+   chk={...fallback,message:(fallback.message||'')+'\n\n(Your saved update feed was unreachable and has been reset to the built-in feed.)'};}}
  /* rc.96: once this version is installed its "Update available" notice
     auto-vanishes — no manual dismiss for an update already applied. */
  HUB2.clearInstalledUpdateNotifications(db,APP_VERSION);
@@ -3098,7 +3105,9 @@ route('GET','/api/update/progress',async(req,res)=>send(res,200,{...updateProgre
 route('POST','/api/update/apply',async(req,res)=>{
  setProgress('checking',0,'Checking update feed…',{downloaded:0,total:0,version:null});
  let chk;
- try{chk=await W.checkUpdate(APP_VERSION,updateManifestUrl());}
+ try{chk=await W.checkUpdate(APP_VERSION,updateManifestUrl());
+  if(chk.status==='check_failed'&&setting('update_manifest_url')!==DEFAULT_UPDATE_MANIFEST)
+   chk=await W.checkUpdate(APP_VERSION,DEFAULT_UPDATE_MANIFEST);}
  catch(e){setProgress('error',0,'Update check failed: '+e.message);
   return err(res,502,'update_check_failed','Update check failed: '+e.message);}
  if(chk.status!=='update_available'){setProgress('error',0,chk.message||'No update is available.');
