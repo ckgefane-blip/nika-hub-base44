@@ -5,8 +5,8 @@
    confirmed_no_billing is separate owner attestation enabling Unknown
    manual use after warning; reset on key/plan change (server hooks). */
 const RULES=[
- {provider:'groq',category:'free',date:'2026-12-26',url:'https://console.groq.com/docs/rate-limits',account:'Free plan, no payment method',billing_dependent:true,models:/^(openai\/gpt-oss-(120b|20b)|qwen\/qwen3\.8-27b)$/i,note:'Recurring no-charge allowance, rate limits apply'},
- {provider:'google',category:'free',date:'2026-12-26',url:'https://aistudio.google.com/docs/pricing',account:'Free Tier project, no linked billing',billing_dependent:true,models:/gemini-(3\.8|3\.6)-flash|gemini-3\.5-flash-lite|gemini-4-hydrogen/i,note:'Only pricing-table Free of charge models'},
+ {provider:'groq',category:'free',date:'2026-12-26',url:'https://console.groq.com/docs/rate-limits',account:'Free plan, no payment method',billing_dependent:true,models:/^(openai\/gpt-oss-(120b|20b)|qwen\/qwen3\.8-27b|allam-2-7b)$/i,note:'Recurring no-charge allowance, rate limits apply'},
+ {provider:'google',category:'free',date:'2026-12-26',url:'https://aistudio.google.com/docs/pricing',account:'Free Tier project, no linked billing',billing_dependent:true,models:/gemini-(3\.8|3\.6|3|2\.5)-flash(-lite)?|gemini-(3\.1|2\.5)-flash-lite|gemini-2\.5-pro|gemini-4-hydrogen/i,note:'Only pricing-table Free of charge models'},
  {provider:'cloudflare',category:'free',date:'2026-12-26',url:'https://developers.cloudflare.com/workers-ai/platform/pricing/',account:'Workers Free',billing_dependent:true,models:/^@cf\//i,note:'10,000 Neurons/day recurring, hard stop on Workers Free'},
  {provider:'cerebras',category:'limited',date:'2026-12-26',url:'https://inference-docs.cerebras.ai/support/rate-limits',account:'Trial after verified payment method',billing_dependent:true,models:/./,note:'One-time $5 credit/30 days, not free tier'},
  {provider:'mistral',category:'unknown',date:'2026-12-26',url:'https://docs.mistral.ai/admin/billing-usage/usage-limits',account:'Owner plan unverified',billing_dependent:true,models:/./,note:'Unknown, not Paid: legacy/PAYG unverified'},
@@ -41,9 +41,9 @@ function categoryOf(model,pricing){
  const pos=pricing?pricing.anyPositive:(pin||0)>0||(pout||0)>0;
  const zero=pricing?pricing.allZero:known&&(pin||0)===0&&(pout||0)===0;
  if(zero)return'free';
- if(pos)return'paid';
  const rule=RULES.find(r=>r.provider===model.provider_id&&r.models.test(id));
  if(rule)return rule.category;
+ if(pos)return'paid';
  return'unknown';}
 function billingState(settings,provider){
  const all=settings&&typeof settings==='object'?settings:{};

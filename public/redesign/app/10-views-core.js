@@ -449,7 +449,7 @@ function listsSelection() {
   if (Array.isArray(ui.listsSel)) return ui.listsSel
   const saved = (state.clientModelLists || {})[ui.listsClient]
   if (Array.isArray(saved)) return saved.slice()
-  return state.models.filter((m) => (m.capacityClass === 'free' || m.capacityClass === 'local') && (!m.modality || m.modality === 'chat')).map((m) => m.id)
+  return state.models.filter((m) => ((m.effectiveCapacityClass || m.capacityClass) === 'free' || (m.effectiveCapacityClass || m.capacityClass) === 'local') && (!m.modality || m.modality === 'chat')).map((m) => m.id)
 }
 function modelsListsHtml() {
   if (!ui.modelsShowLists) return ''
@@ -461,10 +461,10 @@ function modelsListsHtml() {
   const clientOpts = [['claude-desktop', 'Claude Desktop'], ['claude-code', 'Claude Code'], ['claude', 'Claude (both)']]
     .concat((state.clients || []).filter((c) => !String(c.id).startsWith('claude')).map((c) => [c.id, c.name]))
   const rows = list.map((m) => `<label class="ml-row${sel.includes(m.id) ? ' inc' : ''}" data-s="cursor:pointer">
-      <span data-s="min-width:0"><span class="ml-name">${esc(m.name)}</span><span class="ml-meta">${esc(providerName(m.provider))} \u00b7 ${esc(m.capacityClass || 'unknown')} \u00b7 ${contextText(m.context)} \u00b7 ${priceText(m.priceIn)} / 1M in</span></span>
+      <span data-s="min-width:0"><span class="ml-name">${esc(m.name)}</span><span class="ml-meta">${esc(providerName(m.provider))} \u00b7 ${esc(m.effectiveCapacityClass || m.capacityClass || 'unknown')} \u00b7 ${contextText(m.context)} \u00b7 ${priceText(m.priceIn)} / 1M in</span></span>
       <input type="checkbox" data-act="list-check" data-id="${esc(m.id)}"${sel.includes(m.id) ? ' checked' : ''} aria-label="Show ${esc(m.name)} in client select list"></label>`).join('')
   return `<section class="panel" data-s="margin-bottom:16px" aria-label="Client model select list">
-    ${panelHead('Client select list \u2014 you determine the models', 'Tick exactly the models this client may pick. NIKA Hub Auto always stays on top. Only selected usable models appear in the client picker; blocked/non-chat never appear. Default (no saved list) = free usable models. Nothing changes until you Apply.', `<span class="row" data-s="gap:8px"><span class="chip">${sel.length} selected</span><button type="button" class="btn btn-sm" data-act="models-lists">Close</button></span>`)}
+    ${panelHead('Choose Claude models \u2014 you determine the list', '1) Pick client. 2) Tick models. 3) Apply list, then reopen Claude picker. Tick exactly the models this client may pick. NIKA Hub Auto always stays on top. Only selected usable models appear in the client picker; blocked/non-chat never appear. Default (no saved list) = free usable models. Nothing changes until you Apply.', `<span class="row" data-s="gap:8px"><span class="chip">${sel.length} selected</span><button type="button" class="btn btn-sm" data-act="models-lists">Close</button></span>`)}
     <div class="panel-pad">
       <div class="row wrap" data-s="gap:10px;margin-bottom:12px;align-items:center">
         <select class="select" id="listsClient" data-s="width:210px" aria-label="Client">${clientOpts.map(([id, name]) => `<option value="${esc(id)}"${ui.listsClient === id ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select>
@@ -512,7 +512,7 @@ function viewModels() {
       <p class="page-sub">${state.models.length} models across ${providersWithModels.length} providers. Select one to see pricing, routing and usage.</p></div>
       <div class="head-actions">
       <button type="button" class="btn" data-act="models-check"${ui.modelsChecking ? ' disabled' : ''}>${icon('refresh', 15)} ${ui.modelsChecking ? 'Checking…' : 'Check for new models'}</button>
-      <button type="button" class="btn" aria-pressed="${ui.modelsShowLists}" data-act="models-lists">${icon('list', 15)} Model lists${includedCount ? ' · ' + includedCount : ''}</button>
+      <button type="button" class="btn" aria-pressed="${ui.modelsShowLists}" data-act="models-lists">${icon('list', 15)} Choose Claude models${includedCount ? ' · ' + includedCount : ''}</button>
       <button type="button" class="btn" data-act="open-manual-model">${icon('plus', 15)} Add model manually</button>
       <button type="button" class="btn" data-act="open-discovery">${icon('sparkles', 15)} Discover models${pendingDisc ? `<span class="nav-badge warn">${pendingDisc}</span>` : ''}</button>
       <button type="button" class="btn btn-primary" data-act="open-connect">${icon('plus', 15)} Add provider</button></div></div>
