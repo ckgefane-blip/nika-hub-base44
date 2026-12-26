@@ -508,7 +508,7 @@ function discoveryEligible(client){
  /* rc.104 owner curation: per-client select list. Saved selection wins;
     default = free usable only. Auto virtual entry always stays on top. */
  const lists=clientModelLists();const cid=client?.client_id||'';
- const saved=Array.isArray(lists[cid])?lists[cid]:(cid.startsWith('claude')&&Array.isArray(lists.claude)?lists.claude:null);
+ const saved=Array.isArray(lists[cid])?lists[cid]:(Array.isArray(lists.claude)?lists.claude:(Array.isArray(lists['claude-desktop'])?lists['claude-desktop']:(Array.isArray(lists['claude-code'])?lists['claude-code']:null)));
  if(saved){const want=new Set(saved);ms=ms.filter(m=>want.has(m.id));}
  else ms=ms.filter(m=>['free','local'].includes(GW.effectiveClass(m)));
  return ms;}
@@ -1442,12 +1442,16 @@ route('GET','/api/client-model-lists',(req,res)=>send(res,200,{ok:true,lists:cli
 route('POST','/api/client-model-lists',async(req,res)=>{const b=await body(req);
  if(!b.client_id)return err(res,400,'invalid_client','client_id required');
  const lists=clientModelLists();
- if(b.model_ids===null)delete lists[b.client_id];
- else if(Array.isArray(b.model_ids))lists[b.client_id]=[...new Set(b.model_ids.map(String))].slice(0,2000);
+ /* rc.106: one owner list for every Claude client/token identity. */
+ const targets=String(b.client_id).startsWith('claude')?['claude','claude-desktop','claude-code']:[b.client_id];
+ if(b.model_ids===null)for(const t of targets)delete lists[t];
+ else if(Array.isArray(b.model_ids)){const sel=[...new Set(b.model_ids.map(String))].slice(0,2000);for(const t of targets)lists[t]=sel;}
  else return err(res,400,'invalid_list','model_ids array or null required');
  db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('client_model_lists',JSON.stringify(lists));
- audit('owner','client_model_list',b.client_id,b.model_ids===null?'reset-default-free':lists[b.client_id].length+' selected');
- send(res,200,{ok:true,lists});});
+ audit('owner','client_model_list',b.client_id,b.model_ids===null?'reset-default-free':lists[targets[0]].length+' selected');
+ const picker=discoveryEligible({client_id:'claude-desktop'});
+ send(res,200,{ok:true,lists,applied_to:targets,selected_count:b.model_ids===null?null:lists[targets[0]].length,
+  picker_count:picker.length,picker_models:picker.map(m=>m.display_name||m.upstream_id).slice(0,50)});});
 route('GET','/api/routing/queue',(req,res)=>{const q=H.queue(db);
  const mode=HUB2.routerMode(db);
  let hub2=null;
