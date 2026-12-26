@@ -615,7 +615,7 @@ function candidateStages(reqModel,classification,profile,modality='chat',est={})
     cooldown flags never hard-block an exact owner choice (configured
     key required; attempt uses cooled key, success clears flags). */
  const exactReq=(modality==='chat'&&reqModel&&!reqModel.startsWith('auto:'))?reqModel:null;
- ms=stage(ms,'no_usable_key',m=>hasUsableKey(m)||(m.id===exactReq&&hasConfiguredKey(m)));
+ ms=stage(ms,'no_usable_key',m=>hasUsableKey(m)||hasConfiguredKey(m)); /* rc.109 cooled key = reserve, not vanished */
  if(modality==='chat')ms=stage(ms,'chat_incompatible',m=>!H.chatIncompatible(m));
  const chain=chainFor(reqModel);
  const clsLocalOnly=localOnlyEnforced(classification);
@@ -667,6 +667,9 @@ function candidateStages(reqModel,classification,profile,modality='chat',est={})
  // approved models exist. Hard truth (paid ceiling, local-only, no key,
  // owner exclude) is never crossed by last resort.
  const lastResort=isAuto&&!primary.length&&hard.length>0;
+ /* rc.109: soft state (cooldown/red/circuit/quota) demotes to reserve
+    tier walked after primary — never silently shrinks Auto pool. */
+ const reserve=(isAuto&&primary.length)?hard.filter(m=>softReason(m)):[];
  if(lastResort)primary=hard;
  else for(const[k,v]of Object.entries(softCounts))bump(k,v);
  let ranked;
@@ -696,6 +699,10 @@ function candidateStages(reqModel,classification,profile,modality='chat',est={})
    const inSl=ranked.filter(m=>order.has(m.id)).sort((a,b)=>order.get(a.id)-order.get(b.id));
    const rest=ranked.filter(m=>!order.has(m.id));
    list=[...inSl,...rest];}}
+ if(reserve.length){const seen=new Set(list.map(m=>m.id));
+  const rr=H.rankModels(db,reserve.filter(m=>!seen.has(m.id)),
+   {profile:profile||reqModel,expiresFor:m=>poolFor(m.id)?.expires_at||null});
+  list=[...list,...rr];}
  return {list,approved:all.length,excluded,last_resort:lastResort,
   terms_excluded:excluded.provider_terms_not_approved||0,
   soft_excluded:lastResort?softCounts:{},classification,
@@ -932,7 +939,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
      quota_exhausted:true,error:e.message,circuit_open:false});
     throw e;}
    leases=rv.leases;}
-  const keys=keysForModel(m,{includeCooled:!!(exactId&&m.id===exactId)});let lastKeyErr=null;
+  const keys=keysForModel(m,{includeCooled:true}); /* rc.109 reserve attemptable */let lastKeyErr=null;
   if(!keys.length&&GW.effectiveClass(m)!=='local'&&db.prepare('SELECT COUNT(*)c FROM provider_keys WHERE provider_id=?').get(m.provider_id).c>0)
    throw Object.assign(new Error('No usable key for '+m.provider_id+' right now (cooled or disabled) — skipped, no unauthenticated call sent'),{status:503,code:'no_usable_key',retryable:true,auth_error:true,retry_after:60});
   for(let ki=0;ki<Math.max(1,keys.length);ki++){
@@ -961,7 +968,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
   catch(e){C.banditUpdate(db,m.id,false,Date.now()-t0);if(!clientGone&&!e.model_incompatible&&e.status!==429)W.circuitRecord(db,m.provider_id,false,{threshold:+setting('circuit_threshold')||3,cooldownMs:+setting('circuit_cooldown_ms')||60000});
    if(!clientGone){failedAttempts.push({model_id:m.id,provider:m.provider_id,
      status:e.status||null,auth_error:!!e.auth_error,quota_exhausted:!!e.quota_exhausted,
-     model_incompatible:!!e.model_incompatible,error:String(e.message).slice(0,200),
+     model_incompatible:!!e.model_incompatible,retry_after:+e.retry_after||null,error:String(e.message).slice(0,200),
      circuit_open:W.circuitOpen(db,m.provider_id)});
     // Provider says quota/billing is exhausted: mark the pool exhausted so
     // the queue shows it truthfully and routing skips it until reset.
@@ -1004,7 +1011,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
   throw lastKeyErr;}
  let result=null,lastErr=null,fallback=false;
  const hedgeMs=b.nika?.hedge_ms??(+setting('hedge_ms')||0);
- const pool=cands.slice(0,(canon.tools&&canon.tools.length)?40:24);
+ const pool=(exactId&&!fallbackAllowed)?cands.slice(0,1):S2.interleaveProviders(cands).slice(0,(canon.tools&&canon.tools.length)?60:36); /* rc.109 cross-provider */
  if(hedgeMs>0&&pool.length>1&&!b.stream){
   // hedging: start #2 after hedgeMs if #1 hasn't answered; first success wins
   result=await new Promise(resolve=>{let settled=false,pending=0,errs=[];const ctrls=[];
@@ -1018,7 +1025,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
    setTimeout(()=>{if(!settled&&launched<2){launched=2;launch(pool[1],1);}},hedgeMs);});
   if(!result&&pool.length>2){for(const m of pool.slice(2)){fallback=true;try{result=await attempt(m);break}catch(e){lastErr=e;if(clientGone)break;}}}
  }else{
-  const budgetMs=b.nika?.retry_budget_ms??Math.max(+setting('retry_budget_ms')||45000,(canon.tools&&canon.tools.length)?90000:0);
+  const budgetMs=b.nika?.retry_budget_ms??Math.max(+setting('retry_budget_ms')||45000,(canon.tools&&canon.tools.length)?150000:0);
   const maxAttempts=Math.min(pool.length,b.nika?.max_attempts??(+setting('max_attempts')||20),routerMode==='new'?HUB2.R2.MAX_ATTEMPTS:99);
   /* rc.61: a provider whose key was just rejected (401/403) or has no
      usable key must not burn the whole attempt budget with its sibling
@@ -1047,6 +1054,13 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
     if(e.committed||streamState.committed)break;
     if(!e.retryable&&e.code!=='provider_not_configured'&&e.name!=='AbortError')break;}}
  }
+ /* rc.109 wait-for-reset: pool exhausted on 429 with reset <=10s ->
+    wait once, retry pool, only then surface 429 to Claude. */
+ if(!result&&!clientGone&&!streamState.committed&&!(exactId&&!fallbackAllowed)){
+  const waitMs=S2.waitForResetMs(failedAttempts,10000);
+  if(waitMs>0){await new Promise(r=>setTimeout(r,waitMs+250));
+   for(const m of pool){try{result=await attempt(m);fallback=true;break;}
+    catch(e){lastErr=e;if(clientGone||streamState.committed)break;}}}}
  if(clientGone){releasePaid(reservation.id);db.prepare("UPDATE requests SET status='cancelled' WHERE id=?").run(rid);if(!res.writableEnded)res.end();return;}
  // Record the routing switch when failover landed on the next queued model,
  // or when failures/circuit moved the active model even though all failed.
@@ -1561,6 +1575,14 @@ route('POST','/api/free-shortlist/refresh',async(req,res)=>{
  audit('owner','free_shortlist.refresh','',sl.length+' verified free');
  send(res,200,{ok:true,count:sl.length,flags_cleared:cleared,
   shortlist:sl.map(x=>({rank:x.rank,model_id:x.model.id,provider:x.model.provider_id,score:x.score}))});});
+route('GET','/api/diagnostics/last-attempts',(req,res)=>{
+ const rows=db.prepare(`SELECT a.request_id,a.provider,a.model_id,a.status,a.detail error,a.latency_ms,a.at,
+  r.requested_model,r.status request_status FROM request_attempts a
+  LEFT JOIN requests r ON r.id=a.request_id ORDER BY a.at DESC LIMIT 30`).all();
+ send(res,200,{ok:true,attempts:rows.map(r=>({request_id:r.request_id,provider:r.provider,
+  model_id:r.model_id,status:r.status,error:String(r.error||'').slice(0,200),
+  latency_ms:r.latency_ms,at:r.at,requested_model:r.requested_model,
+  request_status:r.request_status}))});});
 route('GET','/api/client-model-lists',(req,res)=>send(res,200,{ok:true,lists:clientModelLists(),diagnostics:pickerDiagnostics()}));
 route('GET','/api/client-model-lists/diagnostics',(req,res)=>send(res,200,{ok:true,...pickerDiagnostics()}));
 route('POST','/api/client-model-lists',async(req,res)=>{const b=await body(req);
