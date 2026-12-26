@@ -545,6 +545,12 @@ document.addEventListener('click', function (e) {
         paint()
       }).catch((e) => toast('Not reset', e.message, 'err'))
       break
+    case 'free-shortlist-refresh':
+      hubPost('/api/free-shortlist/refresh', {}).then((r) => {
+        toast('Free tiers refreshed \u2713', (r.count ?? 0) + ' verified free model(s) in the Auto shortlist (max 10, max 4 per provider)' + ((r.shortlist || []).length ? ': ' + r.shortlist.map((x) => x.rank + '. ' + x.model_id).join(', ') : '. None verified yet — a model enters after a real successful request.'), 'ok')
+        paint()
+      }).catch((e) => toast('Refresh failed', e.message, 'err'))
+      break
     case 'lists-apply': {
       const sel = listsSelection()
       hubPost('/api/client-model-lists', { client_id: ui.listsClient, model_ids: sel }).then((r) => {
