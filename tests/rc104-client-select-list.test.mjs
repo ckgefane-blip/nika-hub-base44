@@ -2,7 +2,7 @@ import assert from 'node:assert'
 import fs from 'node:fs'
 const read=(p)=>fs.readFileSync(new URL('../'+p,import.meta.url),'utf8')
 let n=0;const ok=(c,m)=>{assert.ok(c,m);n++}
-ok(JSON.parse(read('package.json')).version==='1.0.0-rc.105','rc104 version')
+ok(JSON.parse(read('package.json')).version==='1.0.0-rc.106','rc104 version')
 const server=read('src/server.js')
 ok(server.includes('client_model_lists'),'persisted per-client list')
 ok(server.includes("['free','local'].includes(GW.effectiveClass(m))"),'default free usable')
