@@ -33,9 +33,13 @@
  *   limited (limited-time free offer), expiresAt (offer/key expiry, ms),
  *   priceInPerM / priceOutPerM (USD per 1M tokens), perRequestUsd,
  *   hasKey (false = no key; local routes need none), keyDead,
- *   privacyOk / privacyClasses (for restricted requests), historyOk
+ *   termsApproved (owner approved this provider's data terms for internal
+ *   material; privacyOk is the legacy spelling of the same fact), historyOk
  *   (false = cannot take conversation history), unstable, health,
- *   q | quality:{prior,pass,total}, ok/fail (reliability counts),
+ *   q (Brain adaptive RELIABILITY score while Brain is on; undefined =
+   neutral prior when Brain is off — it is NOT measured answer quality
+   unless qKind says reliability+quality) | quality:{prior,pass,total},
+   ok/fail (reliability counts),
  *   ttftMs, headroom (0..1) or buckets:[{id,kind,limit,used,reserved,amount}],
  *   fit (0..1), lastEmptyAt, active (currently-active route, hysteresis).
  *
@@ -45,6 +49,9 @@
  *   needTokens (defaults estIn+maxOut), requiredCapabilities:[...],
  *   pinnedRouteId (or pinnedId), fallbackRouteIds:[...] (user order wins),
  *   localOnly, localFirst, privacy:'normal'|'restricted'|'local_only',
+ *   classification:'public'|'internal'|'confidential'|'restricted',
+ *   confidentialRouting:'local_only'|'approved_cloud' (confidential only;
+ *   default local_only),
  *   allowPaid (false = paid lane off), ceilingMicro (spend ceiling, micro-USD;
  *   0 = never pay), historyRequired / hasHistory, activeRouteId.
  */
@@ -61,7 +68,8 @@ const WEIGHTS = Object.freeze({
 
 const REJECT_CODES = Object.freeze([
   'NOT_APPROVED', 'NOT_PINNED', 'USER_EXCLUDED', 'NOT_CHAT', 'CAPABILITY',
-  'CONTEXT', 'OUTPUT_LIMIT', 'LOCAL_ONLY', 'PRIVACY', 'NO_KEY', 'EXPIRED',
+  'CONTEXT', 'OUTPUT_LIMIT', 'LOCAL_ONLY', 'PRIVACY', 'TERMS_NOT_APPROVED',
+  'NO_KEY', 'EXPIRED',
   'PAID_OFF', 'UNKNOWN_PRICE', 'CEILING', 'HISTORY',
 ]);
 
@@ -148,10 +156,27 @@ function reject(c, req, opts) {
   if (c.maxOutputTokens != null && num(req.maxOut, 0) > c.maxOutputTokens) return 'OUTPUT_LIMIT';
 
   if ((req.localOnly || req.privacy === 'local_only') && !c.local) return 'LOCAL_ONLY';
-  if (req.privacy === 'restricted' && !c.local) {
-    const ok = c.privacyOk === true ||
-      (Array.isArray(c.privacyClasses) && c.privacyClasses.includes('restricted'));
-    if (!ok) return 'PRIVACY';
+  /* Data-terms / classification gate (mirrors hub2.termsAllows; candidateStages
+   * is the single point, this is defence in depth for direct router use):
+   * public -> any; internal -> local or terms-approved; confidential ->
+   * local only unless confidentialRouting is approved_cloud, then local or
+   * terms-approved; restricted -> local only, approval never opens it.
+   * An unrecognized classification label fails closed as confidential. */
+  if (!c.local) {
+    const rawCls = req.classification != null ? req.classification
+      : (req.privacy === 'restricted' ? 'restricted' : null);
+    if (rawCls != null) {
+      const cls = String(rawCls).trim().toLowerCase().replace(/[\s-]+/g, '_');
+      const termsOk = c.termsApproved === true ||
+        (c.termsApproved === undefined && c.privacyOk === true);
+      if (cls === 'restricted' || cls === 'local_only' || cls === 'private' ||
+          cls === 'secret' || cls === 'top_secret') return 'PRIVACY';
+      if (cls === 'internal') { if (!termsOk) return 'TERMS_NOT_APPROVED'; }
+      else if (cls !== 'public') { // confidential + unknown labels
+        if (req.confidentialRouting !== 'approved_cloud') return 'PRIVACY';
+        if (!termsOk) return 'TERMS_NOT_APPROVED';
+      }
+    }
   }
 
   if (!c.local && (c.hasKey === false || c.keyDead === true)) return 'NO_KEY';
@@ -229,7 +254,8 @@ function score(c, req, opts) {
   const Q = quality(c), R = reliability(c), V = velocity(c, req);
   const H = headroom(c), F = fit(c, req), pen = penalties(c, now);
   const S = w.Q * Q + w.R * R + w.V * V + w.H * H + w.F * F - pen;
-  return { S, Q, R, V, H, F, penalties: pen, weights: w, lane: laneOf(c) };
+  return { S, Q, qKind: c.q != null ? (c.qKind || 'reliability') : 'prior',
+    R, V, H, F, penalties: pen, weights: w, lane: laneOf(c) };
 }
 
 /* ---------------- ordering ----------------

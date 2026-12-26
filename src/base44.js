@@ -16,6 +16,7 @@
      profile come from backend settings. */
 const fs = require('fs'), path = require('path');
 const CS = require('./clientstatus');
+const LIFE = require('./lifecycle');
 const DIR = path.join(__dirname, '..', 'public', 'base44');
 const ORDER = ['shell-top.html', 'app.css', 'shell-mid.html', 'live-data.js',
   'gateway-api-live.js', 'app-routing.js', 'app-features.js', 'app-ops.js',
@@ -52,9 +53,10 @@ function liveData(db, port, setting) {
   const set = k => { try { const v = setting(k); return v === undefined ? null : v; } catch { return null; } };
   const setJson = (k, dflt) => { try { const v = JSON.parse(set(k) || 'null'); return v == null ? dflt : v; } catch { return dflt; } };
   const num = v => (v === null || v === undefined || v === '' || isNaN(+v)) ? null : +v;
-  let H = null, getKeyUrl = null;
+  let H = null, getKeyUrl = null, GW = null;
   try { H = require('./hero'); } catch { H = null; }
   try { getKeyUrl = require('./catalog').getKeyUrl; } catch { getKeyUrl = null; }
+  try { GW = require('./gateway'); } catch { GW = null; }
 
   const ceiling = num(set('paid_ceiling_usd')) || 0;
   const modelHealth = setJson('model_health', {});
@@ -101,6 +103,9 @@ function liveData(db, port, setting) {
 
   const providerRows = q('SELECT * FROM providers ORDER BY name');
   const providers = providerRows.map(p => {
+    /* The lifecycle module owns what a provider's state actually is; the
+       display status above is only that state folded for the screens. */
+    const life = (() => { try { return LIFE.stateOf(db, p.id, p); } catch { return null; } })();
     const keys = keyAgg[p.id] ? keyAgg[p.id].n : 0;
     const cap = capByProvider[p.id];
     const healths = Object.values(modelHealth).filter(h => h && h.provider === p.id);
@@ -108,8 +113,10 @@ function liveData(db, port, setting) {
       ...healths.map(h => h.last_checked)].filter(Boolean).sort().pop() || null;
     const circ = circuits[p.id];
     const last = recentErr[p.id];
-    const verified = p.kind === 'local' || (keyTest[p.id] && keyTest[p.id].last_test_ok === 1) ||
-      healths.some(h => h.status === 'green');
+    /* Verified is the lifecycle's fact — an explicit owner Connect recorded by
+       the Hub. A key test or a green model listing is evidence, never a
+       connection, so it cannot make a provider read as Connected. */
+    const verified = life ? !!life.verified : false;
     let status = 'not_connected', statusReason = 'No key stored';
     if (p.enabled && (keys > 0 || p.kind === 'local')) {
       status = verified ? 'connected' : 'not_verified';
@@ -129,14 +136,21 @@ function liveData(db, port, setting) {
     return {
       id: p.id, name: p.name || p.id, subtitle: p.base_url || '',
       status, statusReason, verified, enabled: !!p.enabled, baseUrl: p.base_url || '',
+      state: life ? life.state : status, lifecycle: life,
+      canConnect: life ? !!life.can_connect : false,
+      canDisconnect: life ? !!life.can_disconnect : false,
+      hasCredentials: life ? !!life.has_credentials : keys > 0,
+      billingOn: (()=>{try{return JSON.parse(db.prepare("SELECT v FROM settings WHERE k='provider_billing'").get()?.v||'{}')[p.id]?.on===true}catch{return false}})(),
+      billingConfirmedNoBilling: (()=>{try{return JSON.parse(db.prepare("SELECT v FROM settings WHERE k='provider_billing'").get()?.v||'{}')[p.id]?.confirmed_no_billing===true}catch{return false}})(),
       pendingModels: (one('SELECT COUNT(*) c FROM discovery_proposals WHERE provider=? AND status=?', p.id, 'pending')||{}).c || 0,
       latency: latByProvider[p.id] !== undefined ? latByProvider[p.id] : null,
       capacity: cap && cap.total > 0 ? Math.max(0, Math.min(100, Math.round(cap.remaining / cap.total * 100))) : null,
       capacityLabel: cap && cap.total > 0 ? Math.round(cap.remaining / cap.total * 100) + '%' : 'Unknown',
       terms: (() => { try { const t = q('SELECT * FROM hub_provider_terms WHERE provider_id=?', p.id)[0];
-        return t ? { approved: !!t.approved_internal, approvedAt: t.approved_at, approvedBy: t.approved_by, notes: t.notes }
-          : { approved: false, approvedAt: null, approvedBy: null, notes: 'Not approved — public material only' }; }
-        catch { return { approved: false, approvedAt: null, approvedBy: null, notes: 'Not approved — public material only' }; } })(),
+        return t ? { approved: !!t.approved_internal, approvedAt: t.approved_at, approvedBy: t.approved_by, notes: t.notes,
+            needsReconfirm: t.terms_class === 'needs_reconfirm' }
+          : { approved: false, approvedAt: null, approvedBy: null, needsReconfirm: false, notes: 'Not approved — public material only' }; }
+        catch { return { approved: false, approvedAt: null, approvedBy: null, needsReconfirm: false, notes: 'Not approved — public material only' }; } })(),
       get termsApproved() { return this.terms.approved; },
       termsClass: (() => { try { const t = q('SELECT terms_class FROM hub_provider_terms WHERE provider_id=?', p.id)[0];
         return t ? t.terms_class : 'unknown'; } catch { return 'unknown'; } })(),
@@ -172,6 +186,21 @@ function liveData(db, port, setting) {
       catalog.push({ id: p.id, name: p.name, subtitle: p.baseUrl || 'Custom endpoint',
         tint: '#eef2f0', accent: '#41504a', latency: p.latency, capacity: p.capacity,
         verified: false, capacityClass: null, getKeyUrl: null, docsUrl: null, baseUrl: p.baseUrl });
+  /* Catalogue entries the Hub knows but has never connected. They are listed
+     so the owner can connect them explicitly — never as providers, keys or
+     connections. Detection creates nothing. */
+  const detected = [];
+  try {
+    const known = new Set(providers.map(p => p.id));
+    for (const c of catalog) {
+      if (known.has(c.id)) continue;
+      const s = LIFE.stateOf(db, c.id, null);
+      if (!s) continue;
+      detected.push({ id: c.id, name: c.name, subtitle: c.subtitle,
+        state: s.state, reason: s.reason, hasCredentials: false, models: s.models });
+    }
+  } catch { /* catalogue unavailable — no detected rows rather than invented ones */ }
+
   const keyPages = {};
   for (const c of catalog) if (c.getKeyUrl)
     keyPages[c.id] = { url: c.getKeyUrl, note: 'Create a key on the official ' + c.name + ' page, then paste it here. It is stored vault-encrypted in the Hub only.' };
@@ -194,7 +223,11 @@ function liveData(db, port, setting) {
         privacy: modelPrivacy[m.id] || caps.privacy ||
           (m.capacity_class === 'local' ? 'confidential' : 'internal'),
         capacityClass: m.capacity_class || null,
-        health: h.status || 'unknown', healthCheckedAt: h.last_checked || null,
+        effectiveCapacityClass: GW ? GW.effectiveClass(m) : (m.capacity_class || 'paid'),
+        chatCapable: H ? (H.modalitiesOf(m).includes('chat') && !H.chatIncompatible(m)) : true,
+        termsApproved: !!(prov && prov.termsApproved),
+        providerEnabled: !!(prov && prov.enabled),
+        health: h.status || 'unknown', healthProof: h.proof || null, healthCheckedAt: h.last_checked || null,
         apiKeySet: m.capacity_class === 'local' ? true : !!(prov && prov.apiKeySet),
         apiKeyHint: prov && prov.keyHint ? prov.keyHint : null,
         baseUrl: prov ? prov.baseUrl : '',
@@ -288,7 +321,7 @@ function liveData(db, port, setting) {
   };
   const activity = q(`SELECT * FROM requests ORDER BY created_at DESC LIMIT 100`).map(r => ({
     id: r.id, at: r.created_at || '',
-    t: String(r.created_at || '').slice(11, 19),
+    t: r.created_at ? new Date(r.created_at).toLocaleTimeString('en-GB') : '', /* rc.113 local time, was UTC slice */
     requested: r.requested_model || '', model: r.upstream_model || '',
     provider: r.provider || '', client: r.client_id || '',
     status: httpStatus(r), rawStatus: r.status || '',
@@ -347,6 +380,13 @@ function liveData(db, port, setting) {
         endpoint: 'http://127.0.0.1:' + port,
         token: tokenAgg[c.id] ? 'nik_••••' + (tokenAgg[c.id].suffix || '') : '',
         tokenCount: tokenAgg[c.id] ? tokenAgg[c.id].n : 0,
+        /* Four separate lifecycle facts, never collapsed into one claim: the
+           agent is installed on this PC (detected), it has a row in this Hub
+           (registered), its own config points here with a Hub token
+           (configured), and a real request through the Hub proved it
+           (verified). */
+        lifecycle: { detected: true, registered: true,
+          configured: !!(hasToken || lr || auto.status === 'connected'), verified },
         trafficVerified: verified, requestCount: traffic ? traffic.n : 0,
         last: c.last_seen || (traffic && traffic.last) || 'Not connected',
         lastSeen: c.last_seen || null,
@@ -355,7 +395,7 @@ function liveData(db, port, setting) {
         note: failing ? 'Last request failed (' + (lr.status || 'error') + ')' +
             (lr.error ? ': ' + String(lr.error).slice(0, 180) : '') +
             (/terms|TERMS_NOT_APPROVED|provider_terms/.test(String(lr.error||''))
-              ? ' — approve a provider for internal material under Providers → Manage, then retry.' : '')
+              ? ' — approve a provider for internal material in Providers → select the provider → Configuration → Data terms → Approve for internal material, then retry.' : '')
           : connected ? 'Connected — last real request succeeded on ' + bootCtx.version +
             (lr && lr.upstream_model ? ' via ' + (lr.provider || '') + '/' + lr.upstream_model : '') + '.'
           : (lr && assess.stale) ? CS.staleNote(lr, assess, bootCtx) +
@@ -445,6 +485,8 @@ function liveData(db, port, setting) {
         : e.status),
     requested: 'auto:free-first', actual: e.model_id,
     provider: e.provider || '', capacityClass: e.capacity_class || null,
+    score: e.score !== undefined ? e.score : null,
+    freeRank: e.free_rank || null,
     health: e.health || 'unknown', latency: e.latency_ms !== undefined ? e.latency_ms : null
   }));
   const tierOrderSetting = setJson('routing_tier_order', null);
@@ -506,6 +548,11 @@ function liveData(db, port, setting) {
     exhausted: set('routing_exhausted') || 'stop',
     taskRules: setJson('task_rules', []),
     agents, tiers, queue,
+    autoDisplay: (() => { const a = queueEntries.find(e => e.status === 'active');
+      const name = a ? ((modelById[a.model_id] || {}).name || a.upstream_id || a.display_name || a.model_id) : null;
+      return name ? 'NIKA Hub Auto \u00b7 ' + name : 'NIKA Hub Auto'; })(),
+    activeModel: (() => { const a = queueEntries.find(e => e.status === 'active');
+      return a ? ((modelById[a.model_id] || {}).name || a.upstream_id || a.model_id) : null; })(),
     failover: {
       attempts: Math.min(5, Math.max(1, num(set('max_attempts')) || 3)),
       attemptsReal: num(set('max_attempts')),
@@ -516,7 +563,7 @@ function liveData(db, port, setting) {
       onTimeout: set('failover_onTimeout') === '1'
     },
     log: switches.slice(0, 12).map(s => ({
-      t: String(s.at || '').slice(11, 19),
+      t: s.at ? new Date(s.at).toLocaleTimeString('en-GB') : '',
       text: (s.from_model || '—') + ' → ' + (s.to_model || '—') + ' · ' + (s.reason || 'switch')
     })),
     strategy: strategy ? strategy.name : (set('routing_strategy') || 'balanced'),
@@ -549,7 +596,8 @@ function liveData(db, port, setting) {
       notifications.push({ id: n.id, kind: n.kind === 'model_vanished' || n.kind === 'update_failed' ? 'warn'
           : n.kind === 'model_live' ? 'ok' : 'info',
         rawKind: n.kind, title: n.title, desc: n.desc, read: n.read, at: n.at || '',
-        modelId: n.model_id, providerId: n.provider_id, page: n.page });
+        modelId: n.model_id, providerId: n.provider_id, page: n.page,
+        action_state: n.action_state || 'logged', action_detail: n.action_detail || '' });
   } catch {
     for (const a of q(`SELECT * FROM alerts WHERE acknowledged=0 ORDER BY at DESC LIMIT 20`))
       notifications.push({ kind: a.severity === 'error' ? 'warn' : 'info',
@@ -587,7 +635,7 @@ function liveData(db, port, setting) {
   const unapproved = providers.filter(p=>p.apiKeySet && !p.termsApproved).map(p=>p.name);
   if (unapproved.length && providers.some(p=>p.apiKeySet))
     healthReasons.push({ code:'terms_unapproved',
-      label: 'Internal material is blocked from ' + unapproved.length + ' provider(s) you have not approved for data terms (' + unapproved.join(', ') + '). Approve under Manage on each provider, or send as public.',
+      label: 'Internal material is blocked from ' + unapproved.length + ' provider(s) you have not approved for data terms (' + unapproved.join(', ') + '). Approve each one in Providers → select the provider → Configuration → Data terms → Approve for internal material, or send as public.',
       action:'providers', actionLabel:'Review terms' });
   if (!providers.length || !models.length) healthReasons.push({ code:'setup',
     label: !providers.length ? 'No provider connected yet.' : 'No approved model yet — Add a model from a connected provider.',
@@ -655,6 +703,8 @@ function liveData(db, port, setting) {
   };
   const settings = {
     gatewayName: set('gateway_name') || 'NIKA Hub',
+    /* the owner's sidebar width in pixels; 0 means "never chosen" */
+    sidebarWidth: num(set('sidebar_width')) || 0,
     port: String(port),
     defaultProvider: set('default_provider') ||
       (providers.find(p => p.status === 'connected') || providers[0] || {}).id || '',
@@ -665,6 +715,8 @@ function liveData(db, port, setting) {
     autoRetry: set('auto_retry') !== '0',
     stream: set('stream_responses') !== '0',
     logPrompts: set('body_capture') === '1' || set('log_prompts') === '1',
+    confidentialRouting: set('confidential_routing') === 'approved_cloud' ? 'approved_cloud' : 'local_only',
+    autoLockSeconds: num(set('auto_lock_seconds')) || 0,
     requireKey: set('require_local_key') === '1',
     retention: set('activity_retention') || '30 days',
     telemetry: false, theme, healthState: health, chainDisabled: set('chain_disabled') || '[]'
@@ -679,11 +731,13 @@ function liveData(db, port, setting) {
   }
 
   return {
-    catalog, providers, models, proposals, usageByRange, series, seriesByDay,
+    catalog, providers, detected, models, proposals, usageByRange, series, seriesByDay,
     activity, clients, ledgerByRange, routing, rules, chains, suites, evals,
     version: VERSION, endpoint: 'http://127.0.0.1:' + port, rootEndpoint: 'http://127.0.0.1:' + port, port: port,
     seriesHourlyCost,
-    healthSub: providerCounts.configured + ' of ' + providerCounts.total + ' connected · ' +
+    /* Real connections only: a provider that merely holds a key is not
+       connected, so the headline never counts it as one. */
+    healthSub: providerCounts.connected + ' of ' + providerCounts.total + ' connected · ' +
       providerCounts.connected + ' healthy' +
       (providerCounts.limited ? ' · ' + providerCounts.limited + ' rate limited' : '') +
       (providerCounts.failed ? ' · ' + providerCounts.failed + ' failed' : '') +
@@ -699,6 +753,7 @@ function liveData(db, port, setting) {
     healthInterval: String(num(set('health_probe_interval_min')) ?? 5),
     lists: { include: listsInclude, applied: listsApplied, excluded: listsExcluded, savedAt: '' },
     overrides,
+    clientModelLists: (()=>{try{return JSON.parse(set('client_model_lists')||'{}')}catch{return{}}})(),
     counts: { providers: providers.length, models: models.length,
       clients: clients.length, rules: rules.length, proposals: proposals.length }
   };

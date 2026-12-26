@@ -12,7 +12,7 @@ let pass = 0, fail = 0;
 async function t(n, fn) { try { await fn(); pass++; console.log('PASS', n); }
   catch (e) { fail++; console.log('FAIL', n, '-', e.message); } }
 await t('version rc62', () => assert.equal(JSON.parse(
-  fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, '1.0.0-rc.70'));
+  fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, '1.0.0-rc.104'));
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nika62-'));
 const data = path.join(tmp, 'data'); fs.mkdirSync(data, { recursive: true });
@@ -23,6 +23,8 @@ const upstream = http.createServer((req, res) => {
     const send = (code, obj) => { res.writeHead(code,
       { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
     calls.push(j.model);
+    if (String(j.model).startsWith('groqbad'))
+      return send(500, { error: { message: 'Groq upstream internal error' } });
     if (String(j.model).startsWith('nvbad'))
       return send(403, { error: { message: 'Forbidden: model not entitled' } });
     if (String(j.model).startsWith('rl'))
@@ -38,10 +40,12 @@ const up = `http://127.0.0.1:${upstream.address().port}/v1`;
   const now = new Date().toISOString();
   const prov = id => db.prepare('INSERT INTO providers VALUES(?,?,?,?,1,0,?)')
     .run(id, id, up, 'openai-compat', now);
+  /* A connected provider: the owner's explicit Connect recorded verified_at
+     and the key passed its test; routing only uses connected providers. */
   const key = pid => db.prepare(`INSERT INTO provider_keys(id,provider_id,label,
-    secret_enc,capacity_class,enabled,created_at,model_scope)
-    VALUES(?,?,'main',?,'free',1,?,'[]')`)
-    .run(pid + '-key', pid, C.enc(vkey, 'test-key-123456'), now);
+    secret_enc,capacity_class,enabled,created_at,model_scope,last_test_at,last_test_ok,verified_at)
+    VALUES(?,?,'main',?,'free',1,?,'[]',?,1,?)`)
+    .run(pid + '-key', pid, C.enc(vkey, 'test-key-123456'), now, now, now);
   const model = (id, pid, upId, q, modality = 'chat') =>
     db.prepare(`INSERT INTO models(id,provider_id,upstream_id,display_name,
       capacity_class,context_limit,capabilities,approved,enabled,quality,speed,
@@ -50,6 +54,10 @@ const up = `http://127.0.0.1:${upstream.address().port}/v1`;
     .run(id, pid, upId, upId, q, q, q, modality, now);
   prov('nvidia'); key('nvidia');
   model('nvidia/nvbad1', 'nvidia', 'nvbad1', 99);
+  prov('nvidia-denied'); key('nvidia-denied');
+  model('nvidia-denied/nvbad2', 'nvidia-denied', 'nvbad2', 0);
+  prov('groq'); key('groq');
+  model('groq/groqbad', 'groq', 'groqbad', 100);
   prov('google'); key('google');
   for (let i = 1; i <= 8; i++) model('google/rl' + i, 'google', 'rl' + i, 98);
   model('google/lyria-3', 'google', 'lyria-3', 97, 'audio');
@@ -65,7 +73,7 @@ const up = `http://127.0.0.1:${upstream.address().port}/v1`;
   set.run('watch_catalog', '0'); set.run('watch_provider_models', '0');
   set.run('watch_official_pages', '0'); set.run('health_probe_interval_min', '0');
   HUB2.ensureSchema(db);
-  for (const p of ['nvidia', 'google', 'particle'])
+  for (const p of ['nvidia', 'nvidia-denied', 'google', 'particle', 'groq'])
     HUB2.approveTerms(db, p, true, 'owner');
   db.close();
 }
@@ -106,6 +114,7 @@ await t('Auto walks past NVIDIA 403 + eight 429s to gpt-oss', async () => {
   calls = [];
   const r = await call('/v1/messages', msg('claude-hub-auto'));
   assert.equal(r.status, 200, r.text + ' calls=' + JSON.stringify(calls));
+  assert.ok(calls.includes('groqbad'), 'Groq 500 attempted: '+JSON.stringify(calls));
   assert.ok(calls.includes('nvbad1'), 'nvbad attempted: '+JSON.stringify(calls));
   assert.ok(calls.includes('gpt-oss-120b'), 'reached good model');
   assert.ok(!calls.includes('lyria-3'), 'lyria never in Auto');
@@ -129,6 +138,13 @@ await t('second Auto does not retry blocked NVIDIA model', async () => {
 await t('exact gpt-oss succeeds (known-good route)', async () => {
   const r = await call('/v1/messages', msg('particle/gpt-oss-120b'));
   assert.equal(r.status, 200, r.text);
+});
+await t('generic NVIDIA 403 is not misreported as bad credentials', async () => {
+  calls = [];
+  const r = await call('/v1/messages', msg('nvidia-denied/nvbad2'));
+  assert.equal(r.status, 502, r.text);
+  assert.ok(calls.includes('nvbad2'), 'isolated generic 403 reached upstream');
+  assert.equal(r.j.error.code, 'provider_failure', JSON.stringify(r.j));
 });
 hub.kill('SIGKILL'); upstream.close();
 console.log(`\nrc62: ${pass} PASS, ${fail} FAIL`);

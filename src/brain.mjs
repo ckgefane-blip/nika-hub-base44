@@ -14,9 +14,21 @@
  * - Supervision runs the cycle sense -> understand -> forecast ->
  *   decide -> act -> verify -> remember, every 10 s and on events,
  *   strictly one cycle at a time.
- * - Learning measures real outcomes from day 1 and adapts route scores.
- *   Prediction is gated. No experimental traffic is ever generated.
- *   HTTP success is not quality.
+ * - Learning measures real outcomes (success AND failure) only while the
+ *   Brain is on (not paused/killed) and adapts a RELIABILITY score.
+ *   No per-request answer-quality signal exists in the Hub today, so the
+ *   score is labelled reliability, never quality, unless qualityScore
+ *   samples were actually supplied. HTTP success is not quality.
+ * - Honesty contract (rc.84): an action the Hub adapter only logs is
+ *   status 'logged', never 'done', and voice says logged/recommended —
+ *   never executed. Modes are advisory supervision labels; deterministic
+ *   routing (router2 + hard gates) is unchanged by a mode. The only
+ *   routing influence while ON is the adaptive reliability score.
+ * - Dormant parts, formally retired in the Hub wiring: judge (not
+ *   injected; deterministic rules only), prediction (retired, see
+ *   predict()), reflex decideRoute (pure library only; router2 is the
+ *   request path). Guardrails ARE wired: hub2.order() re-checks every
+ *   ordered candidate with checkGuardrails and drops violators.
  * - Voice speaks in what / why / did / needs at urgent / attention /
  *   daily levels, merges repeats, and never repeats a declined
  *   recommendation on the same evidence.
@@ -143,7 +155,7 @@ export function checkGuardrails(request = {}, context = {}) {
   const violations = [];
   const deny = (rule, reason) => violations.push({ rule, reason });
   const restricted = request.classification === 'restricted'
-    || request.classification === 'confidential'
+    || (request.classification === 'confidential' && request.confidentialApproved !== true)
     || request.localOnly === true;
   const external = request.destination === 'external';
 
@@ -208,7 +220,7 @@ export const guardrailCheck = checkGuardrails;
  */
 export function decideRoute(request = {}, context = {}) {
   const restricted = request.classification === 'restricted'
-    || request.classification === 'confidential'
+    || (request.classification === 'confidential' && request.confidentialApproved !== true)
     || request.localOnly === true;
   const routes = context.routes ?? [];
   const order = context.routingOrder ?? ['free', 'local', 'paid'];
@@ -401,15 +413,22 @@ export function forecastFree(free = {}, now = Date.now()) {
 
 async function performAction(actions, action) {
   const entry = { ...action, autonomy: classifyAction(action.kind) };
-  if (!actions) return { ...entry, status: 'recorded' };
+  if (!actions) return { ...entry, status: 'logged' };
   try {
     const method = ACTION_METHODS[action.kind];
     let result;
     if (method && typeof actions[method] === 'function') result = await actions[method](action);
     else if (typeof actions.execute === 'function') result = await actions.execute(action);
     else if (typeof actions.dispatch === 'function') result = await actions.dispatch(action);
-    else return { ...entry, status: 'recorded' };
-    return { ...entry, status: result === false ? 'failed' : 'done' };
+    else return { ...entry, status: 'logged' };
+    if (result === false || result?.ok === false) return { ...entry, status: 'failed' };
+    // An adapter that only wrote a log line must say so; voice and state
+    // flags below key off 'done' vs 'logged' and never upgrade a log.
+    if (result && (result.loggedOnly === true || result.executed === false
+        || result.status === 'logged' || result.status === 'recorded')) {
+      return { ...entry, status: 'logged' };
+    }
+    return { ...entry, status: 'done' };
   } catch (err) {
     return { ...entry, status: 'failed', error: String(err?.message ?? err) };
   }
@@ -503,6 +522,14 @@ function normalizeSensors(raw = {}) {
       : (Array.isArray(s.pendingApprovals) ? s.pendingApprovals : []),
     outcomes: Array.isArray(s.outcomes) ? s.outcomes : [],
     pendingRestricted: s.pendingRestricted === true,
+    // rc.107: Brain consumes notification signals, not just carries them.
+    notificationSignals: (() => { const n = s.notificationSignals || {};
+      const acted = +n.acted || 0, waiting = +n.waiting || 0, logged = +n.logged || 0;
+      const recent = Array.isArray(n.recent_acted) ? n.recent_acted : [];
+      const rateLimited = recent.filter((r) => /rate_limited|quota/.test(String(r.kind || ''))).length;
+      const vanished = recent.filter((r) => String(r.kind || '') === 'model_vanished').length;
+      return { acted, waiting, logged, recent_acted: recent, rateLimited, vanished,
+        pressure: acted + waiting }; })(),
   };
 }
 
@@ -515,6 +542,11 @@ export function candidateMode(sensors, forecast) {
   if (s.externalReady === 0) return MODES.LOCAL_ONLY;
   if (f.exhaustsBeforeReset) return MODES.CONSERVE;
   if (s.externalReady === 1) return MODES.FRAGILE;
+  // Notification pressure: repeated rate-limit/vanished signals acted on
+  // recently means the free pool is fragile even if routes still exist.
+  const ns = s.notificationSignals || {};
+  if ((ns.rateLimited || 0) >= 2 || (ns.vanished || 0) >= 2) return MODES.FRAGILE;
+  if ((ns.pressure || 0) >= 6 && (ns.waiting || 0) >= 3) return MODES.CONSERVE;
   return MODES.NORMAL;
 }
 
@@ -525,6 +557,27 @@ export function candidateMode(sensors, forecast) {
 function emptyRouteStats() {
   return { samples: 0, httpOk: 0, qualitySamples: 0, qualityOk: 0,
     qualitySum: 0, latencySumMs: 0, lastAt: null };
+}
+
+export function scoreDetail(stats) {
+  if (!stats || stats.samples === 0) return null;
+  const reliability = stats.httpOk / stats.samples;
+  const qualityScore = stats.qualitySamples > 0
+    ? stats.qualitySum / stats.qualitySamples : null;
+  return {
+    score: routeScore(stats),
+    reliabilityScore: routeScore(stats),
+    reliability,
+    successes: stats.httpOk,
+    failures: stats.samples - stats.httpOk,
+    samples: stats.samples,
+    qualitySamples: stats.qualitySamples,
+    qualityScore, // null = no quality signal measured; never invented
+    scoreKind: qualityScore === null ? 'reliability' : 'reliability+quality',
+    scoreLabel: qualityScore === null
+      ? 'reliability score (success/failure + latency; answer quality not measured)'
+      : 'reliability+quality score (quality samples supplied)',
+  };
 }
 
 function routeScore(stats) {
@@ -577,6 +630,7 @@ export function createBrain(options = {}) {
     paidStopped: false,
     externalStopped: false,
     pendingModeActions: [],  // mode-entry actions not yet confirmed done
+    pendingModeVoice: null,  // spoken after those actions run
     disabledKeys: new Set(),
     processedErrors: new Set(),
     maintenanceDone: new Set(),
@@ -691,7 +745,7 @@ export function createBrain(options = {}) {
     }
     const entry = await performAction(actions, action);
     out.actionsTaken.push(entry);
-    if (entry.status !== 'failed') {
+    if (entry.status === 'done') { // a logged action changes no state
       if (action.kind === 'pause-background' || action.kind === 'hold-background') state.backgroundHeld = true;
       if (action.kind === 'resume-background') state.backgroundHeld = false;
       // Only restore paid later if it was enabled when we stopped it;
@@ -724,6 +778,7 @@ export function createBrain(options = {}) {
           what: 'Something trusted cannot be verified.',
           why: `Trust check failed for ${untrustedReasons(s).join(', ') || 'a protected component'}.`,
           did: 'Stopped paid and external routes. Local work may continue.',
+          didLogged: 'Logged a recommendation to stop paid and external routes. Not executed by the Brain — deterministic ceiling/privacy gates are unchanged; use the owner routing pause to stop external traffic.',
           needs: 'Check the flagged component; nothing external runs until trust is restored.' },
       };
       case MODES.OFFLINE: return {
@@ -737,6 +792,7 @@ export function createBrain(options = {}) {
           did: s.localReady
             ? 'Routing to the local model and holding background work.'
             : 'Holding background work; no local model is ready.',
+          didLogged: 'Logged a recommendation to route locally and hold background work. Not executed by the Brain — deterministic failover still decides each request.',
           needs: 'Check the connection when you can; held work resumes automatically.' },
       };
       case MODES.LOCAL_ONLY: return {
@@ -749,6 +805,7 @@ export function createBrain(options = {}) {
           why: 'Every external route is unavailable or unapproved right now.',
           did: s.localReady ? 'Routing locally and holding external-dependent background work.'
             : 'Holding external-dependent background work; no local model is ready.',
+          didLogged: 'Logged a recommendation to route locally and hold external-dependent background work. Not executed by the Brain — deterministic routing is unchanged.',
           needs: 'Check provider connections, or keep working locally.' },
       };
       case MODES.CONSERVE: return {
@@ -762,6 +819,7 @@ export function createBrain(options = {}) {
             ? `Forecast from measured use${forecast.remaining !== null ? `; ${forecast.remaining} remaining` : ''}.`
             : 'Forecast from measured use.',
           did: `Paused background work and protected the strong model for your requests. Routing order is ${state.preferences.localAheadOfFree ? 'local ahead of free, as you set' : 'unchanged'}.`,
+          didLogged: 'Logged a recommendation to pause background work and protect the strong model. Not executed by the Brain — deterministic routing order is unchanged.',
           needs: 'Nothing, unless you want to enable paid or change a preference.' },
       };
       case MODES.FRAGILE: return {
@@ -772,6 +830,9 @@ export function createBrain(options = {}) {
           why: 'If that route fails, work falls back to the local model.',
           did: s.localInstalled ? 'Readied the local model as fallback.'
             : 'No local fallback is installed.',
+          didLogged: s.localInstalled
+            ? 'Logged a recommendation to ready the local model as fallback. Not executed by the Brain.'
+            : 'No local fallback is installed; nothing was executed.',
           needs: s.localInstalled ? 'Nothing right now.' : 'Consider downloading a local model.' },
       };
       default: { // NORMAL, entered from a degraded mode
@@ -782,6 +843,9 @@ export function createBrain(options = {}) {
         return { actions, voice: { level: 'daily',
           what: 'Back to normal.', why: 'The condition cleared and stayed clear for 2 minutes.',
           did: actions.length ? 'Resumed what the Brain had held.' : 'Nothing was held.',
+          didLogged: actions.length
+            ? 'Logged a recommendation to resume what was held. Not executed by the Brain — owner controls are unchanged.'
+            : 'Nothing was held.',
           needs: 'Nothing.' } };
       }
     }
@@ -794,9 +858,10 @@ export function createBrain(options = {}) {
     state.clearSince = null;
     const entry = modeEntry(s, forecast);
     state.pendingModeActions = entry.actions;
+    // Voice is deferred until the mode actions have actually run, so
+    // 'did' can say executed vs logged truthfully (rc.84 honesty).
+    state.pendingModeVoice = { key: `mode:${mode}`, ...entry.voice };
     forgetVoice(`mode:${previous}`); // a future re-entry may speak again
-    const spoken = speak({ key: `mode:${mode}`, ...entry.voice });
-    if (spoken.isNew) out.voice.push(spoken.message);
     return previous;
   }
 
@@ -815,6 +880,10 @@ export function createBrain(options = {}) {
 
   // ----- learning ------------------------------------------------------------
   function recordOutcome(outcome = {}) {
+    // OFF means off: paused/killed Brain records no learning at all.
+    if (state.paused || state.killed) {
+      return { recorded: false, reason: state.killed ? 'killed' : 'off' };
+    }
     if (outcome.id && state.learning.outcomesSeen.has(outcome.id)) {
       return { recorded: false, reason: 'duplicate' };
     }
@@ -841,7 +910,8 @@ export function createBrain(options = {}) {
     state.learning.routes[routeKey] = stats;
     state.learning.totalOutcomes += 1;
     persist();
-    return { recorded: true, routeKey, httpOk, qualityFailure, score: routeScore(stats) };
+    return { recorded: true, routeKey, httpOk, qualityFailure,
+      score: routeScore(stats), ...scoreDetail(stats) };
   }
 
   // ----- diagnosis handling ----------------------------------------------------
@@ -856,18 +926,38 @@ export function createBrain(options = {}) {
       state.processedErrors.add(fingerprint);
       const d = diagnoseError(error, { internet: s.internet, qualityThreshold: config.qualityThreshold });
       diagnoses.push(d);
+      // Failure outcomes feed learning so reliability discriminates.
+      // Network (not the route's fault) and bad-request (the request's
+      // fault) are excluded; quality records itself below. The outcome
+      // id matches the server's brainOutcome id, so a failure reported
+      // both ways is counted once (dedupe in recordOutcome).
+      if (['key', 'provider', 'model'].includes(d.category)) {
+        recordOutcome({ id: error.id ?? undefined,
+          providerId: d.providerId, modelId: d.modelId,
+          status: d.status ?? 0 });
+      }
+      const didFor = (entries, executed, logged) => {
+        if (entries.length && entries.every((e) => e.status === 'done')) return executed;
+        if (entries.some((e) => e.status === 'failed')) {
+          return `A Brain action failed (${entries.filter((e) => e.status === 'failed').map((e) => e.kind).join(', ')}); it was logged, not executed.`;
+        }
+        return logged;
+      };
 
       if (d.category === 'key') {
+        let keyEntry = null;
         if (!d.keyId || !state.disabledKeys.has(d.keyId)) {
-          await act({ kind: 'disable-rejected-key', keyId: d.keyId, providerId: d.providerId,
+          keyEntry = await act({ kind: 'disable-rejected-key', keyId: d.keyId, providerId: d.providerId,
             reason: 'Key rejected by provider.' }, out);
-          if (d.keyId) state.disabledKeys.add(d.keyId);
+          if (d.keyId && keyEntry.status === 'done') state.disabledKeys.add(d.keyId);
         }
         const spoken = speak({ key: `key-rejected:${d.keyId ?? d.providerId ?? 'unknown'}`,
           level: 'urgent',
           what: 'A provider key was rejected.',
           why: d.summary,
-          did: 'Disabled that key so nothing retries it; other routes keep working.',
+          did: didFor(keyEntry ? [keyEntry] : [],
+            'Disabled that key so nothing retries it; other routes keep working.',
+            'Logged the rejected key and recorded the failure against its route. The Brain did not disable the key itself — deterministic key cooldown benches rejected keys.'),
           needs: 'Replace the key when you are ready; the Brain never creates keys.' });
         if (spoken.isNew) out.voice.push(spoken.message);
         recommend({ id: `replace-key:${d.keyId ?? d.providerId ?? 'unknown'}`,
@@ -877,23 +967,31 @@ export function createBrain(options = {}) {
           why: d.summary,
           needs: 'Paste a replacement key in the Hub, or decline and stay on other routes.' }, out);
       } else if (d.category === 'provider') {
-        await act({ kind: 'cooldown-route', providerId: d.providerId, modelId: d.modelId,
-          reason: d.summary }, out);
-        await act({ kind: 'switch-permitted-route', from: d.providerId,
-          reason: 'Switch to a permitted route while this one cools down.' }, out);
+        const entries = [
+          await act({ kind: 'cooldown-route', providerId: d.providerId, modelId: d.modelId,
+            reason: d.summary }, out),
+          await act({ kind: 'switch-permitted-route', from: d.providerId,
+            reason: 'Switch to a permitted route while this one cools down.' }, out),
+        ];
         const spoken = speak({ key: `provider:${d.providerId ?? 'unknown'}:${d.status}`,
           level: 'attention', what: 'A provider route is having trouble.', why: d.summary,
-          did: 'Cooled that route down and switched to a permitted route.',
+          did: didFor(entries,
+            'Cooled that route down and switched to a permitted route.',
+            'Logged a cooldown/switch recommendation and recorded the failure against that route. Not executed by the Brain — deterministic failover/cooldown already handles the request path.'),
           needs: 'Nothing right now.' });
         if (spoken.isNew) out.voice.push(spoken.message);
       } else if (d.category === 'model') {
-        await act({ kind: 'disable-model-route', modelId: d.modelId, providerId: d.providerId,
-          reason: d.summary }, out);
-        await act({ kind: 'switch-permitted-route', from: d.modelId,
-          reason: 'Switch to a permitted route.' }, out);
+        const entries = [
+          await act({ kind: 'disable-model-route', modelId: d.modelId, providerId: d.providerId,
+            reason: d.summary }, out),
+          await act({ kind: 'switch-permitted-route', from: d.modelId,
+            reason: 'Switch to a permitted route.' }, out),
+        ];
         const spoken = speak({ key: `model:${d.modelId ?? 'unknown'}`,
           level: 'attention', what: 'A model is unavailable on its route.', why: d.summary,
-          did: 'Disabled that model route and switched to a permitted route.',
+          did: didFor(entries,
+            'Disabled that model route and switched to a permitted route.',
+            'Logged a disable/switch recommendation and recorded the failure against that route. Not executed by the Brain — deterministic route state already benches dead/blocked routes.'),
           needs: 'Approve a replacement model if you want one; nothing was approved for you.' });
         if (spoken.isNew) out.voice.push(spoken.message);
         recommend({ id: `approve-model:replacement:${d.modelId ?? 'unknown'}`,
@@ -905,11 +1003,15 @@ export function createBrain(options = {}) {
         // Mode voice already covers OFFLINE; only speak for a transient
         // network failure while the connection otherwise looks up.
         if (state.mode !== MODES.OFFLINE) {
-          if (s.localReady) await act({ kind: 'route-local', reason: 'Network failure: route local.' }, out);
+          const entries = s.localReady
+            ? [await act({ kind: 'route-local', reason: 'Network failure: route local.' }, out)] : [];
           const spoken = speak({ key: 'network:transient', level: 'attention',
             what: 'A connection problem interrupted a request.',
             why: d.summary,
-            did: s.localReady ? 'Routed locally where possible.' : 'Held the request on this machine.',
+            did: s.localReady
+              ? didFor(entries, 'Routed locally where possible.',
+                  'Logged a route-local recommendation. Not executed by the Brain — deterministic failover decides each request.')
+              : 'No local model is ready; the Brain sent nothing out.',
             needs: 'Check the connection if it keeps happening.' });
           if (spoken.isNew) out.voice.push(spoken.message);
         }
@@ -920,7 +1022,7 @@ export function createBrain(options = {}) {
         const spoken = speak({ key: `quality:${d.providerId ?? ''}:${d.modelId ?? ''}`,
           level: 'daily', what: 'An answer came back with poor quality.',
           why: 'The request succeeded over HTTP, but HTTP success is not quality.',
-          did: 'Recorded it against that route so routing adapts from real outcomes.',
+          did: 'Recorded it against that route (reliability+quality score) so routing adapts from real outcomes.',
           needs: 'Nothing right now.' });
         if (spoken.isNew) out.voice.push(spoken.message);
       } else { // bad-request
@@ -1076,7 +1178,7 @@ export function createBrain(options = {}) {
 
     if (state.killed) {
       return finish({ status: 'killed', diagnoses: [], forecast: null,
-        decision: { source: 'none', note: 'Brain killed; reflex guardrails still apply in the request path.' } });
+        decision: { source: 'none', note: 'Brain off/killed; deterministic routing and guardrails still apply in the request path.' } });
     }
 
     // sense
@@ -1154,9 +1256,25 @@ export function createBrain(options = {}) {
     // act
     const pending = state.pendingModeActions;
     state.pendingModeActions = [];
+    const pendingEntries = [];
     for (const action of pending) {
       const entry = await act(action, out);
+      pendingEntries.push(entry);
       if (entry.status === 'failed') state.pendingModeActions.push(action); // retry next cycle
+    }
+    if (state.pendingModeVoice) {
+      const v = state.pendingModeVoice;
+      state.pendingModeVoice = null;
+      const allDone = pendingEntries.length > 0
+        && pendingEntries.every((e) => e.status === 'done');
+      const anyFailed = pendingEntries.some((e) => e.status === 'failed');
+      const did = pendingEntries.length === 0 ? v.did
+        : allDone ? v.did
+        : anyFailed ? `A mode action failed and will retry next cycle; the rest was logged, not executed. ${v.didLogged ?? v.did}`
+        : (v.didLogged ?? `Logged/recommended, not executed: ${v.did}`);
+      const { didLogged, ...voiceRest } = v;
+      const spoken = speak({ ...voiceRest, did });
+      if (spoken.isNew) out.voice.push(spoken.message);
     }
 
     let diagnoses = [];
@@ -1185,12 +1303,14 @@ export function createBrain(options = {}) {
       }
       if (s.pendingRestricted && !s.localReady && !state.restrictedHeld) {
         state.restrictedHeld = true;
-        await act({ kind: 'hold-restricted',
+        const holdEntry = await act({ kind: 'hold-restricted',
           reason: 'Restricted work is waiting and no local model is ready; nothing goes out.' }, out);
         const spoken = speak({ key: 'restricted-held', level: 'urgent',
           what: 'Restricted work is held on this machine.',
           why: 'No local model is ready, and restricted material never goes external.',
-          did: 'Held it locally; nothing was sent out.',
+          did: holdEntry.status === 'done'
+            ? 'Held it locally; nothing was sent out.'
+            : 'Logged the hold. The deterministic local-only gate is what keeps restricted material on this machine; the Brain sent nothing out.',
           needs: 'Start or download a local model to release it.' });
         if (spoken.isNew) out.voice.push(spoken.message);
       }
@@ -1219,12 +1339,12 @@ export function createBrain(options = {}) {
       const spoken = speak({ key: `verify-failed:${failed.map((f) => f.kind).join(',')}`,
         level: 'attention', what: 'A Brain action did not complete.',
         why: failed.map((f) => `${f.kind}: ${f.error ?? 'reported failure'}`).join('; '),
-        did: 'Kept it queued to retry on the next cycle.',
+        did: 'Mode actions stay queued to retry on the next cycle; other failed actions were logged only.',
         needs: 'Nothing yet; it will keep retrying.' });
       if (spoken.isNew) out.voice.push(spoken.message);
     }
     phases.push({ name: 'verify',
-      summary: verifyOk ? 'All actions confirmed.' : `${failed.length} action(s) failed and will retry.` });
+      summary: verifyOk ? 'All actions confirmed (done or honestly logged).' : `${failed.length} action(s) failed.` });
 
     // remember
     persist();
@@ -1258,13 +1378,16 @@ export function createBrain(options = {}) {
         const out = { actionsTaken: [], blocked: [], recommendations: [], voice: [] };
         state.mode = MODES.SAFE;
         state.candidateMode = MODES.SAFE;
+        const crashEntries = [];
         for (const kind of ['stop-paid', 'stop-external']) {
-          await act({ kind, reason: 'Brain crash: reflex safety stop.' }, out);
+          crashEntries.push(await act({ kind, reason: 'Brain crash: reflex safety stop.' }, out));
         }
         const spoken = speak({ key: 'brain-crashed', level: 'urgent',
           what: 'The Brain hit an internal error.',
           why: state.lastError,
-          did: 'Stopped paid and external routes; reflex guardrails keep working.',
+          did: crashEntries.every((e) => e.status === 'done')
+            ? 'Stopped paid and external routes; deterministic guardrails keep working.'
+            : 'Logged a stop-paid/stop-external recommendation — not executed. Deterministic ceiling/privacy gates keep working unchanged.',
           needs: 'Restart the Brain when ready.' });
         if (spoken.isNew) out.voice.push(spoken.message);
         return { status: 'crashed', mode: state.mode, candidateMode: MODES.SAFE,
@@ -1328,7 +1451,7 @@ export function createBrain(options = {}) {
     routeScores() {
       const scores = {};
       for (const [key, stats] of Object.entries(state.learning.routes)) {
-        scores[key] = { score: routeScore(stats), ...stats };
+        scores[key] = { ...stats, ...scoreDetail(stats) };
       }
       return scores;
     },
@@ -1338,26 +1461,19 @@ export function createBrain(options = {}) {
      * routes. Guardrails/exclusions/exact/restricted still rule above this.
      */
     suggestedOrder(routeKeys = []) {
+      if (state.paused || state.killed) return [...routeKeys]; // OFF: no adaptive influence
       const known = routeKeys.filter((k) => routeScore(state.learning.routes[k]) !== null);
       const unknown = routeKeys.filter((k) => routeScore(state.learning.routes[k]) === null);
       known.sort((a, b) => routeScore(state.learning.routes[b]) - routeScore(state.learning.routes[a]));
       return [...known, ...unknown];
     },
-    /** Prediction is gated: owner enables it, and enough samples must exist. */
-    predict(input = {}) {
-      if (!config.predictionEnabled) {
-        return { available: false, gated: true,
-          reason: 'Prediction is gated off; the Brain measures and adapts only.' };
-      }
-      if (state.learning.totalOutcomes < config.predictionMinSamples) {
-        return { available: false, gated: true,
-          reason: `Only ${state.learning.totalOutcomes} outcome(s) measured; prediction needs ${config.predictionMinSamples}.` };
-      }
-      const stats = input.routeKey ? state.learning.routes[input.routeKey] : null;
-      return { available: true, gated: false, confidence: 'low',
-        routeScore: stats ? routeScore(stats) : null,
-        forecast: input.free ? forecastFree(input.free, now()) : null,
-        basis: `${state.learning.totalOutcomes} measured outcome(s); no experimental traffic used.` };
+    /** Prediction is formally retired (rc.84): not wired in the Hub, no
+     *  UI, and it must not be claimed. The Brain measures reliability
+     *  and adapts that score only; forecastFree() remains a pure helper
+     *  for the CONSERVE advisory label. */
+    predict() {
+      return { available: false, gated: true, retired: true,
+        reason: 'Prediction is retired/not wired; the Brain measures reliability and adapts only.' };
     },
 
     getVoice(level) {
@@ -1382,8 +1498,28 @@ export function createBrain(options = {}) {
         declinedCount: state.declined.size,
         voiceCount: state.voice.length,
         preferences: { ...state.preferences },
-        learning: { totalOutcomes: state.learning.totalOutcomes,
-          routes: Object.keys(state.learning.routes).length },
+        learning: (() => {
+          const routes = Object.values(state.learning.routes);
+          const successes = routes.reduce((a, r) => a + (r.httpOk || 0), 0);
+          const samples = routes.reduce((a, r) => a + (r.samples || 0), 0);
+          const qualitySamples = routes.reduce((a, r) => a + (r.qualitySamples || 0), 0);
+          return { totalOutcomes: state.learning.totalOutcomes,
+            routes: routes.length, successes, failures: samples - successes,
+            qualitySamples,
+            scoreKind: qualitySamples > 0 ? 'reliability+quality' : 'reliability',
+            scoreLabel: qualitySamples > 0
+              ? 'reliability+quality score'
+              : 'reliability score (answer quality not measured)',
+            recording: !(state.paused || state.killed),
+            adaptive: !(state.paused || state.killed) };
+        })(),
+        modeEffect: 'advisory — mode labels supervision only; deterministic routing is unchanged except the Brain reliability score while on',
+        dormant: {
+          judge: judge ? 'injected (advisory)' : 'retired/not wired in the Hub — deterministic rules only',
+          prediction: 'retired/not wired',
+          reflexRoute: 'pure library only — router2 is the request path',
+          guardrails: 'wired in hub2.order() as a post-order assertion filter',
+        },
       };
     },
     // Reflexes, exposed for convenience; identical pure functions.

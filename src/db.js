@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS audit_log(id TEXT PRIMARY KEY,actor TEXT,action TEXT,
 CREATE TABLE IF NOT EXISTS health_events(id TEXT PRIMARY KEY,provider TEXT,model_id TEXT,kind TEXT,detail TEXT,at TEXT);
 CREATE TABLE IF NOT EXISTS quality_suites(id TEXT PRIMARY KEY,name TEXT,prompts TEXT,created_at TEXT);
 CREATE TABLE IF NOT EXISTS quality_runs(id TEXT PRIMARY KEY,suite_id TEXT,model_id TEXT,score REAL,detail TEXT,at TEXT);
+CREATE TABLE IF NOT EXISTS provider_verifications(provider_id TEXT PRIMARY KEY,verified_at TEXT);
 CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v TEXT);
 CREATE TABLE IF NOT EXISTS response_cache(k TEXT PRIMARY KEY,v TEXT,at TEXT);
 CREATE TABLE IF NOT EXISTS sticky_sessions(id TEXT PRIMARY KEY,client_id TEXT,model_id TEXT,expires_at TEXT);
@@ -42,6 +43,10 @@ for(const [table,col] of [['models','modality TEXT'],
  ['provider_keys',"model_scope TEXT DEFAULT '[]'"],['provider_keys','group_label TEXT'],
  ['provider_keys','last_test_at TEXT'],['provider_keys','last_test_ok INTEGER'],
  ['provider_keys','last_error TEXT'],['provider_keys','last_used_at TEXT'],
+ // Explicit-connect verification marker. Existing installs have none, so an
+ // upgrade can never turn a previously detected/credential-bearing provider
+ // into a connected one: the owner connects each provider once, explicitly.
+ ['provider_keys','verified_at TEXT'],
  ['requests',"modality TEXT DEFAULT 'chat'"],['requests','units REAL'],['client_tokens','label TEXT'],['client_tokens','suffix TEXT'],['client_tokens','last_used_at TEXT'],
  ['requests','unit_label TEXT'],['requests','hub_version TEXT'],['requests','boot_id TEXT']])
  try{db.exec('ALTER TABLE '+table+' ADD COLUMN '+col)}catch(e){}

@@ -26,7 +26,7 @@ test('Lyria is audio, never chat',()=>{
  assert.equal(H.chatIncompatible({upstream_id:'lyria-3',capabilities:'{}'}),true);});
 // seed keys/requests/models for liveData
 db.prepare("INSERT INTO provider_keys(id,provider_id,label,secret_enc,enabled,created_at) VALUES('k1','cloudflare','main','x',1,?)").run(now);
-db.prepare("INSERT INTO provider_keys(id,provider_id,label,secret_enc,enabled,created_at,last_test_at,last_test_ok) VALUES('k2','groq','main','x',1,?,?,1)").run(now,now);
+db.prepare("INSERT INTO provider_keys(id,provider_id,label,secret_enc,enabled,created_at,last_test_at,last_test_ok,verified_at) VALUES('k2','groq','main','x',1,?,?,1,?)").run(now,now,now);
 for(let i=0;i<4;i++)db.prepare("INSERT INTO requests(id,status,provider,upstream_model,latency_ms,cost_usd,created_at) VALUES(?,?,?,?,?,?,?)")
  .run('r'+i,i<3?'ok':'error','groq','m',i<3?100*(i+1):null,0,now);
 const L=B44.liveData(db,8317,k=>({paid_ceiling_usd:'0'})[k]);
@@ -34,7 +34,7 @@ test('Cloudflare 0 models never checked = Not verified, Never checked',()=>{
  const cf=L.providers.find(p=>p.id==='cloudflare'); assert.equal(cf.status,'not_verified'); assert.equal(cf.checked,'Never checked');});
 test('one counts source: configured/healthy/limited agree',()=>{
  assert.equal(L.providerCounts.configured,2); assert.equal(L.providerCounts.connected,1);
- assert.equal(L.providerCounts.notVerified,1); assert.match(L.healthSub,/2 of 2 connected/);});
+ assert.equal(L.providerCounts.notVerified,1); assert.match(L.healthSub,/1 of 2 connected/);});
 test('KPI same window reconciles: 4 requests, 75%, p50 measured',()=>{
  const o=L.overviewStats.today; assert.equal(o.requests,4); assert.equal(o.successRate,75); assert.equal(o.p50,200);});
 test('health reasons name cause, no connect/add advice',()=>{
