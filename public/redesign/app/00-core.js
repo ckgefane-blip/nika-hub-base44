@@ -368,6 +368,7 @@ function initState() {
     brain: clone(D.brain || null),
     customClients: [],
     modelLists: Object.fromEntries((D.models || []).filter((m) => m.override).map((m) => [m.id, m.override === 'include'])),
+    clientModelLists: clone(D.clientModelLists || {}),
   }
 }
 
@@ -454,6 +455,9 @@ const ui = {
   modelsShowLists: false,
   modelsLimit: 100,
   listsMode: 'recommended',
+  listsClient: 'claude-desktop',
+  listsQuery: '',
+  listsSel: null,
   modelsChecking: false,
   discoveryEvidence: null,
   ledgerRange: 'today',

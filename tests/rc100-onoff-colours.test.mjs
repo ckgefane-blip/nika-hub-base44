@@ -1,7 +1,7 @@
 import fs from 'node:fs';import assert from 'node:assert';
 const read=p=>fs.readFileSync(p,'utf8');let n=0;const ok=(c,m)=>{assert.ok(c,m);n++;console.log('PASS',m)};
-ok(JSON.parse(read('package.json')).version==='1.0.0-rc.103','rc100 version');
-ok(read('electron/installer.nsi').includes('1.0.0-rc.103'),'installer rc100');
+ok(JSON.parse(read('package.json')).version==='1.0.0-rc.104','rc100 version');
+ok(read('electron/installer.nsi').includes('1.0.0-rc.104'),'installer rc100');
 const css=read('public/redesign/hub.css');
 ok(/\.switch \{[^}]*background: var\(--status-error\)/.test(css),'switch Off red');
 ok(/\.switch\.on \{[^}]*background: var\(--status-healthy\)/.test(css),'switch On green');

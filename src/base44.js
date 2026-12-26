@@ -753,6 +753,7 @@ function liveData(db, port, setting) {
     healthInterval: String(num(set('health_probe_interval_min')) ?? 5),
     lists: { include: listsInclude, applied: listsApplied, excluded: listsExcluded, savedAt: '' },
     overrides,
+    clientModelLists: (()=>{try{return JSON.parse(set('client_model_lists')||'{}')}catch{return{}}})(),
     counts: { providers: providers.length, models: models.length,
       clients: clients.length, rules: rules.length, proposals: proposals.length }
   };

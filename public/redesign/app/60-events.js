@@ -515,43 +515,44 @@ document.addEventListener('click', function (e) {
     }
     case 'models-lists':
       ui.modelsShowLists = !ui.modelsShowLists
+      if (ui.modelsShowLists) ui.listsSel = null
       paint()
       break
-    case 'lists-mode':
-      ui.listsMode = el.dataset.value
+    case 'list-check': {
+      const sel = listsSelection().slice()
+      const id = el.dataset.id
+      ui.listsSel = sel.includes(id) ? sel.filter((x) => x !== id) : sel.concat([id])
       paint()
       break
-    case 'list-inc':
-      state.modelLists[el.dataset.id] = true
+    }
+    case 'lists-select-all': {
+      const q = String(ui.listsQuery || '').toLowerCase()
+      const shown = state.models.filter((m) => (!m.modality || m.modality === 'chat')
+        && (!q || (m.name + ' ' + providerName(m.provider)).toLowerCase().includes(q))).map((m) => m.id)
+      ui.listsSel = Array.from(new Set(listsSelection().concat(shown)))
       paint()
       break
-    case 'list-exc':
-      state.modelLists[el.dataset.id] = false
-      paint()
-      break
-    case 'list-default':
-      delete state.modelLists[el.dataset.id]
-      paint()
-      break
+    }
     case 'lists-clear':
-      state.modelLists = {}
+      ui.listsSel = []
       paint()
+      break
+    case 'lists-reset':
+      hubPost('/api/client-model-lists', { client_id: ui.listsClient, model_ids: null }).then((r) => {
+        state.clientModelLists = r.lists || {}
+        ui.listsSel = null
+        toast('Select list reset', 'Default free usable models. Refresh the Claude model picker.', 'ok')
+        paint()
+      }).catch((e) => toast('Not reset', e.message, 'err'))
       break
     case 'lists-apply': {
-      const jobs = state.models.map((m) => {
-        const mark = state.modelLists[m.id]
-        const want = mark === true ? 'include' : mark === false ? 'exclude' : 'reset'
-        if ((m.override || 'reset') === want) return null
-        return hubPost('/api/models/override', { model_id: m.id, override: want })
-          .then(() => { m.override = want === 'reset' ? null : want })
-      }).filter(Boolean)
-      Promise.all(jobs).then(() => {
-        const inc = Object.values(state.modelLists).filter(Boolean).length
-        toast('Model list applied', inc
-          ? 'Allowlist active: client list + NIKA Hub Auto now use only your ' + inc + ' Included model(s). Refresh the Claude model picker.'
-          : 'No Include allowlist: client list shows all eligible models except Excluded. Refresh the Claude model picker.', 'ok')
+      const sel = listsSelection()
+      hubPost('/api/client-model-lists', { client_id: ui.listsClient, model_ids: sel }).then((r) => {
+        state.clientModelLists = r.lists || {}
+        ui.listsSel = null
+        toast('Select list applied', sel.length + ' model(s) + NIKA Hub Auto on top. Refresh the Claude model picker.', 'ok')
         paint()
-      }).catch((e) => toast('Model list not applied', e.message, 'err'))
+      }).catch((e) => toast('Select list not applied', e.message, 'err'))
       break
     }
     case 'toggle-collapse':
@@ -1709,6 +1710,13 @@ document.addEventListener('input', function (e) {
   if (id === 'providerSearch') {
     ui.providersQuery = el.value
     paint({ focus: '#providerSearch' })
+  } else if (id === 'listsSearch') {
+    ui.listsQuery = el.value
+    paint({ focus: '#listsSearch' })
+  } else if (id === 'listsClient') {
+    ui.listsClient = el.value
+    ui.listsSel = null
+    paint()
   } else if (id === 'modelSearch') {
     ui.modelsQuery = el.value
     ui.modelsLimit = 100
