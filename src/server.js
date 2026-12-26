@@ -295,6 +295,27 @@ function hasUsableKey(model){
  return keysForModel(model).length>0;}
 function providerEnabled(model){
  return LIFE.routingEligible(db,model.provider_id);}
+/* rc.115 live access truth: a subscription/entitlement failure benches
+   that provider for that key (settings, survives restart) until the key
+   changes. Auto and the coding test never spend slots on it again;
+   manual exact gets the clear reason. Success clears the bench. */
+function providerAccessBench(){try{return JSON.parse(setting('provider_access_bench')||'{}')||{}}catch{return{}}}
+function accessBenchFor(model){
+ const b=providerAccessBench()[model.provider_id];if(!b)return null;
+ const key=keyForModel(model);
+ if(b.key_id&&key&&b.key_id!==key.id)return null; /* key changed: re-prove */
+ return b;}
+function benchProviderAccess(model,keyId,reason){
+ try{const all=providerAccessBench();
+  all[model.provider_id]={blocked:true,key_id:keyId||null,at:now(),
+   reason:String(reason||'subscription/access required').slice(0,200)};
+  db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)')
+   .run('provider_access_bench',JSON.stringify(all));}catch{}}
+function clearProviderAccess(providerId){
+ try{const all=providerAccessBench();if(!all[providerId])return;
+  delete all[providerId];
+  db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)')
+   .run('provider_access_bench',JSON.stringify(all));}catch{}}
 /* B2 fit-before-routing usage from real attempt/ledger records. */
 function usageFor(m){
  const min=new Date(Date.now()-60000).toISOString();
@@ -396,6 +417,7 @@ async function upstreamRaw(model,opts={}){
     retryable:[400,401,402,403,404,408,409,422,429].includes(r.status)
      ||r.status>=500||quota||modelBad,
     auth_error:r.status===401||(r.status===403&&/(invalid|incorrect|expired|revoked).{0,40}(api[ -]?key|token|credential)|(api[ -]?key|token|credential).{0,40}(invalid|incorrect|expired|revoked)|authentication failed|unauthenticated/i.test(msg)),
+    access_blocked:S1.isAccessError(msg,r.status),
     quota_exhausted:r.status===402||(quota&&r.status!==429)});}
   return {status:r.status,headers:r.headers,buffer:buf,text,json,key_id:key?key.id:null};}
  catch(e){ // network drop / timeout / DNS: walk around to next queued model
@@ -548,6 +570,7 @@ function discoveryEligible(client){
   if(!hasConfiguredKey(m))return'no_configured_key';
   if(!hasUsableKey(m))return'key_cooled_or_disabled';
   if(GW.effectiveClass(m)!=='local'&&!termsApproved.has(m.provider_id))return'provider_terms_not_approved_for_internal';
+  if(accessBenchFor(m))return'subscription_required_access_blocked';
   if(!paidAllowed(m,1000,512,{manual:true,warned:true}))return'blocked_billing_ceiling';
   const f=fitOf(m,{tokens_in:1000,tokens_out:512});
   if(!f.ok&&f.permanent)return f.reason;
@@ -680,6 +703,9 @@ function candidateStages(reqModel,classification,profile,modality='chat',est={})
  excluded.fit_reasons=fitReasons;
  const circuits=W.circuits(db);
  ms=stage(ms,'provider_benched',m=>!circuits[m.provider_id]?.benched);
+ /* rc.115: subscription/access-benched provider never consumes Auto
+    slots; manual exact is refused with the bench reason, not retried. */
+ ms=stage(ms,'access_blocked_subscription',m=>!accessBenchFor(m)&&!S1.accessBlocked(m,keyForModel(m)?.id));
  const isAuto=!reqModel||reqModel.startsWith('auto:')||(specific&&!approvedModels().some(m=>m.id===specific));
  const ov=H.modelOverrides(db);
  if(isAuto)ms=stage(ms,'owner_excluded',m=>ov[m.id]!=='exclude');
@@ -759,6 +785,8 @@ function exactIneligibleReason(m,classification){
  if(!HUB2.termsAllows(classification,{local:GW.effectiveClass(m)==='local',
    approved:HUB2.termsOf(db,m.provider_id).approved_internal===1,confidentialRouting:confidentialRouting()}))
   return {code:'provider_terms_not_approved',message:'provider data terms not approved for '+classification+' material'};
+ const bench=accessBenchFor(m);
+ if(bench)return {code:'subscription_required',message:'provider requires a subscription/access this key does not have (learned live '+bench.at+': '+bench.reason+'). Benched until the key changes; no substitute was used and no quota was spent retrying it'};
  if(!paidAllowed(m,1000,512,{manual:true,warned:true}))return {code:'billing_or_ceiling',message:GW.effectiveClass(m)+' model blocked: billing switch OFF (owner decides, never auto), $0 ceiling, or unknown price'};
  const circ=W.circuits(db)[m.provider_id];
  if(circ?.benched)return {code:'provider_benched',message:'provider is benched by owner'};
@@ -994,6 +1022,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
    onFirstByte:t=>{ttftMs=t-t0;},stream:!!b.stream,onDelta:d=>writeDelta(m,d),
    keyRow:keys[ki]||undefined});
    if(S1.isEmptyResult(GW.normalizeResult(j)))throw Object.assign(new Error('Empty response from provider (200 with no content/tool call)'),{status:502,code:'EMPTY_RESPONSE',retryable:true});
+   clearProviderAccess(m.provider_id); /* live success re-proves access */
    H.setModelHealth(db,m,{status:'green',proof:'inference',latency_ms:Date.now()-t0,reason:'Live — answered a real request'});
    /* rc.108 success clears cooldown/key/route flags for this model. */
    try{if(keys[ki])db.prepare('UPDATE provider_keys SET cooldown_until=NULL WHERE id=?').run(keys[ki].id); /* B4 only used key */
@@ -1012,7 +1041,9 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
    C.banditUpdate(db,m.id,true,Date.now()-t0);W.circuitRecord(db,m.provider_id,true);
    db.prepare('INSERT INTO request_attempts VALUES(?,?,?,?,?,?,?,?)').run(id(),rid,m.provider_id,m.id,'ok','',Date.now()-t0,now());
    return {m,j,latency:Date.now()-t0};}
-  catch(e){if(FIT.isTooLarge(e)){e.code='request_too_large';e.status=413;e.retryable=true;e.non_retryable_same_model=true;
+  catch(e){if(e.access_blocked||S1.isAccessError(e.message,e.status)){
+     e.access_blocked=true;benchProviderAccess(m,e.key_id||keys[ki]?.id,e.message);}
+   if(FIT.isTooLarge(e)){e.code='request_too_large';e.status=413;e.retryable=true;e.non_retryable_same_model=true;
      try{const caps=FIT.capsOf(m);caps.too_large_at_tokens=estIn;
       db.prepare('UPDATE models SET capabilities=? WHERE id=?').run(JSON.stringify(caps),m.id);}catch{}}
     C.banditUpdate(db,m.id,false,Date.now()-t0);if(!clientGone&&!e.model_incompatible&&e.status!==429&&!(e.status===403&&!e.auth_error))W.circuitRecord(db,m.provider_id,false,{threshold:+setting('circuit_threshold')||3,cooldownMs:+setting('circuit_cooldown_ms')||60000});
@@ -1095,7 +1126,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
    if(i>0&&Date.now()-started>budgetMs){lastErr=Object.assign(new Error('retry_budget_exceeded'),{code:'retry_budget_exceeded'});break;}
    try{result=await attempt(pool[i]);fallback=i>0;break;}
    catch(e){lastErr=e;if(clientGone)break;
-    if(e.auth_error||e.code==='no_usable_key')authDeadProviders.add(pool[i].provider_id);
+    if(e.auth_error||e.access_blocked||e.code==='no_usable_key')authDeadProviders.add(pool[i].provider_id);
     /* rc.62: model/provider-specific failures (429, 404, quota, model
        incompatible, bucket full) walk to the next candidate without
        burning the generic attempt budget — Auto must reach a working
@@ -1646,28 +1677,49 @@ let toolTestJob=null;
 function accountUsageToday(provider){const day=new Date();day.setUTCHours(0,0,0,0);
  try{return db.prepare('SELECT COUNT(*)c FROM request_attempts WHERE provider=? AND at>?').get(provider,day.toISOString()).c||0}catch{return 0}}
 function toolTestEligible(){
- const all=approvedModels().filter(m=>GW.effectiveClass(m)==='free'
-  &&(m.price_in===0||m.price_in==null&&/:free$/i.test(m.upstream_id||''))
-  &&S1.typeOf(m)==='chat'&&!H.chatIncompatible(m)
-  &&providerEnabled(m)&&hasUsableKey(m));
- const perProvider={};const out=[];
- for(const m of all){const plan=FIT.toolTestPlan(m);
+ /* rc.115: proven-free evidence only (dated rule or zero price with no
+    contrary rule), accessible (not subscription-benched for this key),
+    fits, chat/tool-capable. Unknown/Limited/Paid never consume a slot.
+    Already-passed models (same key) are not re-tested. Provider
+    round-robin, max 4/provider in the first pass, then fill. */
+ const cand=[];
+ for(const m of approvedModels()){
+  const ev=S1.freeEvidence(m);
+  if(!ev.proven||ev.category!=='free')continue;
+  if(S1.typeOf(m)!=='chat'||H.chatIncompatible(m))continue;
+  if(!providerEnabled(m)||!hasUsableKey(m))continue;
+  if(accessBenchFor(m)||S1.accessBlocked(m,keyForModel(m)?.id))continue;
+  if(FIT.toolTested(m,1000,keyForModel(m)?.id).ok)continue;
+  const plan=FIT.toolTestPlan(m);
   if(plan.tokens_in<1000)continue;
   if(!FIT.fitCheck(m,{tokens_in:plan.tokens_in,tokens_out:plan.tokens_out},usageFor(m)).ok)continue;
-  const rpd=FIT.limitsWithMeta(m).rpd; /* account-wide: cap test at 20% of daily allowance, leave most unused */
+  cand.push({...m,_plan:plan,_evidence:ev});}
+ const byProvider=new Map();
+ for(const m of cand){if(!byProvider.has(m.provider_id))byProvider.set(m.provider_id,[]);
+  byProvider.get(m.provider_id).push(m);}
+ const queues=[...byProvider.values()];
+ const perProvider={};const out=[];const taken=new Set();
+ const budgetFor=m=>{const rpd=FIT.limitsWithMeta(m).rpd;
   const usedToday=accountUsageToday(m.provider_id);
-  const budget=rpd?Math.max(0,Math.floor(rpd*0.2)-usedToday):Math.max(0,10-usedToday);
-  perProvider[m.provider_id]=(perProvider[m.provider_id]||0);
-  if(perProvider[m.provider_id]>=budget)continue;
-  if(out.length>=10)break; /* one run cap 10 default */
-  perProvider[m.provider_id]++;out.push({...m,_plan:plan});}
+  return rpd?Math.max(0,Math.floor(rpd*0.2)-usedToday):Math.max(0,10-usedToday);};
+ const tryTake=(m,providerCap)=>{
+  if(out.length>=10||taken.has(m.id))return false;
+  perProvider[m.provider_id]=perProvider[m.provider_id]||0;
+  if(perProvider[m.provider_id]>=Math.min(providerCap,budgetFor(m)))return false;
+  perProvider[m.provider_id]++;taken.add(m.id);out.push(m);return true;};
+ let progressed=true;
+ while(out.length<10&&progressed){progressed=false;
+  for(const q of queues){const m=q.find(x=>!taken.has(x.id));
+   if(m&&tryTake(m,4))progressed=true;}}
+ for(const q of queues)for(const m of q)tryTake(m,10); /* fill, proven only */
  return out;}
 function toolTestPreview(){const ms=toolTestEligible();
  const toks=ms.reduce((a,m)=>a+m._plan.total,0);
  return{eligible:ms.length,cap:10,estimated_requests:ms.length,
   estimated_tokens:toks,per_model_tokens:ms.length?Math.round(toks/ms.length):0,
   typical_claude_code_tokens_in:'estimated 12000-25000 (system+tools+history; not measured on owner PC)',
-  models:ms.map(m=>({model_id:m.id,provider:m.provider_id,plan:m._plan,
+  detection:'proven free only (dated official rule or zero price with no contrary rule), accessible with your key, fits; unknown/subscription-blocked never tested',
+  models:ms.map(m=>({model_id:m.id,provider:m.provider_id,plan:m._plan,free_evidence:m._evidence,
    account_requests_today:accountUsageToday(m.provider_id),
    test_budget_remaining:Math.max(0,Math.floor((FIT.limitsWithMeta(m).rpd||50)*0.2)-accountUsageToday(m.provider_id)),
    limits:FIT.limitsWithMeta(m),tool_test:FIT.toolTested(m)}))};}
@@ -1702,13 +1754,19 @@ route('POST','/api/coding-tool-test/start',async(req,res)=>{const b=await body(r
    description:'Probe tool. Call it with ok=true.',
    parameters:{type:'object',properties:{ok:{type:'boolean'}},required:['ok']}}}];
   const padFor=n=>'Context padding for realistic coding request size. '.repeat(Math.max(10,Math.floor(n/12)));
-  for(const m of ms){if(job.cancelled)break;job.current={model_id:m.id,provider:m.provider_id,index:job.results.length+1};
+  const accessDead=new Set();
+  for(const m of ms){if(job.cancelled)break;
+   if(accessDead.has(m.provider_id)){job.results.push({model_id:m.id,provider:m.provider_id,
+     passed:false,skipped:true,reason:'skipped: provider subscription/access-blocked this run, no quota spent'});
+    persistToolTest(job);continue;}
+   job.current={model_id:m.id,provider:m.provider_id,index:job.results.length+1};
    const key=keyForModel(m);const rid=id();const t0=Date.now();
    try{db.prepare("INSERT INTO requests(id,client_id,requested_model,classification,status,modality,created_at,hub_version,boot_id) VALUES(?,'coding-tool-test',?,'internal','running','chat',?,?,?)").run(rid,m.id,now(),APP_VERSION,BOOT_ID);}catch{}
    try{const j=await upstreamCall(m,[{role:'system',content:padFor(m._plan.tokens_in)},
      {role:'user',content:'Call nika_probe with ok=true. Do not reply with text.'}],
      {tools,tool_choice:'auto',max_tokens:m._plan.tokens_out,keyRow:key||undefined,timeout:60000});
     const v=FIT.validToolCall(GW.normalizeResult(j),tools);
+    clearProviderAccess(m.provider_id);
     if(v.ok){const caps=FIT.capsOf(m);
      caps.tool_test={passed:true,tokens:m._plan.tokens_in,at:now(),provider_id:m.provider_id,key_id:key?.id||null,can_serve_claude_coding:m._plan.can_serve_claude_coding};
      db.prepare('UPDATE models SET capabilities=? WHERE id=?').run(JSON.stringify(caps),m.id);}
@@ -1718,7 +1776,9 @@ route('POST','/api/coding-tool-test/start',async(req,res)=>{const b=await body(r
      db.prepare("UPDATE requests SET status='ok',provider=?,upstream_model=?,tokens_in=?,tokens_out=?,latency_ms=? WHERE id=?").run(m.provider_id,m.upstream_id,norm.usage?.prompt_tokens||m._plan.tokens_in,norm.usage?.completion_tokens||0,Date.now()-t0,rid);}catch{}
     job.results.push({model_id:m.id,provider:m.provider_id,passed:v.ok,
      reason:v.ok?null:v.reason});persistToolTest(job);}
-   catch(e){try{db.prepare('INSERT INTO request_attempts VALUES(?,?,?,?,?,?,?,?)').run(id(),rid,m.provider_id,m.id,'error','coding_tool_test: '+String(e.message).slice(0,200),Date.now()-t0,now());
+   catch(e){if(e.access_blocked||S1.isAccessError(e.message,e.status)){
+      accessDead.add(m.provider_id);benchProviderAccess(m,key?.id,e.message);}
+    try{db.prepare('INSERT INTO request_attempts VALUES(?,?,?,?,?,?,?,?)').run(id(),rid,m.provider_id,m.id,'error','coding_tool_test: '+String(e.message).slice(0,200),Date.now()-t0,now());
      db.prepare('INSERT INTO usage_ledger VALUES(?,?,?,?,?,?,?,?,?)').run(id(),rid,'coding-tool-test',m.provider_id,m.id,m._plan.total,0,'free',now());
      db.prepare("UPDATE requests SET status='error',provider=?,upstream_model=?,error=?,latency_ms=? WHERE id=?").run(m.provider_id,m.upstream_id,String(e.message).slice(0,300),Date.now()-t0,rid);}catch{}
     job.results.push({model_id:m.id,provider:m.provider_id,passed:false,
