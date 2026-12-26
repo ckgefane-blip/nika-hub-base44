@@ -1673,9 +1673,16 @@ function toolTestPreview(){const ms=toolTestEligible();
    limits:FIT.limitsWithMeta(m),tool_test:FIT.toolTested(m)}))};}
 route('GET','/api/coding-tool-test/preview',(req,res)=>
  send(res,200,{ok:true,...toolTestPreview(),running:!!toolTestJob&&!toolTestJob.done}));
-route('GET','/api/coding-tool-test/status',(req,res)=>
- send(res,200,{ok:true,job:toolTestJob?{done:toolTestJob.done,cancelled:toolTestJob.cancelled,
-  done_count:toolTestJob.results.length,total:toolTestJob.total,results:toolTestJob.results}:null}));
+route('GET','/api/coding-tool-test/status',(req,res)=>{
+ const j=toolTestJob;
+ send(res,200,{ok:true,job:j?{done:j.done,cancelled:j.cancelled,running:!j.done,
+  done_count:j.results.length,total:j.total,
+  passed:j.results.filter(r=>r.passed).length,
+  failed:j.results.filter(r=>!r.passed).length,
+  current:j.current||null,started_at:j.started_at||null,
+  elapsed_ms:j.started_at?Date.now()-j.started_at:null,
+  percent:j.total?Math.round(j.results.length/j.total*100):100,
+  results:j.results}:null});});
 route('POST','/api/coding-tool-test/cancel',async(req,res)=>{await body(req).catch(()=>({}));
  if(toolTestJob)toolTestJob.cancelled=true;send(res,200,{ok:true,cancelled:!!toolTestJob});});
 route('POST','/api/coding-tool-test/start',async(req,res)=>{const b=await body(req);
@@ -1683,13 +1690,13 @@ route('POST','/api/coding-tool-test/start',async(req,res)=>{const b=await body(r
   'Owner confirmation required. Preview first: GET /api/coding-tool-test/preview');
  if(toolTestJob&&!toolTestJob.done)return err(res,409,'already_running','Coding tool test already running');
  const ms=toolTestEligible();
- const job={done:false,cancelled:false,total:ms.length,results:[]};toolTestJob=job;
+ const job={done:false,cancelled:false,total:ms.length,results:[],current:null,started_at:Date.now()};toolTestJob=job;
  audit('owner','coding_tool_test.start','',ms.length+' free models');
  (async()=>{const tools=[{type:'function',function:{name:'nika_probe',
    description:'Probe tool. Call it with ok=true.',
    parameters:{type:'object',properties:{ok:{type:'boolean'}},required:['ok']}}}];
   const padFor=n=>'Context padding for realistic coding request size. '.repeat(Math.max(10,Math.floor(n/12)));
-  for(const m of ms){if(job.cancelled)break;
+  for(const m of ms){if(job.cancelled)break;job.current={model_id:m.id,provider:m.provider_id,index:job.results.length+1};
    const key=keyForModel(m);const rid=id();const t0=Date.now();
    try{db.prepare("INSERT INTO requests(id,client_id,requested_model,classification,status,modality,created_at,hub_version,boot_id) VALUES(?,'coding-tool-test',?,'internal','running','chat',?,?,?)").run(rid,m.id,now(),APP_VERSION,BOOT_ID);}catch{}
    try{const j=await upstreamCall(m,[{role:'system',content:padFor(m._plan.tokens_in)},
@@ -1710,7 +1717,7 @@ route('POST','/api/coding-tool-test/start',async(req,res)=>{const b=await body(r
      db.prepare("UPDATE requests SET status='error',provider=?,upstream_model=?,error=?,latency_ms=? WHERE id=?").run(m.provider_id,m.upstream_id,String(e.message).slice(0,300),Date.now()-t0,rid);}catch{}
     job.results.push({model_id:m.id,provider:m.provider_id,passed:false,
      reason:String(e.message).slice(0,200),status:e.status||null});}}
-  job.done=true;audit('owner','coding_tool_test.done','',
+  job.current=null;job.done=true;audit('owner','coding_tool_test.done','',
    job.results.filter(r=>r.passed).length+'/'+job.total+' passed');})();
  send(res,202,{ok:true,started:true,total:ms.length,
   estimated_requests:ms.length,estimated_tokens:ms.reduce((a,m)=>a+m._plan.total,0)});});

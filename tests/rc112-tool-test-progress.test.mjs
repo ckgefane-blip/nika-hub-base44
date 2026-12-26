@@ -1,0 +1,11 @@
+import fs from 'node:fs';let p=0,f=0;const ok=(c,n)=>{c?p++:f++;console.log((c?'PASS ':'FAIL ')+n)};
+const ui=fs.readFileSync('public/redesign/app/60-events.js','utf8');
+const view=fs.readFileSync('public/redesign/app/10-views-core.js','utf8');
+const srv=fs.readFileSync('src/server.js','utf8');
+ok(ui.includes("hubGet('/api/coding-tool-test/status')")&&ui.includes('setInterval(tick,1000)'),'UI polls status every 1s');
+ok(view.includes('codingToolTestProgress'),'progress element in panel');
+ok(ui.includes("job.done_count+'/'+job.total")&&ui.includes('passed')&&ui.includes('failed'),'x/total pass/fail shown');
+ok(ui.includes('Coding tool test complete'),'finish toast');
+ok(srv.includes('current:j.current')&&srv.includes('percent:')&&srv.includes('elapsed_ms'),'status has current/percent/elapsed');
+ok(srv.includes('job.current={model_id:m.id'),'server tracks current model');
+console.log(`rc112: ${p} PASS ${f} FAIL`);process.exit(f?1:0);
