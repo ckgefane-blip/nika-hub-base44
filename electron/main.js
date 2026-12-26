@@ -88,15 +88,15 @@ else{
   win.webContents.on('did-finish-load',()=>{loadRetries=0;});
   /* rc.96 responsiveness watchdog: if renderer hangs, offer Wait/Reload
      instead of Windows killing the App. */
-  let unresponsiveShown=false;
-  win.on('unresponsive',async()=>{if(unresponsiveShown||quitting)return;unresponsiveShown=true;
+  let unresponsiveShown=false,unresponsiveCooldownUntil=0;
+  win.on('unresponsive',async()=>{if(unresponsiveShown||quitting||Date.now()<unresponsiveCooldownUntil)return;unresponsiveShown=true;
    console.log('renderer unresponsive');
    try{const r=await dialog.showMessageBox(win,{type:'warning',title:'NIKA Hub is not responding',
     message:'NIKA Hub is taking a long time to respond.',
     detail:'Your data, keys and settings are safe. Wait a few seconds, or reload the window — the gateway and your clients keep running either way.',
     buttons:['Wait','Reload window'],defaultId:0,cancelId:0});
     if(r.response===1&&win&&!win.isDestroyed())win.webContents.reloadIgnoringCache();
-   }catch{} unresponsiveShown=false;});
+   }catch{} unresponsiveShown=false;unresponsiveCooldownUntil=Date.now()+5*60*1000;});
   win.on('responsive',()=>{console.log('renderer responsive again');});
   win.webContents.on('console-message',(e)=>{try{if(e.level==='error')console.log('page error:',e.message);}catch{}});
   win.webContents.setWindowOpenHandler(({url})=>{try{const u=new URL(url);if(u.protocol==='https:'||u.protocol==='http:')shell.openExternal(u.href);}catch{}return{action:'deny'};});
@@ -331,22 +331,37 @@ else{
   checkUpdates(false);
   /* rc.97 watchdog: main-process heartbeat, independent of renderer.
      Gateway blocked in its own process -> dialog from unblocked main. */
-  let healthFails=0,watchdogShown=false,restarting=false;
-  const heartbeat=setInterval(async ()=>{ if(quitting||restarting||watchdogShown)return;
-   try{const r=await fetch(URL.replace('localhost','127.0.0.1')+'/healthz',{signal:AbortSignal.timeout(3000)});if(r.ok){healthFails=0;return;}throw new Error('health');}
-   catch(e){healthFails++;
-    if(healthFails>=3){watchdogShown=true;healthFails=0;
-     try{const r=await dialog.showMessageBox(win,{type:'warning',title:'NIKA Hub gateway is not responding',
-      message:'The gateway is taking a long time to respond.',
-      detail:'Your data, keys and settings are safe. Wait, or restart the gateway — the window stays open and clients reconnect automatically.',
-      buttons:['Wait','Restart gateway'],defaultId:0,cancelId:0});
-      if(r.response===1){restarting=true;
-       try{await restartGatewayProcess();
-        if(win&&!win.isDestroyed())win.webContents.reloadIgnoringCache();}
-       catch(e2){console.log('gateway restart',e2.message);}
-       restarting=false;}
-     }catch{} watchdogShown=false;}}},5000);
-  if(heartbeat.unref)heartbeat.unref();
+  /* rc.103: heartbeat false positives under load kept popping this dialog.
+     Cause: 3 fails (~15s) triggered it and Wait reset the counter, so it
+     repeated every ~15s while the gateway was merely busy. Now: 6 fails
+     over a backoff schedule, a recovery recheck before showing, and a
+     5-minute cooldown after Wait — no repeated popup. */
+  let healthFails=0,watchdogShown=false,restarting=false,watchdogCooldownUntil=0;
+  const healthOk=async()=>{try{const r=await fetch(URL.replace('localhost','127.0.0.1')+'/healthz',{signal:AbortSignal.timeout(5000)});return r.ok;}catch{return false;}};
+  const heartbeatTick=async()=>{
+   if(quitting)return;
+   let delay=10000;
+   if(!restarting&&!watchdogShown){
+    if(await healthOk()){healthFails=0;}
+    else{healthFails++;delay=Math.min(30000,10000*Math.pow(2,Math.min(healthFails,2)));
+     if(healthFails>=6&&Date.now()>=watchdogCooldownUntil){
+      /* Auto-dismiss recovery: recheck once more; busy-but-recovered
+         gateway never sees the dialog. */
+      if(await healthOk()){healthFails=0;}
+      else{watchdogShown=true;healthFails=0;
+       try{const r=await dialog.showMessageBox(win,{type:'warning',title:'NIKA Hub gateway is not responding',
+        message:'The gateway has not answered for over a minute.',
+        detail:'Your data, keys and settings are safe. Wait (this will not pop up again for 5 minutes), or restart the gateway — the window stays open and clients reconnect automatically.',
+        buttons:['Wait','Restart gateway'],defaultId:0,cancelId:0});
+        if(r.response===1){restarting=true;
+         try{await restartGatewayProcess();
+          if(win&&!win.isDestroyed())win.webContents.reloadIgnoringCache();}
+         catch(e2){console.log('gateway restart',e2.message);}
+         restarting=false;}
+        else watchdogCooldownUntil=Date.now()+5*60*1000;
+       }catch{} watchdogShown=false;}}}}
+   const t=setTimeout(heartbeatTick,delay);if(t.unref)t.unref();};
+  heartbeatTick();
  });
  app.on('before-quit',()=>{quitting=true;saveState();if(gatewayProc){try{gatewayProc.kill();}catch{}}});
  app.on('window-all-closed',()=>{});

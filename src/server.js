@@ -495,9 +495,14 @@ function activeAutoModel(){
   if(a)return a.upstream_id||a.display_name||a.model_id;}catch{}
  return null;}
 function discoveryEligible(client){
+ /* rc.102: client picker lists only models that can actually answer now.
+    Blocked billing/ceiling (e.g. NVIDIA Unknown, Paid at $0) and non-chat
+    (e.g. Groq Orpheus speech) are excluded here; Hub All models keeps them
+    visible with unblock instructions. */
  let ms=approvedModels().filter(m=>
-  H.modalitiesOf(m).includes('chat')&&!H.chatIncompatible(m)
-  &&providerEnabled(m)&&hasUsableKey(m));
+  S1.typeOf(m)==='chat'&&H.modalitiesOf(m).includes('chat')&&!H.chatIncompatible(m)
+  &&providerEnabled(m)&&hasUsableKey(m)
+  &&paidAllowed(m,1000,512,{manual:true,warned:true}));
  if(externalPaused())ms=ms.filter(m=>GW.effectiveClass(m)==='local');
  return ms;}
 function claudeDiscoveryEntry(m){
