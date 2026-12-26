@@ -336,6 +336,8 @@ function buildHubData(db, port, setting) {
     return {
       id: str(p.id),
       provider: str(p.provider),
+      modelId: str(p.modelId),
+      capacityClass: str(p.capacityClass),
       name: str(p.name) || str(p.upstream),
       context: num(p.context),
       priceIn: num(p.priceIn),
@@ -505,7 +507,12 @@ function buildHubData(db, port, setting) {
   /* ----- notifications: real alerts, read state included ----- */
   const notifications = arr(L.notifications).map((n) => ({
     id: str(n.id),
-    kind: str(n.kind) || 'info',
+    /* rc.101: rawKind is the real signal kind (free_model_available etc.);
+       kind alone was folded to info/warn, so clicking a waiting-approval
+       notice went to Models instead of the approval list. */
+    kind: str(n.rawKind) || str(n.kind) || 'info',
+    model_id: str(n.modelId) || str(n.model_id),
+    provider_id: str(n.providerId) || str(n.provider_id),
     title: str(n.title),
     desc: str(n.desc),
     page: str(n.page),

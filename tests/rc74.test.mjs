@@ -4,7 +4,7 @@
 import fs from 'node:fs'; import path from 'node:path'; import assert from 'node:assert';
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
-const V = '1.0.0-rc.100';
+const V = '1.0.0-rc.101';
 let pass = 0, fail = 0;
 const t = (n, fn) => { try { fn(); pass++; console.log('PASS', n); }
   catch (e) { fail++; console.log('FAIL', n, '-', e.message); } };

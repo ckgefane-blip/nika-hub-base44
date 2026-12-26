@@ -123,13 +123,37 @@ function openManualModel() {
   paint({ focus: '#manualModelId' })
 }
 
-function openDiscovery() {
+function openDiscovery(highlight) {
   closeTransient()
   ui.drawer = null
-  ui.discoverySel = state.discovery.filter((d) => !d.approved).map((d) => d.id)
+  ui.discoveryHighlight = highlight && highlight.modelId ? highlight : null
+  ui.discoveryMissing = ''
   ui.discoveryChecking = false
   ui.modal = { type: 'discovery' }
+  const applySel = () => {
+    const pending = state.discovery.filter((d) => !d.approved)
+    if (ui.discoveryHighlight) {
+      const hit = pending.filter((d) => (d.modelId === ui.discoveryHighlight.modelId || d.name === ui.discoveryHighlight.modelId)
+        && (!ui.discoveryHighlight.provider || d.provider === ui.discoveryHighlight.provider))
+      ui.discoverySel = hit.map((d) => d.id)
+      ui.discoveryMissing = hit.length ? '' : ui.discoveryHighlight.modelId
+    } else ui.discoverySel = pending.map((d) => d.id)
+  }
+  applySel()
   paint()
+  /* rc.101: boot list goes stale — proposals found after boot were missing
+     from this modal while their notification already showed. Always refetch
+     the exact pending list from the Hub before the owner approves. */
+  hubGet('/api/proposals').then((r) => {
+    state.discovery = (r.proposals || []).map((p) => ({
+      id: String(p.id), provider: p.provider || '', modelId: p.model_id || '',
+      capacityClass: p.capacity_class || '', name: p.display_name || p.model_id || String(p.id),
+      context: p.context_limit ?? null, priceIn: p.price_in ?? null, priceOut: p.price_out ?? null,
+      found: p.created_at || '', note: 'Nothing is added until you click Approve / Add.',
+    }))
+    applySel()
+    if (ui.modal && ui.modal.type === 'discovery') paint()
+  }).catch(() => {})
 }
 
 function openEval() {
@@ -611,7 +635,10 @@ document.addEventListener('click', function (e) {
       } else if (id === 'n1') go('reliability')
       else if (id === 'n4') go('access')
       else if ((state.notifications.find((n) => n.id === id) || {}).kind === 'update_available') applyHubUpdate()
-      else if (['free_model_available','model_awaiting_approval'].includes((state.notifications.find((n) => n.id === id) || {}).kind)) openDiscovery()
+      else if (['free_model_available','model_awaiting_approval'].includes((state.notifications.find((n) => n.id === id) || {}).kind)) {
+        const note = state.notifications.find((n) => n.id === id) || {}
+        openDiscovery({ modelId: note.model_id || '', provider: note.provider_id || '' })
+      }
       else go((state.notifications.find((n) => n.id === id) || {}).page || 'overview')
       break
     }
@@ -1588,6 +1615,10 @@ document.addEventListener('click', function (e) {
         })
       break
     }
+    case 'disc-approve-one': {
+      approveDiscovery([el.dataset.id]).catch((e) => toast('Not added', e.message, 'err'))
+      break
+    }
     case 'disc-add': {
       const ids = ui.discoverySel.slice()
       if (!ids.length) break
@@ -1983,7 +2014,7 @@ let updateRetryTimer = null;
 let updateProgressTimer = null;
 function refreshUpdateNotifications() {
   return hubGet('/api/notifications').then((list) => {
-    state.notifications = (list.notifications || []).map((n) => ({ id:String(n.id), kind:n.kind||'info', title:n.title||'', desc:n.desc||'', page:n.page||'', read:!!n.read, action_state:n.action_state||'logged', action_detail:n.action_detail||'' }));
+    state.notifications = (list.notifications || []).map((n) => ({ id:String(n.id), kind:n.kind||'info', model_id:n.model_id||'', provider_id:n.provider_id||'', title:n.title||'', desc:n.desc||'', page:n.page||'', read:!!n.read, action_state:n.action_state||'logged', action_detail:n.action_detail||'' }));
   });
 }
 function checkForUpdate(manual) {

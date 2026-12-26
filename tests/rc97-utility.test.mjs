@@ -6,7 +6,7 @@ assert(main.includes('Restart gateway'),'watchdog dialog');
 assert(main.includes('heartbeat'),'heartbeat');
 const shell=fs.readFileSync('public/redesign/app/50-shell.js','utf8');
 assert(shell.includes('requestAnimationFrame')&&shell.includes('paintNow'),'paint coalescing');
-assert.equal(JSON.parse(fs.readFileSync('package.json','utf8')).version,'1.0.0-rc.100');
+assert.equal(JSON.parse(fs.readFileSync('package.json','utf8')).version,'1.0.0-rc.101');
 // functional: gateway boots in child, healthz answers, kill works
 const data=fs.mkdtempSync(path.join(os.tmpdir(),'nika97-'));
 const child=fork('src/server-process.js',[],{env:{...process.env,NIKA_DATA:data,PORT:'0'},silent:true});
