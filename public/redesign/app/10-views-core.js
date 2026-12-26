@@ -484,6 +484,7 @@ function modelsListsHtml() {
         <button type="button" class="btn btn-sm" data-act="coding-tool-test">Test free models for coding</button>
         <button type="button" class="btn btn-sm" data-act="coding-tool-test-cancel">Cancel test</button>
       </div>
+      <div id="codingToolTestProgress" data-s="display:none;margin-bottom:12px" role="status" aria-live="polite"></div>
       <div class="ml-grid">${rows || emptyHtml('layers', 'No models match', 'Clear the search to see every usable chat model.')}</div>
     </div>
     <div class="panel-foot"><span>Apply saves to the Hub immediately; reopen/refresh the Claude model picker. NIKA Hub Auto always stays on top, showing the active model after its name.</span>

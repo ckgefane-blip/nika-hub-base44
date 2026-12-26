@@ -50,6 +50,36 @@ const SETTINGS_LANGUAGE_CODES = {
 
 /* ------------------------------------------------------ overlay openers -- */
 
+
+/* rc.112: live coding-tool-test progress. Status endpoint existed but UI
+   never polled it, so owner saw start toast then nothing. Poll every 1s,
+   show x/total, pass/fail, current model, bar; toast on finish. */
+let toolTestPollTimer=null, toolTestToastShown=false, toolTestSawRunning=false;
+function renderToolTestProgress(job){
+  const el=document.getElementById('codingToolTestProgress'); if(!el||!job)return;
+  const pct=job.percent!=null?job.percent:(job.total?Math.round(job.done_count/job.total*100):100);
+  const cur=job.current?('Testing '+job.current.index+'/'+job.total+': '+job.current.model_id+' ('+job.current.provider+')'):(job.done?'Finished':'Starting\u2026');
+  const secs=job.elapsed_ms!=null?Math.round(job.elapsed_ms/1000):0;
+  el.style.display='block';
+  el.innerHTML='<div data-s="font-weight:600;margin-bottom:6px">Coding tool test '+(job.done?(job.cancelled?'cancelled':'complete'):'running')+': '+job.done_count+'/'+job.total+' done \u00b7 '+job.passed+' passed \u00b7 '+job.failed+' failed \u00b7 '+secs+'s</div>'
+    +'<div data-s="height:10px;background:#e5e7eb;border-radius:999px;overflow:hidden"><div data-s="height:100%;width:'+pct+'%;background:#0f766e;transition:width .4s"></div></div>'
+    +'<div data-s="margin-top:6px;color:#475569">'+cur+'</div>'
+    +(job.results&&job.results.length?'<div data-s="margin-top:6px">'+job.results.map(r=>(r.passed?'\u2713 ':'\u2717 ')+r.model_id+(r.reason?' \u2014 '+String(r.reason).slice(0,120):'')).join('<br>')+'</div>':'');
+}
+function pollToolTest(){
+  if(toolTestPollTimer)clearInterval(toolTestPollTimer);
+  const tick=()=>hubGet('/api/coding-tool-test/status').then(r=>{
+    if(!r.job){clearInterval(toolTestPollTimer);toolTestPollTimer=null;return;}
+    if(!r.job.done)toolTestSawRunning=true;
+    renderToolTestProgress(r.job);
+    if(r.job.done){clearInterval(toolTestPollTimer);toolTestPollTimer=null;
+      if(!toolTestToastShown&&toolTestSawRunning){toolTestToastShown=true;
+        toast(r.job.cancelled?'Coding tool test cancelled':'Coding tool test complete',
+          r.job.passed+'/'+r.job.total+' passed, '+r.job.failed+' failed. Auto can now use passed models.',r.job.passed?'ok':'err');}}
+  }).catch(()=>{});
+  tick(); toolTestPollTimer=setInterval(tick,1000);
+}
+
 function closeTransient() {
   ui.paletteOpen = false
   ui.ctx = null
@@ -516,7 +546,7 @@ document.addEventListener('click', function (e) {
     case 'models-lists':
       ui.modelsShowLists = !ui.modelsShowLists
       if (ui.modelsShowLists) ui.listsSel = null
-      paint()
+      paint(); if (ui.modelsShowLists) pollToolTest()
       break
     case 'list-check': {
       const sel = listsSelection().slice()
@@ -551,11 +581,15 @@ document.addEventListener('click', function (e) {
         paint()
       }).catch((e) => toast('Refresh failed', e.message, 'err'))
       break
+
     case 'coding-tool-test':
       fetch('/api/coding-tool-test/preview').then((r) => r.json()).then((p) => {
         if (!window.confirm('Test ' + p.eligible + ' eligible FREE models for coding?\nEstimated: ' + p.estimated_requests + ' requests, ~' + p.estimated_tokens + ' tokens. Paid/unknown models are never tested.')) return
-        hubPost('/api/coding-tool-test/start', { confirm: true }).then((r) =>
-          toast('Coding tool test started', r.total + ' free model(s), ~' + r.estimated_tokens + ' tokens. Cancel anytime.', 'ok'))
+        hubPost('/api/coding-tool-test/start', { confirm: true }).then((r) => {
+          toolTestToastShown=false;toolTestSawRunning=true;
+          toast('Coding tool test started', r.total + ' free model(s), ~' + r.estimated_tokens + ' tokens. Progress shows below the buttons. Cancel anytime.', 'ok');
+          pollToolTest();
+        })
           .catch((err) => toast('Not started', err.message, 'err'))
       }).catch((err) => toast('Preview failed', err.message, 'err'))
       break
@@ -2113,6 +2147,7 @@ function boot() {
   paint({ top: true })
   checkForUpdate(false)
   scheduleUpdateChecks()
+  pollToolTest()
 }
 
 /* ------------------------------------------------------------ sidebar size --
