@@ -5,8 +5,8 @@ const require = createRequire(import.meta.url)
 const read = (p) => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8')
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++ }
 const pkg = JSON.parse(read('package.json'))
-ok(pkg.version === '1.0.0-rc.100', 'rc96 version')
-ok(read('electron/installer.nsi').includes('1.0.0-rc.100'), 'installer rc96')
+ok(pkg.version === '1.0.0-rc.101', 'rc96 version')
+ok(read('electron/installer.nsi').includes('1.0.0-rc.101'), 'installer rc96')
 
 /* Functional: installed-version update notice auto-vanishes, newer stays. */
 const { DatabaseSync } = require('node:sqlite')
@@ -24,7 +24,7 @@ let list = HUB2.notifications(db, 50, '1.0.0-rc.96')
 ok(!list.some((x) => x.title.includes('rc.95')), 'installed rc95 notice auto-vanished')
 ok(list.some((x) => x.title.includes('rc.101')), 'newer rc101 notice kept')
 ok(list.some((x) => x.title === 'Other notice'), 'other notices untouched')
-ok(HUB2.versionCmp('1.0.0-rc.100', '1.0.0-rc.99') > 0, 'rc100 > rc99 numeric')
+ok(HUB2.versionCmp('1.0.0-rc.101', '1.0.0-rc.99') > 0, 'rc100 > rc99 numeric')
 list = HUB2.notifications(db, 50, '1.0.0-rc.101')
 ok(!list.some((x) => x.kind === 'update_available'), 'notice vanishes once that version installed')
 

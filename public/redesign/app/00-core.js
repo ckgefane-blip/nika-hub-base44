@@ -476,6 +476,8 @@ const ui = {
   connect: null,
   discoverySel: [],
   discoveryChecking: false,
+  discoveryHighlight: null,
+  discoveryMissing: '',
   evalSuite: D.evalSuites[0] || '',
   evalModel: D.models[0] ? D.models[0].name : '',
   evalRunning: false,
