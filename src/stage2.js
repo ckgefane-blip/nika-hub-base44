@@ -54,7 +54,7 @@ function codingFit(m, opts = {}) {
   caps = caps || {};
   if (caps.tools === false) return { ok: false, reason: 'no_tools', intelligence: intel };
   const size = n.match(/(\d+(?:\.\d+)?)b\b/);
-  if (/allam|nano|tiny|mini|lite|haiku|small/.test(n) || (size && +size[1] <= 8))
+  if (/allam|nano|tiny|(^|[-_/])mini([-_/]|$)|(^|[-_/])lite([-_/]|$)|haiku|small/.test(n) /* rc.109 gemini != mini */ || (size && +size[1] <= 8))
     return { ok: false, reason: 'weak_small', intelligence: intel };
   if (intel < 0.65) return { ok: false, reason: 'weak_intelligence', intelligence: intel };
   const ctx = +(m.context_limit || m.context || 0) || 0;
@@ -75,4 +75,22 @@ function filterCoding(models, opts = {}) {
     .map(x => ({ model_id: x.m.id, reason: x.fit.reason || 'weak_fallback_cut', intelligence: x.fit.intelligence })),
     fallback_weak: true };
 }
-module.exports = { buildShortlist, verified, codingFit, filterCoding };
+/* rc.109: round-robin providers so Auto failover crosses Google/Groq/
+   OpenRouter early instead of burning one rate-limited provider's models. */
+function interleaveProviders(models){
+ const queues=new Map();
+ for(const m of models||[]){const k=m.provider_id||'?';
+  if(!queues.has(k))queues.set(k,[]);queues.get(k).push(m);}
+ const order=[...queues.keys()],out=[];
+ let left=(models||[]).length;
+ while(left>0)for(const k of order){const q=queues.get(k);
+  if(q.length){out.push(q.shift());left--;}}
+ return out;}
+/* Earliest reset worth waiting for (owner rule: wait at most 10s). */
+function waitForResetMs(failed,capMs=10000){
+ const secs=(failed||[]).filter(f=>f.status===429&&+f.retry_after>0)
+  .map(f=>+f.retry_after);
+ if(!secs.length)return 0;
+ const ms=Math.min(...secs)*1000;
+ return ms<=capMs?ms:0;}
+module.exports = { buildShortlist, verified, codingFit, filterCoding, interleaveProviders, waitForResetMs };

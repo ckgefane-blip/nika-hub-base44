@@ -704,6 +704,10 @@ function buildHubData(db, port, setting) {
     autoDisplay: str(routing.autoDisplay) || 'NIKA Hub Auto',
     activeModel: str(routing.activeModel) || null,
     activity,
+    lastAttempts: safe(()=>db.prepare(`SELECT provider,model_id,status,detail error,latency_ms,at
+      FROM request_attempts ORDER BY at DESC LIMIT 12`).all().map(r=>({
+      provider:str(r.provider),model:str(r.model_id),status:str(r.status),
+      error:str(r.error).slice(0,160),latency:num(r.latency_ms),at:whenLabel(r.at)})),[]),
     evals,
     evalSuites,
     incidents,

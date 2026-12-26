@@ -183,6 +183,14 @@ function viewOverview() {
           <button type="button" class="link-btn" data-act="go" data-page="reliability">Reliability ${icon('arrowRight', 12)}</button></div>
       </section>
     </div>
+    <section class="panel" aria-label="Last routing attempts">
+      ${panelHead('Last routing attempts', 'Every provider/model Auto tried, newest first — 429s fail over, never straight to Claude')}
+      <div>${(D.lastAttempts||[]).map(a=>`<div class="row-between" data-s="padding:7px 16px;border-top:1px solid var(--line)">
+        <span class="cell-main mono">${esc(a.provider||'—')} · ${esc(a.model||'—')}</span>
+        <span class="pill ${a.status==='ok'?'green':'red'}" data-s="padding:2px 8px">${esc(a.status||'—')}</span>
+        <span class="cell-mono">${esc(a.at||'')}</span></div>
+        ${a.error?`<div data-s="padding:0 16px 7px;color:var(--muted);font-size:12px">${esc(a.error)}</div>`:''}`).join('')||'<div class="panel-pad">No attempts yet.</div>'}</div>
+    </section>
     ${brainCardHtml()}
   </div>`
 }
