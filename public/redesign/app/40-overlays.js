@@ -448,17 +448,28 @@ function manualModelModalHtml() {
 }
 
 function discoveryModalHtml() {
-  const list = state.discovery
+  const hl = ui.discoveryHighlight || null
+  const isHl = (d) => hl && ((hl.modelId && (d.modelId === hl.modelId || d.name === hl.modelId)) && (!hl.provider || d.provider === hl.provider))
+  const pending = state.discovery.filter((d) => !d.approved)
+  const ordered = hl ? pending.slice().sort((a, b) => (isHl(b) ? 1 : 0) - (isHl(a) ? 1 : 0)) : pending
+  const list = ordered
     .map((d) => {
-      const checked = d.approved || ui.discoverySel.indexOf(d.id) > -1
-      return `<label class="choose-row" data-s="cursor:${d.approved ? 'default' : 'pointer'};opacity:${d.approved ? '0.6' : '1'}"><input type="checkbox" data-act="disc-toggle" data-id="${d.id}"${checked ? ' checked' : ''}${d.approved ? ' disabled' : ''}>
-        ${pm(d.provider)}<span data-s="min-width:0;flex:1"><span class="cr-name">${esc(d.name)}</span><span class="cr-meta">${esc(providerName(d.provider))} · ${contextText(d.context)} context · ${priceText(d.priceIn)} / ${priceText(d.priceOut)} per 1M · found ${esc(d.found)}</span><span class="cr-meta" data-s="margin-top:3px">${esc(d.note)}</span></span>${d.approved ? pill('ok', 'Added') : pill('muted', 'Awaiting approval')}</label>`
+      const checked = ui.discoverySel.indexOf(d.id) > -1
+      const hot = isHl(d)
+      return `<div class="choose-row${hot ? ' disc-highlight' : ''}"${hot ? ' id="discHighlightRow"' : ''} data-s="align-items:center">
+        <input type="checkbox" data-act="disc-toggle" data-id="${d.id}"${checked ? ' checked' : ''} aria-label="Select ${esc(d.name)}">
+        ${pm(d.provider)}<span data-s="min-width:0;flex:1"><span class="cr-name">${esc(d.name)}${hot ? ' ' + pill('warn', 'From your notification') : ''}</span><span class="cr-meta">${esc(providerName(d.provider))} \u00b7 ${esc(d.modelId || d.name)} \u00b7 ${d.capacityClass ? esc(d.capacityClass) + ' \u00b7 ' : ''}${contextText(d.context)} context \u00b7 ${priceText(d.priceIn)} / ${priceText(d.priceOut)} per 1M \u00b7 found ${esc(d.found)}</span><span class="cr-meta" data-s="margin-top:3px">${esc(d.note)}</span></span>${pill('muted', 'Awaiting approval')}<button type="button" class="btn btn-sm btn-primary" data-act="disc-approve-one" data-id="${d.id}">Approve / Add</button></div>`
     })
     .join('')
-  const body = `<div class="choose-list">${list}</div>${state.discovery.length === 0 ? `<div class="empty-d" data-s="padding:22px 4px">No discovered models are waiting. Use “Check again” to ask the Hub for a fresh catalogue check.</div>` : ''}
-    <div class="callout" data-s="margin-top:12px">${icon('info', 15)}<span>Approval adds the model to your local list. It does not send a request or charge anything — it simply makes the model available to routing.</span></div>`
-  const footer = `<span class="left"><button type="button" class="btn btn-sm" data-act="disc-check"${ui.discoveryChecking ? ' disabled' : ''}>${icon('refresh', 13, ui.discoveryChecking ? 'spin' : '')} ${ui.discoveryChecking ? 'Checking…' : 'Check again'}</button></span><button type="button" class="btn btn-sm" data-act="close-modal">Cancel</button><button type="button" class="btn btn-sm btn-primary" data-act="disc-add"${ui.discoverySel.length ? '' : ' disabled'}>${icon('plus', 13)} Add ${ui.discoverySel.length || ''} selected</button>`
-  return modalFrame('Discovered models', 'Models your providers listed since the last check. Approve the ones you want in your list — nothing is added automatically.', body, footer, { wide: true })
+  const banner = ui.discoveryMissing
+    ? `<div class="callout" data-s="margin-bottom:12px">${icon('info', 15)}<span><b>${esc(ui.discoveryMissing)}</b> is no longer pending \u2014 it was already added or dismissed. The models still waiting are below.</span></div>`
+    : hl
+      ? `<div class="callout accent" data-s="margin-bottom:12px">${icon('sparkles', 15)}<span>This is the model from your notification, highlighted at the top. Click <b>Approve / Add</b> on its row to approve it \u2014 nothing is added until you click.</span></div>`
+      : ''
+  const body = `${banner}<div class="choose-list">${list}</div>${pending.length === 0 ? `<div class="empty-d" data-s="padding:22px 4px">No discovered models are waiting. Use \u201cCheck again\u201d to ask the Hub for a fresh catalogue check.</div>` : ''}
+    <div class="callout" data-s="margin-top:12px">${icon('info', 15)}<span>Approval adds the model to your local list. It does not send a request or charge anything \u2014 it simply makes the model available to routing.</span></div>`
+  const footer = `<span class="left"><button type="button" class="btn btn-sm" data-act="disc-check"${ui.discoveryChecking ? ' disabled' : ''}>${icon('refresh', 13, ui.discoveryChecking ? 'spin' : '')} ${ui.discoveryChecking ? 'Checking\u2026' : 'Check again'}</button></span><button type="button" class="btn btn-sm" data-act="close-modal">Cancel</button><button type="button" class="btn btn-sm btn-primary" data-act="disc-add"${ui.discoverySel.length ? '' : ' disabled'}>${icon('plus', 13)} Add ${ui.discoverySel.length || ''} selected</button>`
+  return modalFrame('Discovered models \u2014 waiting approval (' + pending.length + ')', 'Approve the ones you want in your list \u2014 nothing is added automatically.', body, footer, { wide: true })
 }
 
 function evalModalHtml() {
