@@ -1,10 +1,6 @@
 {
   "name": "nika-ai-hub",
-<<<<<<< HEAD
   "version": "1.0.0-rc.114",
-=======
-  "version": "1.0.0-rc.112",
->>>>>>> origin/rc77-installer-branding-2
   "private": true,
   "description": "NIKA Hub \u2014 private gateway for Jael",
   "main": "electron/main.js",
