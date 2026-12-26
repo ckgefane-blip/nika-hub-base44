@@ -17,7 +17,7 @@ const TYPE_LIST=[
  [/genie|world-model|marble/i,'world'],
  [/antigravity|computer-use|robotics|agent/i,'agent'],
  [/veo|sora|kling|runway|pika|luma|video/i,'video'],
- [/whisper|transcri|tts|speech|audio|lyria|music/i,'audio'],
+ [/whisper|transcri|tts|speech|audio|lyria|music|orpheus/i,'audio'],
  [/embed|bge-|e5-|gte-|voyage/i,'embedding'],
  [/ocr|rerank|moderation|guard|classif/i,'other']];
 function typeOf(model,raw){
