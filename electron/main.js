@@ -35,7 +35,7 @@ else{
   saveStateTimer=setTimeout(()=>{fs.writeFile(stateFile(),JSON.stringify(b),()=>{});},400);} // rc.96: resize/move flood must not sync-block main
 
  /* rc.97: gateway in utility process; main only window/tray/menu. */
- let gatewayProc=null,gatewayReady=null;
+ let gatewayProc=null,gatewayReady=null,gatewayRestarts=[];
  function startGateway(port){
   if(gatewayReady)return gatewayReady;
   gatewayReady=new Promise((resolve,reject)=>{
@@ -56,8 +56,21 @@ else{
    if(proc.stdout)proc.stdout.on('data',d=>console.log('[gateway]',String(d).trim()));
    if(proc.stderr)proc.stderr.on('data',d=>console.log('[gateway]',String(d).trim()));
    proc.on('exit',(code)=>{console.log('gateway process exited',code);
-    if(gatewayProc===proc){gatewayProc=null;gatewayReady=null;}
-    if(!settled){settled=true;clearTimeout(timer);reject(new Error('Gateway process exited ('+code+')'));}});
+    const wasCurrent=gatewayProc===proc;
+    if(wasCurrent){gatewayProc=null;gatewayReady=null;}
+    if(!settled){settled=true;clearTimeout(timer);reject(new Error('Gateway process exited ('+code+')'));}
+    /* rc.107: a dead gateway must not leave Claude staring at
+       "Can't reach 127.0.0.1:8317" until the owner notices. Auto-restart
+       with backoff (max 5 in 5 min), window reloads when back. */
+    else if(wasCurrent&&!quitting){
+     const nowMs=Date.now();
+     gatewayRestarts=gatewayRestarts.filter(t=>nowMs-t<5*60*1000);
+     if(gatewayRestarts.length<5){gatewayRestarts.push(nowMs);
+      const delay=Math.min(15000,1000*Math.pow(2,gatewayRestarts.length-1));
+      console.log('gateway auto-restart in',delay,'ms');
+      setTimeout(()=>{if(quitting||gatewayProc)return;
+       restartGatewayProcess().then(()=>{if(win&&!win.isDestroyed())win.webContents.reloadIgnoringCache();})
+        .catch(e=>console.log('gateway auto-restart failed',e.message));},delay);}}});
   });
   gatewayReady.catch(()=>{gatewayReady=null;});
   return gatewayReady;}
