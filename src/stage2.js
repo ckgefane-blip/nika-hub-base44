@@ -69,11 +69,9 @@ function filterCoding(models, opts = {}) {
   const ok = scored.filter(x => x.fit.ok).sort((a, b) => b.score - a.score);
   if (ok.length) return { list: ok.map(x => x.m), excluded: scored.filter(x => !x.fit.ok)
     .map(x => ({ model_id: x.m.id, reason: x.fit.reason, intelligence: x.fit.intelligence })) };
-  /* Never dead-end: strongest available only, still quality-ordered. */
-  const top = scored.sort((a, b) => b.fit.intelligence - a.fit.intelligence || b.score - a.score).slice(0, 3);
-  return { list: top.map(x => x.m), excluded: scored.slice(3)
-    .map(x => ({ model_id: x.m.id, reason: x.fit.reason || 'weak_fallback_cut', intelligence: x.fit.intelligence })),
-    fallback_weak: true };
+  /* rc.116: NEVER weak fallback for coding. Empty is truthful; caller
+     returns a clear non-retryable message instead of guessing ALLaM-class. */
+  return { list: [], excluded: scored.map(x => ({ model_id: x.m.id, reason: x.fit.reason, intelligence: x.fit.intelligence })), fallback_weak: false };
 }
 /* rc.109: round-robin providers so Auto failover crosses Google/Groq/
    OpenRouter early instead of burning one rate-limited provider's models. */

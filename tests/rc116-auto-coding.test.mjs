@@ -1,0 +1,12 @@
+import assert from 'node:assert';import fs from 'node:fs';import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);const S2=require('../src/stage2.js');
+const allam={id:'groq/allam-2-7b',upstream_id:'allam-2-7b',provider_id:'groq',context_limit:131072,capabilities:{}};
+let r=S2.filterCoding([allam],{needTokens:12000});assert.equal(r.list.length,0,'weak fallback must be empty');assert.equal(r.fallback_weak,false);
+const srv=fs.readFileSync('src/server.js','utf8');
+assert.match(srv,/format==='messages'\|\|\(canon\.tools/,'Claude messages = coding Auto');
+assert.match(srv,/effectiveClass\(m\)==='free'&&FIT\.toolTested\(m,8000\)/,'proven free + tool tested 8k');
+assert.match(srv,/codingFit\(x\.model,\{\}\)\.ok&&FIT\.toolTested/,'label actual coding pick only');
+assert.doesNotMatch(srv,/ierr\(res,429,'quota_exhausted'/,'no retryable 429 final');
+assert.doesNotMatch(srv,/ierr\(res,502,'provider_failure'/,'no retryable 502 final');
+assert.match(srv,/Non-retryable: wait for reset/);
+console.log('rc116-auto-coding 7 PASS');
