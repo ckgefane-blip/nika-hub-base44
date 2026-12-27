@@ -528,7 +528,8 @@ function autoDisplayName(activeModel){
 function activeAutoModel(){
  /* Label truth: name the model Auto would really try first (shortlist top),
     not a stale queue entry. */
- try{const top=freeShortlist()[0];if(top)return top.model.upstream_id||top.model.id;}catch{}
+ try{const top=freeShortlist().find(x=>S2.codingFit(x.model,{}).ok&&FIT.toolTested(x.model,1000).ok&&GW.effectiveClass(x.model)==='free');
+  if(top)return top.model.upstream_id||top.model.id;return null;}catch{}
  try{const q=H.queue(db);const a=q.active||(q.entries||[]).find(e=>e.status==='active');
   if(a)return a.upstream_id||a.display_name||a.model_id;}catch{}
  return null;}
@@ -869,15 +870,15 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
  /* rc.108 coding/agent Auto: tools present or Claude Code client =>
     weak/small/no-tool/context-short models excluded (ALLaM-2-7b class),
     quality-ordered. Manual exact choice untouched. */
- const codingAuto=(!exactIdEarly(b.model))&&((canon.tools&&canon.tools.length)
-  ||/claude-code|coding/i.test(String(client.client_id||'')+' '+String(client.profile||''))
+ const codingAuto=(!exactIdEarly(b.model))&&(format==='messages'||(canon.tools&&canon.tools.length)
+  ||/claude|coding/i.test(String(client.client_id||'')+' '+String(client.profile||''))
   ||b.nika?.goal==='coding'||b.nika?.intent==='coding');
  if(codingAuto&&cands.length){
   const fc=S2.filterCoding(cands,{needTokens:estIn+(b.max_tokens||b.max_output_tokens||512),
    ctxOf:m=>{const h=H.healthOf(db,m.id),rs=HUB2.routeState(db,m.id)||{};
     return {health:h.status,healthProof:h.proof,okCount:rs.ok_count||0,failCount:rs.fail_count||0,latencyMs:h.latency_ms};}});
   /* B7 coding Auto only tool-tested at realistic size. */
-  const tested=fc.list.filter(m=>FIT.toolTested(m,Math.min(8000,Math.max(1000,estIn))).ok);
+  const tested=fc.list.filter(m=>GW.effectiveClass(m)==='free'&&FIT.toolTested(m,8000).ok);
   stages.coding_excluded=[...fc.excluded,...fc.list.filter(m=>!tested.includes(m))
    .map(m=>({model_id:m.id,reason:FIT.toolTested(m).reason}))];
   cands=tested;stages.coding_tool_test_required=true;stages.no_tool_tested_model=!tested.length;}
@@ -966,7 +967,7 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
     :stages.no_tool_tested_model?'No model has passed the coding tool test yet, so Auto will not guess for a tool/coding request. Run Models → Choose Claude models → Test free models for coding (you start it; preview shows request count first), or pick a manual model. Non-retryable until a model passes.'
     :stages.excluded.request_does_not_fit?'No free/eligible model can fit this request ('+estIn+' input tokens incl. system+tools; fit reasons in eligibility.excluded.fit_reasons). Non-retryable: shorten request/tools or choose a larger-limit model manually.'
     :'No eligible approved model. Exclusion reasons are in error.eligibility.excluded (approved='+stages.approved+').';
-  return ierr(res,blockedCode==='no_eligible_model'?503:403,blockedCode,blockedMsg,{request_id:rid,eligibility:elig});}
+  return ierr(res,400,blockedCode,blockedMsg+' Non-retryable: fix the stated cause, then send once.',{request_id:rid,retryable:false,eligibility:elig});}
  let messages=canon.messages;
  let compressed=0;
  if(b.nika?.compress||setting('compression')==='1'){const c=C.compressMessages(messages);messages=c.messages;compressed=c.tokens_saved;
@@ -1180,15 +1181,15 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
   const authFails=failedAttempts.filter(f=>f.auth_error);
   if(failedAttempts.length&&authFails.length===failedAttempts.length){
    const provs=[...new Set(authFails.map(f=>f.provider))].join(', ');
-   return ierr(res,502,'provider_auth_failed',
+   return ierr(res,400,'provider_auth_failed',
     'NIKA Hub accepted your Hub token, but provider authentication failed for: '+provs+'. Check that provider key in NIKA Hub → Providers → Manage → Test connection. Attempts: '+trail.map(f=>f.provider+' '+(f.status||'err')).join(', '),
-    {request_id:rid,retryable:true,attempts:trail});}
+    {request_id:rid,retryable:false,attempts:trail});}
   if(failedAttempts.length&&failedAttempts.every(f=>f.status===413))
    return ierr(res,400,'request_too_large','Request too large for every eligible model at this size ('+estIn+' input tokens). Non-retryable: shorten request/tools or pick a larger-limit model manually.',{request_id:rid,retryable:false,attempts:trail});
   if(lastErr?.status===429&&failedAttempts.some(f=>f.status===429)){const ra=Math.max(1,+lastErr.retry_after||60);
-   return ierr(res,429,'quota_exhausted',String(lastErr.message||'Rate limited by provider'),
-    {request_id:rid,retryable:true,retry_after:ra,attempts:trail,headers:{'Retry-After':String(ra)}});}
-  return ierr(res,502,'provider_failure',String(lastErr?.message||'All eligible models failed'),{request_id:rid,retryable:true,attempts:trail});}
+   return ierr(res,400,'quota_exhausted','All proven-free tool-tested models that fit are rate-limited/quota-exhausted right now (earliest reset ~'+ra+'s). Non-retryable: wait for reset, run Test free models for coding, or pick a manual model. Attempts: '+trail.map(f=>f.provider+'/'+f.model_id+' '+(f.status||'err')).join(', '),
+    {request_id:rid,retryable:false,retry_after:ra,attempts:trail});}
+  return ierr(res,400,'provider_failure','All eligible proven-free tool-tested models failed: '+String(lastErr?.message||'failed')+'. Non-retryable: check Live traffic attempt trail, then send once. Attempts: '+trail.map(f=>f.provider+'/'+f.model_id+' '+(f.status||'err')).join(', '),{request_id:rid,retryable:false,attempts:trail});}
  const {m,j}=result;const norm=GW.normalizeResult(j);
  // Truthful fallback: a specific requested chat name answered by a
  // different (mapped auto) model is fallback even on the first attempt.
