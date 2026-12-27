@@ -1,0 +1,36 @@
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+let pass=0; const ok=(c,m)=>{assert(c,m);pass++;console.log('PASS',m);};
+const AUTHPAGE=require('../src/authpage.js');
+const page=AUTHPAGE.render({mode:'login',nonce:'n',version:'1.0.0-rc.91',has_owner:true,username:'awore',biometric:false});
+ok(page.includes('Forgot password? Reset locally'),'forgot password visible');
+ok(page.includes('/api/auth/recovery/request')&&page.includes('/api/auth/recovery/reset'),'recovery routes wired');
+ok(page.includes('Providers, keys and data are preserved'),'preservation stated');
+const Database=(()=>{try{return require('node:sqlite').DatabaseSync;}catch{return null;}})();
+if(Database){
+ const db=new Database(':memory:');
+ db.exec("CREATE TABLE settings(k TEXT PRIMARY KEY,v TEXT); CREATE TABLE schema_version(v INTEGER); CREATE TABLE providers(id TEXT PRIMARY KEY,name TEXT); INSERT INTO providers VALUES('cerebras','Cerebras');");
+ const LA=require('../src/localauth.js'); LA.ensureSchema(db);
+ ok(LA.createOwner(db,{username:'Awore',password:'old-password-9'}).ok,'owner created mixed case');
+ ok(LA.login(db,{username:'AWORE',password:'old-password-9'}).ok,'username case-insensitive login');
+ const bad=LA.login(db,{username:'awore',password:'nope-nope-nope'});
+ ok(!bad.ok&&/Owner name or password does not match/.test(bad.message),'honest error surface');
+ for(let i=0;i<5;i++)LA.login(db,{username:'awore',password:'wrong-password'});
+ ok(LA.lockedFor(LA.owner(db))>0,'locked after fails');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'nika-rec-'));
+ const r=LA.requestRecovery(db,dir); ok(r.ok&&fs.existsSync(r.file),'recovery code file written');
+ const code=fs.readFileSync(r.file,'utf8').match(/[A-Z0-9]{12}/)[0];
+ ok(!LA.resetWithRecovery(db,{code:'WRONGCODE123',password:'new-password-9'}).ok,'wrong code refused');
+ const reset=LA.resetWithRecovery(db,{code,password:'new-password-9'});
+ ok(reset.ok&&reset.token,'reset succeeds + session issued');
+ ok(LA.lockedFor(LA.owner(db))===0,'lockout cleared by reset');
+ ok(LA.login(db,{username:'awore',password:'new-password-9'}).ok,'new password logs in');
+ ok(!LA.login(db,{username:'awore',password:'old-password-9'}).ok,'old password dead');
+ ok(db.prepare("SELECT COUNT(*) c FROM providers").get().c===1,'providers preserved');
+ ok(!LA.resetWithRecovery(db,{code,password:'another-pass-9'}).ok,'code single-use');
+}
+console.log(`\nrc91-recovery: ${pass} PASS, 0 FAIL`);

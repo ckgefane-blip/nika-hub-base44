@@ -88,11 +88,22 @@ function semverCmp(a,b){const pa=String(a).replace(/^v/,'').split('-')[0].split(
  const ra=String(a).includes('-'),rb=String(b).includes('-');
  if(ra&&!rb)return -1;if(!ra&&rb)return 1;
  return String(a).localeCompare(String(b));}
-async function checkUpdate(currentVersion,manifestUrl,fetchImpl=(url,opts)=>PIN.pinnedFetch(url,{method:'GET',...opts},/127\.0\.0\.1|localhost/.test(String(url)))){
+async function checkUpdate(currentVersion,manifestUrl,fetchImpl=null){
  const url=manifestUrl||process.env.NIKA_UPDATE_URL;
+ /* rc.111: pinned-IP fetch can fail behind proxy/VPN or IPv6-first DNS
+    even though the feed is fine (owner: "Could not reach the update
+    feed" while manifest served rc.110). Retry once, then fall back to
+    a normal hostname fetch. Manifest trust is unchanged: https plus
+    SHA-256 verification of the installer before anything installs. */
+ const doFetch=fetchImpl||(async(u,opts)=>{
+   try{return await PIN.pinnedFetch(u,{method:'GET',...opts},/127\.0\.0\.1|localhost/.test(String(u)));}
+   catch(e){const r=await fetch(u,{method:'GET',redirect:'follow',signal:opts&&opts.signal,headers:{'user-agent':'NIKA-Hub-update-check'}});
+     return r;}});
  if(!url)return {status:'not_set',current:currentVersion,
   message:'No update feed is set yet. To enable update checks: open Settings & System, paste your update manifest URL (a small JSON file with version, download link and notes), click Save update feed, then Check for updates. Nothing is ever downloaded automatically.'};
- try{const r=await fetchImpl(url,{signal:AbortSignal.timeout(8000)});
+ let lastErr=null;
+ for(let attempt=0;attempt<2;attempt++){try{
+  const r=await doFetch(url,{signal:AbortSignal.timeout(20000)});
   if(!r.ok)return {status:'check_failed',current:currentVersion,
    message:'Could not read the update feed (the server answered '+r.status+'). Check the URL in Settings & System and your connection, then try again.'};
   const j=await r.json();
@@ -103,7 +114,8 @@ async function checkUpdate(currentVersion,manifestUrl,fetchImpl=(url,opts)=>PIN.
    download_url:j.download_url||j.url||j.downloadUrl||null,notes:j.notes||'',sha256:j.sha256||null,size:j.size||null,
    message:newer?('A newer version is available: '+j.version+' (you have '+currentVersion+').'+(j.notes?'\n\n'+j.notes:'')+'\n\nDownload and install it when ready — your data is preserved.')
     :('You are up to date. Version '+currentVersion+' is the latest in the feed.')};
- }catch(e){return {status:'check_failed',current:currentVersion,
-  message:'Could not reach the update feed. Check the URL in Settings & System and your connection, then try again.'};}}
+ }catch(e){lastErr=e;}}
+ return {status:'check_failed',current:currentVersion,
+  message:'Could not reach the update feed ('+((lastErr&&(lastErr.code||lastErr.message))||'network error')+'). Check the URL in Settings & System and your connection, then try again.'};}
 
 module.exports={circuits,circuitOpen,circuitRecord,circuitReset,circuitForceOpen,circuitBench,circuitAck,clientDefs,detectClients,MCP_TOOLS,prometheus,checkUpdate,semverCmp};

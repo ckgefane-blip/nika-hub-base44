@@ -1,0 +1,20 @@
+# PROPOSED ONLY — do not apply/push without owner approval (pushing this
+# workflow file on rc77 branches triggers a release).
+--- a/.github/workflows/release-windows-installer.yml
++++ b/.github/workflows/release-windows-installer.yml
+@@ jobs:
++  tests:
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-node@v4
++        with: {node-version: '24'}
++      - name: Stage 1 + core suites (no keys, no provider contact)
++        run: |
++          node tests/stage1-safety-truth.test.mjs
++          node tests/router2.test.mjs
++          node tests/rc98-notification-signals.test.mjs
++          node tests/run.mjs
+   windows-installer:
++    needs: tests
+     runs-on: ubuntu-latest

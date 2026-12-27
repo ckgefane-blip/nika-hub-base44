@@ -5462,7 +5462,7 @@ async function renderNow(){const _seq=++_renderSeq,_page=page;const el=document.
      <div class="row" style="margin-top:12px"><label><input type="checkbox" ${S.degraded_mode==='1'?'checked':''} onchange="setDegraded(this.checked)" style="width:16px;height:16px;vertical-align:-3px"> Degraded mode</label>
       <label><input type="checkbox" ${S.compression==='1'?'checked':''} onchange="toggleCompression(this.checked)" style="width:16px;height:16px;vertical-align:-3px"> Context compression</label></div></section>
     <section class="card p13-card" id="set-updates"><div class="sec-head"><span class="sic">${svgIc('refresh')}</span><div><h3>Updates</h3><div class="src">Signed updates: ${S.update_manifest_url?'feed set':'not set'} · Current version: 1.0.0-rc.50</div></div></div>
-     <p class="note">Paste the URL of a small JSON manifest — {"version":"1.0.1","url":"https://…/NIKA-AI-HUB-Setup.exe","notes":"what changed"} — then save and check. Nothing downloads automatically; you install releases yourself, data preserved.</p>
+     <p class="note">Paste the URL of a small JSON manifest — {"version":"1.0.1","url":"https://…/NIKA-Hub-Setup.exe","notes":"what changed"} — then save and check. Nothing downloads automatically; you install releases yourself, data preserved.</p>
      <div class="row"><input id="updurl" placeholder="https://example.com/nika-hub-update.json" value="${esc(S.update_manifest_url||'')}" style="flex:1;min-width:200px">
       <button class="btn sm" onclick="saveUpdFeed()">Save update feed</button><button class="btn sm pri" onclick="upd()">Check for updates</button></div>
      <div id="updout" style="margin-top:10px"></div></section>

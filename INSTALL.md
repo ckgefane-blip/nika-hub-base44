@@ -33,8 +33,12 @@ warning — that is expected for this unsigned build, not a sign of damage.
    Do not close it while you use the Hub.
 5. Open the console: your browser should open http://127.0.0.1:8317 by
    itself. If it does not, open your browser and type that address exactly.
-   You should see the NIKA Hub console. (127.0.0.1 means "this PC" —
-   the console is not on the internet and nobody else can reach it.)
+   (127.0.0.1 means "this PC" — the console is not on the internet and
+   nobody else can reach it.) The first visit shows the NIKA Hub splash and
+   then **Create your owner account**: pick a password of at least 8
+   characters. It is stored only in this Hub's own `data` folder, salted and
+   hashed, and is never sent anywhere — there is no cloud account. After that
+   the console opens, and every later visit asks for that password.
 6. Find the Jael token: in the extracted folder, open the `data` folder
    (created on first run) and open `jael-ai-token.txt`. That one line is the
    key Jael uses to talk to the Hub. Keep it private — do not share

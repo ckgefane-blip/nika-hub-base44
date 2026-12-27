@@ -10,6 +10,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import assert from 'node:assert';
+import { signedInHome } from './local-session.mjs';
 const require = createRequire(import.meta.url);
 const ROOT = path.join(path.dirname(new URL(import.meta.url).pathname), '..');
 const HUB2 = require(path.join(ROOT, 'src/hub2.js'));
@@ -109,9 +110,11 @@ const up = `http://127.0.0.1:${upPort}/v1`;
   const vkey = C.vaultKey(data);
   const now = new Date().toISOString();
   const prov = (id, name) => hdb.prepare('INSERT INTO providers VALUES(?,?,?,?,1,0,?)').run(id, name, up, 'openai-compat', now);
-  const key = (pid) => hdb.prepare("INSERT INTO provider_keys(id,provider_id,label,secret_enc,capacity_class,enabled,created_at,model_scope) VALUES(?,?, 'main',?,'free',1,?,'[]')").run(pid + '-key', pid, C.enc(vkey, 'test-key-123456'), now);
+  /* A connected provider: the owner's explicit Connect recorded verified_at
+     and the key passed its test — exactly what routing eligibility requires. */
+  const key = (pid) => hdb.prepare("INSERT INTO provider_keys(id,provider_id,label,secret_enc,capacity_class,enabled,created_at,model_scope,last_test_at,last_test_ok,verified_at) VALUES(?,?, 'main',?,'free',1,?,'[]',?,1,?)").run(pid + '-key', pid, C.enc(vkey, 'test-key-123456'), now, now, now);
   const model = (id, pid, upId, cls, pin, pout) => hdb.prepare(`INSERT INTO models(id,provider_id,upstream_id,display_name,capacity_class,context_limit,capabilities,approved,enabled,price_in,price_out,source,modality,created_at)
-    VALUES(?,?,?,?,?,128000,'{"tools":true,"vision":false,"json":true}',1,1,?,?,'test','chat',?)`).run(id, pid, upId, upId, cls, pin, pout, now);
+    VALUES(?,?,?,?,?,128000,'{"tools":true,"vision":false,"json":true,"tool_test":{"passed":true,"tokens":8000}}',1,1,?,?,'test','chat',?)`).run(id, pid, upId, upId, cls, pin, pout, now);
   prov('mockfree', 'MockFree'); key('mockfree');
   model('mockfree/free1', 'mockfree', 'free1', 'free', 0, 0);
   model('mockfree/free2', 'mockfree', 'free2', 'free', 0, 0);
@@ -119,6 +122,9 @@ const up = `http://127.0.0.1:${upPort}/v1`;
   prov('paidprov', 'PaidProv'); key('paidprov');
   model('paidprov/paid1', 'paidprov', 'paid1', 'paid', 1, 1);
   prov('localprov', 'LocalProv');
+  /* A local runtime the owner explicitly connected: a keyless provider needs
+     the same explicit-Connect proof as a keyed one, or it never routes. */
+  hdb.prepare('INSERT INTO provider_verifications VALUES(?,?)').run('localprov', now);
   model('localprov/local1', 'localprov', 'local1', 'local', 0, 0);
   prov('unapproved', 'Unapproved'); key('unapproved');
   model('unapproved/un1', 'unapproved', 'un1', 'free', 0, 0);
@@ -144,10 +150,9 @@ async function startHub() {
     try { const r = await fetch(`http://127.0.0.1:${hubPort}/healthz`); if (r.ok) break; } catch {}
     await new Promise(r => setTimeout(r, 250));
   }
-  const pageRes = await fetch(`http://127.0.0.1:${hubPort}/`);
-  const page = await pageRes.text();
-  consoleToken = (pageRes.headers.get('set-cookie') || '').split(';')[0];
-  return { page, log };
+  const home = await signedInHome(`http://127.0.0.1:${hubPort}`);
+  consoleToken = home.consoleCookie || home.session || '';
+  return { page: home.html, log };
 }
 async function stopHub() { if (hub) { hub.kill('SIGKILL'); hub = null; await new Promise(r => setTimeout(r, 400)); } }
 const api = async (method, p, body, headers = {}) => {

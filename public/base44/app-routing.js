@@ -117,7 +117,7 @@
       '<div class="card-sub">'+sub+'</div></div>'+(right||'')+'</div>'+body+'</div>';
   }
   function rtOnPill(on){
-    return '<span class="pill '+(on?'pill-ok':'pill-mute')+'"><span class="d"></span>'+(on?'On':'Off')+'</span>';
+    return '<span class="pill '+(on?'pill-ok':'pill-err')+'"><span class="d"></span>'+(on?'On':'Off')+'</span>';
   }
   function rtSwRow(title, desc, on, act, extra){
     return '<div class="sw-row"><div><div class="sw-t">'+title+'</div><div class="sw-d">'+desc+'</div></div>'+

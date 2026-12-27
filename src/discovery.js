@@ -2,7 +2,7 @@
 // Discovery watchers: catalog diff, provider /models diff, official-page hash diff.
 // Proposals carry evidence + reliability score, deduped by model_id+evidence hash.
 const crypto=require('crypto');
-const {PRESETS}=require('./catalog');const GW=require('./gateway');const H=require('./hero');const PIN=require('./pinned');
+const {PRESETS}=require('./catalog');const GW=require('./gateway');const H=require('./hero');const PIN=require('./pinned');const CF=require('./cloudflare');
 const pinnedImpl=(url,opts={})=>PIN.pinnedFetch(url,{method:'GET',...opts},/127\.0\.0\.1|localhost/.test(String(url)));
 const hash=s=>crypto.createHash('sha256').update(String(s)).digest('hex');
 const now=()=>new Date().toISOString();
@@ -53,11 +53,19 @@ async function watchProviderModels(db,{fetchImpl=pinnedImpl,decKey=null,ssrfChec
    const key=db.prepare('SELECT * FROM provider_keys WHERE provider_id=? AND enabled=1').get(prov.id);
    const headers=key&&decKey?GW.providerAuthHeaders(prov.id,decKey(key)):{};
    const isCf=prov.id==='cloudflare'||/api\.cloudflare\.com/.test(prov.base_url);
-   const listUrl=isCf?prov.base_url.replace(/\/$/,'').replace(/\/ai\/v1$/,'/ai/models/search')
-    :prov.base_url.replace(/\/$/,'')+'/models';
-   const r=await fetchImpl(listUrl,{headers,signal:AbortSignal.timeout(15000)});
-   if(!r.ok)throw new Error('models '+r.status);
-   const j=await r.json();const seenKey='watch_models_'+prov.id;
+   let j;
+   if(isCf){let page=1,all=[];
+    for(;page<=20;page++){const r=await fetchImpl(CF.cfSearchUrl(prov.base_url,page,100),{headers,signal:AbortSignal.timeout(15000)});
+     const pj=await r.json().catch(()=>({}));
+     if(!r.ok)throw new Error(CF.cfErrors(pj)||('models '+r.status));
+     const res=pj.result||[];all=all.concat(res);
+     const total=pj.result_info?.total_count||all.length;
+     if(all.length>=total||res.length<100)break;}
+    j={result:CF.cfChatModels(all).chat.map(m=>({name:m.id,task:m.task}))};
+   }else{const r=await fetchImpl(prov.base_url.replace(/\/$/,'')+'/models',{headers,signal:AbortSignal.timeout(15000)});
+    if(!r.ok)throw new Error('models '+r.status);
+    j=await r.json();}
+   const seenKey='watch_models_'+prov.id;
    const prev=new Set(JSON.parse(setting(db,seenKey)||'[]'));const cur=[];
    const preset=db.prepare('SELECT * FROM catalog_presets WHERE id=?').get(prov.id);
    const listed=isCf?(j.result||[]).map(m=>({id:m.name||m.id})):(j.data||j.models||[]);

@@ -3,7 +3,7 @@
 // owner fallback chains (auto:<name>) and routing pressure. Pure DB reads
 // plus validated writes; server.js owns HTTP, audit and inference.
 const crypto=require('crypto');
-const C=require('./core');const GW=require('./gateway');
+const C=require('./core');const GW=require('./gateway');const FR=require('./free-rank');const S1=require('./stage1');
 
 const MODALITIES=[
  ['chat','Chat'],['image','Image'],['video','Video'],['audio','Audio'],
@@ -50,11 +50,11 @@ function modalitiesOf(model){
  const inferred=inferModality((model&&(model.upstream_id||model.display_name||model.id))||'');
  if(inferred!=='chat'&&out.includes('chat')&&out.length===1)return [inferred];
  return out.length?out:['chat'];}
-function inferModality(name){
+function inferModality(name){const t=S1.typeOf({upstream_id:name});if(t!=='chat')return t==='embedding'?'embeddings':t;
  const n=String(name||'').toLowerCase();
- if(/embed|bge-|e5-|gte-|voyage|jina-embed/.test(n))return 'embeddings';
+ if(/ocr|embed|bge-|e5-|gte-|voyage|jina-embed/.test(n))return 'embeddings';
  if(/rerank|classif|moderation|guard|judge|decision/.test(n))return 'decision';
- if(/lyria|music|song|udio|suno|whisper|transcri|tts|speech|voice|audio|parakeet|canary/.test(n))return 'audio';
+ if(/lyria|music|song|udio|suno|whisper|transcri|tts|speech|voice|audio|parakeet|canary|orpheus/.test(n))return 'audio';
  if(/video|sora|veo|kling|runway|pika|luma|wan-|hunyuan-video/.test(n))return 'video';
  if(/image|dall-e|gpt-image|imagen|flux|stable-diffusion|sdxl|midjourney|ideogram|recraft/.test(n))return 'image';
  if(/search|sonar|perplexity|tavily|exa|brave/.test(n))return 'search';
@@ -64,7 +64,7 @@ function inferModality(name){
 // Interactions API was picked first by auto:free-first and 400'd). These
 // are excluded from chat routing entirely; they may still serve their own
 // modality surface if one exists.
-const NON_CHAT_NAME=/lyria|music[-_ ]?gen|song[-_ ]?gen|udio|suno|interactions|deep[-_ ]?research|computer[-_ ]?use|robotics|native[-_ ]?audio|live[-_ ]?api|gemini-live|aqa|learnlm|medlm|paligemma|embedding|imagen|veo|tts|whisper|transcri/;
+const NON_CHAT_NAME=/orpheus|ocr|lyria|music[-_ ]?gen|song[-_ ]?gen|udio|suno|interactions|deep[-_ ]?research|computer[-_ ]?use|robotics|native[-_ ]?audio|live[-_ ]?api|gemini-live|aqa|learnlm|medlm|paligemma|embedding|imagen|veo|tts|whisper|transcri/;
 function chatIncompatible(model){
  if(!model)return false;
  const caps=parseJson(model.capabilities,model.capabilities||{});
@@ -249,19 +249,29 @@ function setStrategy(db,input={}){
 // Weighted reliability/speed/intelligence(quality) + the guardrail bonuses
 // routing always had: capacity class, auto:best/private profile, expiry
 // urgency, bandit. Manual order is applied by the caller as primary key.
+function freeRankOf(db,model){
+ let rs=null;try{rs=db.prepare('SELECT ok_count,fail_count,latency_ms FROM hub_route_state WHERE route_id=?').get(model.id);}catch{}
+ const h=healthOf(db,model.id);
+ return FR.rankFreeModel(model,{health:healthStatus(db,model.id),
+  healthProof:h.proof,okCount:rs?.ok_count,failCount:rs?.fail_count,
+  latencyMs:rs?.latency_ms??h.latency_ms});}
 function score(db,model,opts={}){
  const strategy=opts.strategy||getStrategy(db);
  const w=strategy.weights,sum=w.reliability+w.speed+w.intelligence||100;
- let s=((num(model.reliability)*w.reliability)+(num(model.speed)*w.speed)
-  +(num(model.quality)*w.intelligence))/sum;
+ const fr=freeRankOf(db,model);
+ // Intelligence-level free ranking is the base; owner strategy weights
+ // tilt it (intelligence weight amplifies the intelligence part).
+ let s=fr.score+(fr.parts.intelligence/40)*(w.intelligence/sum)*20
+  +(fr.parts.reliability/15)*(w.reliability/sum)*10
+  +(fr.parts.latency/10)*(w.speed/sum)*10;
  s+={free:30,limited_time_paid:25,local:15,paid:0}[GW.effectiveClass(model)]||0;
- if(opts.profile==='auto:best')s+=num(model.quality)*0.4;
+ if(opts.profile==='auto:best')s+=fr.parts.intelligence*0.4;
  if(opts.profile==='auto:private'&&model.capacity_class==='local')s+=100;
  const expires=opts.expires_at||model.expires_at;
  if(expires){const days=(Date.parse(expires)-(opts.nowMs||Date.now()))/864e5;
   if(days<7)s+=20;if(days<2)s+=20;}
  const hs=healthStatus(db,model.id);
- s+=hs==='green'?25:hs==='yellow'?-10:hs==='red'?-100:0;
+ if(hs==='red')s-=100;
  return s+C.banditScore(db,model.id);}
 function rankModels(db,models,opts={}){
  const strategy=opts.strategy||getStrategy(db);
@@ -290,11 +300,9 @@ function roleOf(model){
 function curatedScore(db,model){
  const health={...healthOf(db,model.id),status:healthStatus(db,model.id)};
  if(health.status==='red'||chatIncompatible(model))return null;
- const parts={};
- parts.health=health.status==='green'?40:health.status==='yellow'?12:20;
- parts.quality=Math.round(num(model.quality)*0.25*10)/10;
- parts.speed=Math.round(num(model.speed)*0.15*10)/10;
- parts.reliability=Math.round(num(model.reliability)*0.10*10)/10;
+ const fr=freeRankOf(db,model);
+ const parts={...fr.parts};
+ parts.health=fr.parts.health*2; // curated scale: health/proof up to 40
  const pool=poolFor(db,model.id);
  parts.quota=pool&&pool.quota_tokens!==null?(pool.quota_tokens>0?8:0):4;
  parts.cost={free:10,limited_time_paid:8,local:6,paid:0}[GW.effectiveClass(model)]||0;
@@ -328,7 +336,7 @@ function curated(db,opts={}){
  const list=[...picked.values()].sort((a,b)=>b.score-a.score);
  return {curated:list,overrides,total:all.length,working:scored.length,dead_or_incompatible:dead,
   hidden:all.length-list.length,
-  explain:'Score = health (green 40 / unknown 20 / yellow 12, red excluded) + quality x0.25 + speed x0.15 + reliability x0.10 + quota headroom (8/4/0) + cost class (free 10, limited-time 8, local 6, paid 0) + role relevance (reasoning/heavy-duty/coding/fastest/vision/modality) - preview penalty. Best 3 per role, then top overall, max 24, provider-capped. Dead models auto-hidden from curated view and excluded from routing.'};}
+  explain:'Free-rank intelligence algorithm: intelligence 40 (measured quality or name-tier prior) + health/proof 20 (x2 in curated) + reliability 15 + latency 10 + context 10 + capability 5, plus quota/cost/role in curated. Same ranking drives live queue, routing and Playground recommended. Best 3 per role, then top overall, max 24, provider-capped.'};}
 // ---- Fallback chains -------------------------------------------------------
 function chainRow(r){
  if(!r)return null;
@@ -452,15 +460,15 @@ function queue(db,opts={}){
    {strategy,profile:'auto:free-first',nowMs,
     expiresFor:m=>poolFor(db,m.id)?.expires_at||null})
   .map(m=>rows.find(r=>r.m.id===m.id));
- const hrank={green:0,unknown:1,yellow:2,red:3};
- eligibleRows.sort((a,b)=>(hrank[a.health_status]??1)-(hrank[b.health_status]??1));
+ // Live queue order IS the free-rank order (health/proof already in score);
+ // no health-only resort may override intelligence ranking.
  const rest=rows.filter(r=>r.status)
   .sort((a,b)=>b.score-a.score||String(a.m.id).localeCompare(String(b.m.id)));
  const ordered=[...eligibleRows,...rest];
  const entries=ordered.map((r,i)=>{
   const isActive=i===0&&!r.status;
   const status=isActive?'active':(r.status||'queued');
-  return {position:i+1,model_id:r.m.id,provider:r.m.provider_id,
+  return {position:i+1,model_id:r.m.id,provider:r.m.provider_id,upstream_id:r.m.upstream_id,
    display_name:r.m.display_name,capacity_class:GW.effectiveClass(r.m),
    modality:modalityOf(r.m),status,
    quota_remaining:r.known?r.pool.quota_tokens:null,
@@ -469,7 +477,7 @@ function queue(db,opts={}){
    health:r.health_status,health_status:r.health_status,
    last_checked:r.health_checked,latency_ms:r.health_latency,
    cooldown_until:r.circuit?r.circuit.opened_until:null,
-   score:r.score,
+   score:r.score,free_rank:freeRankOf(db,r.m),
    reason:isActive?'Next to serve for auto:free-first under the '+strategy.name.replace(/_/g,' ')+' strategy'
      :status==='queued'?'Queued behind '+i+' model(s) under the '+strategy.name.replace(/_/g,' ')+' strategy'
      :r.reasons.join('; ')};});
@@ -480,7 +488,7 @@ function queue(db,opts={}){
    "SELECT MAX(at)a FROM request_attempts WHERE model_id=? AND status='ok'").get(e.model_id)?.a||null;
   const lastBad=db.prepare(
    "SELECT MAX(at)a FROM request_attempts WHERE model_id=? AND status='error'").get(e.model_id)?.a||null;
-  active={model_id:e.model_id,provider:e.provider,display_name:e.display_name,
+  active={model_id:e.model_id,provider:e.provider,upstream_id:e.upstream_id,display_name:e.display_name,
    status:'active',quota_remaining:e.quota_remaining,quota_total:e.quota_total,
    reset_at:e.reset_at,health:e.health,cooldown_until:e.cooldown_until,
    last_success_at:lastOk,last_failure_at:lastBad};}
@@ -584,6 +592,6 @@ function hero(db,opts={}){
 module.exports={MODALITIES,MODALITY_IDS,RESERVED_CHAINS,STRATEGY_PRESETS,
  STRATEGY_NAMES,modalityOf,poolFor,quotaExhausted,circuits,openCircuits,
  circuitOpen,eligible,healthStatus,RED_TTL_MS,GREEN_TTL_MS,getStrategy,setStrategy,score,rankModels,
- listChains,getChain,createChain,updateChain,deleteChain,hero,modalitiesOf,chatIncompatible,modelCooldowns,modelCooldownUntil,demoteModel,modelHealth,healthOf,healthNotifications,setModelHealth,roleOf,curatedScore,curated,modelOverrides,inferModality,normalizeModality,
+ listChains,getChain,createChain,updateChain,deleteChain,hero,freeRankOf,modalitiesOf,chatIncompatible,modelCooldowns,modelCooldownUntil,demoteModel,modelHealth,healthOf,healthNotifications,setModelHealth,roleOf,curatedScore,curated,modelOverrides,inferModality,normalizeModality,
  SWITCH_REASONS,getSwitches,recordSwitch,queue,
  _id:()=>crypto.randomUUID()};

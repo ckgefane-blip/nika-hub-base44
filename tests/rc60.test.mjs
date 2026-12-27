@@ -7,12 +7,12 @@ const CS = require(path.join(ROOT, 'src/clientstatus.js'));
 let pass = 0, fail = 0;
 const t = (n, fn) => { try { fn(); pass++; console.log('PASS', n); }
   catch (e) { fail++; console.log('FAIL', n, '-', e.message); } };
-const ctx = { version: '1.0.0-rc.70', bootId: 'boot-now',
+const ctx = { version: '1.0.0-rc.104', bootId: 'boot-now',
   bootAt: '2026-12-23T07:00:00.000Z' };
 
 t('version rc61', () => assert.equal(
   JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version,
-  '1.0.0-rc.70'));
+  '1.0.0-rc.104'));
 t('no request = not stale, not current', () => {
   const a = CS.assessLastRequest(null, ctx);
   assert.deepEqual([a.present, a.current, a.stale], [false, false, false]); });
@@ -22,7 +22,7 @@ t('pre-rc55 blocked request is stale older_version', () => {
   assert.deepEqual([a.current, a.stale, a.reason],
     [false, true, 'older_version']); });
 t('same version previous process is stale', () => {
-  const a = CS.assessLastRequest({ id: 'r2', hub_version: '1.0.0-rc.70',
+  const a = CS.assessLastRequest({ id: 'r2', hub_version: '1.0.0-rc.104',
     boot_id: 'boot-old', created_at: '2026-12-23T08:00:00.000Z' }, ctx);
   assert.equal(a.reason, 'previous_process'); });
 t('legacy unstamped pre-boot request is stale', () => {
@@ -30,17 +30,17 @@ t('legacy unstamped pre-boot request is stale', () => {
     created_at: '2026-12-23T01:22:10.824Z' }, ctx);
   assert.equal(a.reason, 'before_current_process'); });
 t('current boot request is current', () => {
-  const a = CS.assessLastRequest({ id: 'r4', hub_version: '1.0.0-rc.70',
+  const a = CS.assessLastRequest({ id: 'r4', hub_version: '1.0.0-rc.104',
     boot_id: 'boot-now', created_at: '2026-12-23T07:05:00.000Z' }, ctx);
   assert.deepEqual([a.current, a.stale, a.reason], [true, false, 'current']); });
 t('owner-cleared exact request is not current', () => {
-  const a = CS.assessLastRequest({ id: 'r4', hub_version: '1.0.0-rc.70',
+  const a = CS.assessLastRequest({ id: 'r4', hub_version: '1.0.0-rc.104',
     boot_id: 'boot-now', created_at: '2026-12-23T07:05:00.000Z' },
     { ...ctx, clearedRequestId: 'r4' });
   assert.deepEqual([a.current, a.cleared, a.reason],
     [false, true, 'cleared_by_owner']); });
 t('new request after clear is current again', () => {
-  const a = CS.assessLastRequest({ id: 'r5', hub_version: '1.0.0-rc.70',
+  const a = CS.assessLastRequest({ id: 'r5', hub_version: '1.0.0-rc.104',
     boot_id: 'boot-now', created_at: '2026-12-23T07:06:00.000Z' },
     { ...ctx, clearedRequestId: 'r4' });
   assert.equal(a.current, true); });
@@ -55,7 +55,7 @@ const set = (k, v) => db.prepare(
   'INSERT OR REPLACE INTO settings(k,v) VALUES(?,?)').run(k, v);
 const setting = k => db.prepare('SELECT v FROM settings WHERE k=?').get(k)?.v;
 set('gateway_boot_id', 'boot-now'); set('gateway_boot_at', ctx.bootAt);
-set('gateway_version', '1.0.0-rc.70');
+set('gateway_version', '1.0.0-rc.104');
 db.prepare(`INSERT INTO requests(id,client_id,requested_model,classification,
   status,modality,error,created_at,hub_version,boot_id)
   VALUES(?,?,?,?,?,'chat',?,?,?,?)`).run('old-blocked', 'claude-desktop',
@@ -84,7 +84,7 @@ t('current-boot success connects', () => {
     status,provider,upstream_model,modality,created_at,hub_version,boot_id)
     VALUES(?,?,?,?,?,?,?,'chat',?,?,?)`).run('new-ok', 'claude-desktop',
     'claude-hub-auto', 'internal', 'ok', 'google', 'gemini-x',
-    '2026-12-23T07:05:00.000Z', '1.0.0-rc.70', 'boot-now');
+    '2026-12-23T07:05:00.000Z', '1.0.0-rc.104', 'boot-now');
   const c = claude();
   assert.equal(c.status, 'connected');
   assert.equal(c.lastRequest.current, true); });
@@ -93,7 +93,7 @@ t('current-boot failure is not-working (not hidden)', () => {
     status,modality,error,created_at,hub_version,boot_id)
     VALUES(?,?,?,?,?,'chat',?,?,?,?)`).run('new-blocked', 'claude-desktop',
     'claude-hub-auto', 'restricted', 'blocked', 'classification_blocked',
-    '2026-12-23T07:06:00.000Z', '1.0.0-rc.70', 'boot-now');
+    '2026-12-23T07:06:00.000Z', '1.0.0-rc.104', 'boot-now');
   const c = claude();
   assert.equal(c.status, 'configured_not_working');
   assert.equal(c.lastRequest.current, true); });

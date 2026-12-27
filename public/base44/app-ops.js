@@ -370,7 +370,10 @@
   window.__relayOps = {
     init:function(c){ CTX = c; },
     settingsCards:settingsCards,
-    auditCard:auditCard,
+    /* The security page renders this card, and a direct /#/security load makes
+       that page the very first paint — before this module's afterRender() has
+       run sync(). Sync here so the module's helpers exist on that first paint. */
+    auditCard:function(){ if (!sync()) return ''; return auditCard(); },
     act:act, input:input, change:change, afterRender:afterRender
   };
 })();

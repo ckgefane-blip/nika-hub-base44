@@ -31,7 +31,7 @@
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
     "shortcutName": "NIKA Hub",
-    "artifactName": "NIKA-AI-HUB-Setup-${version}.exe",
+    "artifactName": "NIKA-Hub-Setup-${version}.exe",
     "deleteAppDataOnUninstall": false
   },
   "asarUnpack": [

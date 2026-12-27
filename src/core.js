@@ -30,9 +30,16 @@ function countEmails(text){
   n++;}
  return n;}
 const PLACEHOLDER_VALUES=new Set(['string','number','boolean','object','array','null','undefined','example','placeholder','redacted','required','optional','true','false','password','api_key','apikey','token','secret','your_api_key','your-api-key','your_password','changeme','none','n/a','missing','invalid','incorrect','expired','field','policy','manager','reset','protection','authentication','credentials','credential','value','values','key','keys','here','this','that','with','from','your','mine','the','and','for','not','set','get','use','using','used','enter','provide','provided','prompt','input','output','header','headers','variable','environment','config','configuration','settings','setting','await','return','function','async','new','typeof','void','delete','instanceof','prompt(']);
+// rc.73: type annotations are not credentials. `password: str`,
+// `access_token: bytes`, `api_key: SecretStr` and `secret: str = env[...]`
+// are declarations a coding agent reads in ordinary source code; the value
+// is a type name, so no literal credential is present. Genuine labelled
+// literals (`password: q7`, `api_key: sk-...`) still count.
+const TYPE_NAMES=new Set(['str','int','bool','float','bytes','bytearray','dict','list','set','tuple','frozenset','complex','decimal','any','unknown','never','void','char','long','short','double','bigint','symbol','json','uuid','guid','buffer','secretstr','secretbytes','datetime','timestamp','duration']);
 function isPlaceholderValue(v){
  const low=v.toLowerCase();
  if(PLACEHOLDER_VALUES.has(low))return true;
+ if(TYPE_NAMES.has(low))return true;
  if(/^(?:x{2,}|\*{2,}|\.{2,}|-{2,}|_{2,}|<[^>]*>|\{\{.*\}\}|\$\{.*\}|%[^%]+%|your[-_]|example[-_]?|placeholder|redacted|insert[-_]|replace[-_]|todo\b|tbd\b)/i.test(v))return true;
  if(/^(?:string|number|boolean|object|array)(?:\[\])?$/.test(low))return true;
  return false;}
@@ -153,13 +160,31 @@ function segmentsOf(value){
    content_block_index:value.content_block_index??null}];
  const text=partText(value);
  return text?[{text,message_index:null,content_block_index:null}]:[];}
+// Claude Desktop/Code inject client context (account email, git config,
+// environment) into USER messages wrapped in <system-reminder> blocks.
+// That is client boilerplate, not user-authored content: an email address
+// there must not raise the whole request to confidential/local-only.
+// Secrets inside a reminder still raise to restricted, and a genuine
+// email typed outside any reminder still raises to confidential.
+function splitReminders(text){
+ const reminders=[];let rest='',last=0;
+ const re=/<system-reminder>[\s\S]*?<\/system-reminder>/gi;let m;
+ while((m=re.exec(text))){rest+=text.slice(last,m.index)+'\n';
+  reminders.push(m[0]);last=m.index+m[0].length;}
+ rest+=text.slice(last);
+ return {rest,reminders};}
 function inspectParts(parts={}){
  const findings=[];
  for(const [part,value] of Object.entries(parts||{})){
   for(const seg of segmentsOf(value)){
    if(!seg.text)continue;
-   const found=BOILERPLATE_PARTS.has(part)
-    ?credentialFindings(seg.text):ruleFindings(seg.text);
+   let found;
+   if(BOILERPLATE_PARTS.has(part))found=credentialFindings(seg.text);
+   else if(part==='user'||part==='assistant'){
+    const {rest,reminders}=splitReminders(seg.text);
+    found=[...ruleFindings(rest),
+     ...reminders.flatMap(r=>credentialFindings(r))];}
+   else found=ruleFindings(seg.text);
    for(const f of found)
     findings.push({part,kind:f.kind,level:f.level,rule_id:f.rule_id,
      message_index:seg.message_index,

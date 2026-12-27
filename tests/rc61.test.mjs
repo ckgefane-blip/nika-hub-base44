@@ -14,7 +14,7 @@ async function t(n, fn) { try { await fn(); pass++; console.log('PASS', n); }
   catch (e) { fail++; console.log('FAIL', n, '-', e.message); } }
 
 await t('version rc61', () => assert.equal(JSON.parse(
-  fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, '1.0.0-rc.70'));
+  fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, '1.0.0-rc.104'));
 await t('provider key whitespace/quotes trimmed in auth header', () => {
   assert.equal(GW.providerAuthHeaders('groq', '  "gsk_test123" \n').Authorization,
     'Bearer gsk_test123');
@@ -43,10 +43,11 @@ const up = `http://127.0.0.1:${upstream.address().port}/v1`;
   const now = new Date().toISOString();
   const prov = id => db.prepare('INSERT INTO providers VALUES(?,?,?,?,1,0,?)')
     .run(id, id, up, 'openai-compat', now);
+  /* Connected provider: the owner's explicit Connect recorded verified_at. */
   const key = pid => db.prepare(`INSERT INTO provider_keys(id,provider_id,label,
-    secret_enc,capacity_class,enabled,created_at,model_scope)
-    VALUES(?,?,'main',?,'free',1,?,'[]')`)
-    .run(pid + '-key', pid, C.enc(vkey, '  test-key-123456 \n'), now);
+    secret_enc,capacity_class,enabled,created_at,model_scope,last_test_at,last_test_ok,verified_at)
+    VALUES(?,?,'main',?,'free',1,?,'[]',?,1,?)`)
+    .run(pid + '-key', pid, C.enc(vkey, '  test-key-123456 \n'), now, now, now);
   const model = (id, pid, upId, q) => db.prepare(`INSERT INTO models(id,provider_id,
     upstream_id,display_name,capacity_class,context_limit,capabilities,approved,
     enabled,quality,speed,reliability,price_in,price_out,source,modality,created_at)

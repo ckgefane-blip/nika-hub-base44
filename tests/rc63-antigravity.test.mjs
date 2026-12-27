@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { signedInHome } from './local-session.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -23,12 +24,12 @@ async function test(name, fn) {
 
 const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
 
-await test('version bumped to 1.0.0-rc.70 in package.json & installer.nsi', () => {
+await test('version bumped to 1.0.0-rc.104 in package.json & installer.nsi', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert.equal(pkg.version, '1.0.0-rc.70');
+  assert.equal(pkg.version, '1.0.0-rc.104');
   const nsi = read('electron/installer.nsi');
-  assert.ok(nsi.includes('!define APPVERSION "1.0.0-rc.70"'));
-  assert.ok(nsi.includes('VIProductVersion "1.0.0.70"'));
+  assert.ok(nsi.includes('!define APPVERSION "1.0.0-rc.104"'));
+  assert.ok(nsi.includes('VIProductVersion "1.0.0.87"'));
 });
 
 await test('F-01 rc64: console token HttpOnly cookie, never renderer-visible', () => {
@@ -154,8 +155,9 @@ const up = `http://127.0.0.1:${upstream.address().port}/v1`;
   const db = openDb(path.join(data, 'nika.db')); const vkey = C.vaultKey(data);
   const now = new Date().toISOString();
   db.prepare('INSERT INTO providers VALUES(?,?,?,?,1,0,?)').run('mockp', 'MockP', up, 'openai-compat', now);
-  db.prepare("INSERT INTO provider_keys(id,provider_id,label,secret_enc,capacity_class,enabled,created_at,model_scope) VALUES('k1','mockp','main',?,'free',1,?,'[]')")
-    .run(C.enc(vkey, 'test-key-123456'), now);
+  /* Connected provider: the owner's explicit Connect recorded verified_at. */
+  db.prepare("INSERT INTO provider_keys(id,provider_id,label,secret_enc,capacity_class,enabled,created_at,model_scope,last_test_at,last_test_ok,verified_at) VALUES('k1','mockp','main',?,'free',1,?,'[]',?,1,?)")
+    .run(C.enc(vkey, 'test-key-123456'), now, now, now);
   db.prepare("INSERT INTO models(id,provider_id,upstream_id,display_name,capacity_class,context_limit,capabilities,approved,enabled,quality,speed,reliability,price_in,price_out,source,modality,created_at) VALUES('mockp/m1','mockp','m1','m1','free',128000,'{\"tools\":true}',1,1,90,90,90,0,0,'test','chat',?)")
     .run(now);
   db.prepare("INSERT OR REPLACE INTO clients(id,name,kind,enabled,budget_usd,profile,created_at) VALUES('claude-desktop','Claude Desktop','desktop',1,0,'auto:free-first',?)").run(now);
@@ -177,9 +179,9 @@ for (let i = 0; i < 60; i++) {
 }
 const H = { Authorization: 'Bearer nika_rc63_tok_12345', 'Content-Type': 'application/json' };
 await test('live F-01 rc64: GET / sets HttpOnly cookie, token absent from HTML', async () => {
-  const r = await fetch(`http://127.0.0.1:${port}/`);
-  const html = await r.text();
-  assert.match(r.headers.get('set-cookie') || '', /nika_console=[^;]+; HttpOnly/);
+  const home = await signedInHome(`http://127.0.0.1:${port}`);
+  const html = home.html;
+  assert.match(home.page.headers.get('set-cookie') || '', /nika_console=[^;]+; HttpOnly/);
   assert.ok(!html.includes('name="nika-console-token"'));
 });
 await test('live F-09: GET /app-icon.png and /favicon.ico return 200', async () => {

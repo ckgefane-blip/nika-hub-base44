@@ -76,6 +76,10 @@ window.NikaGateway = (function(){
      inputs:'{ code } — one of en ru yo ar fr es pt de hi zh',
      result:'{ code, applied, fallbackUsed } persisted in backend settings',
      errors:'UNSUPPORTED_LANGUAGE'},
+    {name:'classifyText',wired:'Security & audit > Content classifier',
+     inputs:'{ text, declared? }',
+     result:'{ declared, effective, matches, specifics, rules, local_only, external_allowed, note } from POST /api/security/classify-test — rule ids and counts only, matched values never returned',
+     errors:'HTTP_*'},
     {name:'saveProviderCredential',wired:'Connect provider > key step',
      inputs:'{ providerId, secret } (memory only, sent once on connect)',
      result:'{ credentialRef, last4 }',errors:'INVALID_KEY'},
@@ -123,6 +127,12 @@ window.NikaGateway = (function(){
     CONTRACT: CONTRACT,
     LANGUAGES: LANGS,
     _api: api, _checked: checked, _loadPresets: loadPresets,
+    classifyText:function(input){
+      /* The shared classifier runs inside the Hub process; this call never
+         leaves the machine and the reply carries rule ids + counts only. */
+      return api('POST','/api/security/classify-test',{text:String((input&&input.text)||''),
+        declared:(input&&input.declared)||undefined});
+    },
     checkProviderHealth:function(input){
       return api('POST','/api/models/health/check',{}).then(function(r){
         var byProvider={};

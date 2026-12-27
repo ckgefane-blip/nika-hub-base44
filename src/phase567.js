@@ -4,6 +4,7 @@
 const crypto=require('crypto');
 const C=require('./core');
 const H=require('./hero');
+const LIFE=require('./lifecycle');
 const {getKeyUrl,searchTerms}=require('./catalog');
 
 const MODALITY_DEFS={
@@ -71,8 +72,10 @@ function keysOverview(db,opts={}){
   const resets=ppools.map(p=>p.reset_at).filter(Boolean).sort();
   const nextExpiry=expiries.find(x=>Date.parse(x)>=nowMs)||expiries[0]||null;
   const expiryDays=nextExpiry?Math.round((Date.parse(nextExpiry)-nowMs)/864e5*10)/10:null;
-  const connected=!!prov&&prov.enabled===1
-   &&(pkeys.some(k=>k.enabled)||base.auth==='none'||base.capacity_class==='local');
+  /* Connection is the lifecycle's Connected state — enabled plus a verified
+     credential — never "enabled with any stored key". */
+  const life=(()=>{try{return LIFE.stateOf(db,base.id,prov)}catch{return null}})();
+  const connected=!!life&&life.state==='connected';
   const status=connected?'connected':(pkeys.length?'needs_test'
    :(base.verified===0?'setup_needed':'not_connected'));
   return {...base,connected,status,

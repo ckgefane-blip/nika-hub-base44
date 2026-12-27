@@ -74,6 +74,7 @@ stated on their official pages at last check. One account per provider.
   models grouped Free / Trial / Paid / Local, plus `auto:free-first`,
   `auto:best`, `auto:private`.
 - **Classification** — default is *internal* for external clients (and your configured default for Jael; *confidential*/*restricted* stay local-only, fail-closed). Choose *public* only for work that may go to unapproved free cloud providers. The Hub enforces this even if a client asks otherwise.
+- **Confidential traffic** (Settings → Privacy) — *Local only* by default: confidential material (personal, financial, health) never leaves this machine and fails closed when no local model can answer. Choosing *Approved providers* is an explicit owner decision to let confidential material use the providers you approved; credentials (restricted) still stay local-only under either setting. A blocked request names the rule that raised the class.
 - **Paid ceiling** — $0 by default: paid models cannot be drawn, ever,
   silently. Raise it deliberately in Settings only if you decide to pay.
 - **Quality Lab** — run eval suites against your approved models; scores
@@ -93,7 +94,7 @@ stated on their official pages at last check. One account per provider.
 |---|---|
 | "No models approved yet" | Connect a provider, then Add model in Models & Catalog |
 | Connect test fails: auth | Re-copy the key (no spaces); check it's the provider on the card |
-| Chat blocked: local-only | Classification is confidential/restricted and no local model is approved — approve a local model (Ollama etc.) or set public for non-sensitive work |
+| Chat blocked: local-only | The request's content (the error names the rule, e.g. `pii.email`) is confidential/restricted and no local model can answer. Approve a local model (Ollama etc.), or — if you accept that trade-off — set Settings → Privacy → Confidential traffic to *Approved providers*. Credentials (restricted) always need a local model. |
 | Chat blocked: budget | Per-client token/$ budget reached — raise it in Agents & Integrations |
 | Paid model never used | $0 ceiling is doing its job — raise it in Settings only deliberately |
 | Console won't open | Hub window must be running; address is the live root endpoint shown in Settings (http://127.0.0.1:<live port>, no /v1) |

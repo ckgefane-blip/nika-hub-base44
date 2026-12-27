@@ -433,7 +433,7 @@
     }).join('');
     return pageHead('Activity log','Every request the gateway handled, newest first.',
         '<div class="input-wrap"><span class="ic">'+icon('search',15)+'</span><input class="input search-input" data-act="asearch" placeholder="Search model or path" value="'+esc(state.filters.activity.q)+'"></div>'+
-        '<button class="btn" data-act="toggle-live">'+icon('zap',16)+'<span>'+(ui.live?'Live on':'Live off')+'</span></button>')+
+        '<button class="btn" data-act="toggle-live">'+icon('zap',16)+'<span class="'+(ui.live?'onoff-on':'onoff-off')+'">'+(ui.live?'Live on':'Live off')+'</span></button>')+
       '<div class="banner" style="background:var(--surface-2);border-color:var(--line);color:var(--muted)">'+icon('info',16)+
         '<div><b>Asked for</b> is the name the client sent; <b>the model under it</b> is what actually answered. Press <b>Why?</b> on a row to see how a name was resolved.</div></div>'+
       '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">'+
@@ -600,12 +600,16 @@
     init:function(c){ CTX = c; },
     PAGES:{ overview:guard(pageOverview), models:guard(pageModels), providers:guard(pageProviders),
             usage:guard(pageUsage), activity:guard(pageActivity), settings:guard(pageSettings) },
-    modelRows:modelRows,
-    filteredModels:filteredModels,
-    activityRows:activityRows,
-    filteredActivity:filteredActivity,
-    usageRows:usageRows,
-    totals:totals,
+    /* Other modules read these rows and totals, and such a page can be the very
+       first paint of a session (a direct /#/traffic load) — before this module's
+       afterRender() has run sync(). Resolve the context first, and hand back the
+       empty shape each caller expects when there is no state yet. */
+    modelRows:function(){ return sync() ? modelRows() : ''; },
+    filteredModels:function(){ return sync() ? filteredModels() : []; },
+    activityRows:function(){ return sync() ? activityRows() : ''; },
+    filteredActivity:function(){ return sync() ? filteredActivity() : []; },
+    usageRows:function(){ return sync() ? usageRows() : []; },
+    totals:function(){ return sync() ? totals() : { requests:0, tokens:0, cost:0, avg:0 }; },
     act:act
   };
 })();
