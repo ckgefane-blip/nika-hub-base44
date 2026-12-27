@@ -526,13 +526,18 @@ function includeAllowlist(){const ov=H.modelOverrides(db);
 function autoDisplayName(activeModel){
  return activeModel?'NIKA Hub Auto \u00b7 '+activeModel:'NIKA Hub Auto';}
 function activeAutoModel(){
- /* Label truth: name the model Auto would really try first (shortlist top),
-    not a stale queue entry. */
- try{const top=freeShortlist().find(x=>S2.codingFit(x.model,{}).ok&&FIT.toolTested(x.model,1000).ok&&GW.effectiveClass(x.model)==='free');
-  if(top)return top.model.upstream_id||top.model.id;return null;}catch{}
- try{const q=H.queue(db);const a=q.active||(q.entries||[]).find(e=>e.status==='active');
-  if(a)return a.upstream_id||a.display_name||a.model_id;}catch{}
- return null;}
+ /* rc.117 label truth: ONLY a proven coding pick may be named —
+    proven-free + coding-fit (never ALLaM-class) + tool-tested >=8k +
+    usable key + terms approved + not access-benched. No queue fallback:
+    the stale queue active entry was ALLaM, so the picker labelled Auto
+    'allam-2-7b' even though coding Auto would never pick it. No proven
+    pick => plain 'NIKA Hub Auto', never a guessed name. */
+ try{const terms=HUB2.termsApprovedSet(db);
+  const top=freeShortlist().find(x=>{const m=x.model;
+   return S2.codingFit(m,{}).ok&&FIT.toolTested(m,8000).ok
+    &&GW.effectiveClass(m)==='free'&&providerEnabled(m)&&hasUsableKey(m)
+    &&terms.has(m.provider_id)&&!accessBenchFor(m);});
+  return top?(top.model.upstream_id||top.model.id):null;}catch{return null;}}
 function hasConfiguredKey(model){
  const any=db.prepare('SELECT COUNT(*)c FROM provider_keys WHERE provider_id=? AND enabled=1').get(model.provider_id).c;
  if(!any)return LIFE.keyless(db,model.provider_id);
@@ -870,7 +875,13 @@ async function inference(req,res,b,client,format='chat'){const rid=id();const st
  /* rc.108 coding/agent Auto: tools present or Claude Code client =>
     weak/small/no-tool/context-short models excluded (ALLaM-2-7b class),
     quality-ordered. Manual exact choice untouched. */
- const codingAuto=(!exactIdEarly(b.model))&&(format==='messages'||(canon.tools&&canon.tools.length)
+ /* rc.117: claude-hub-auto is ALWAYS coding Auto, and a tiny gateway
+    probe (Claude's 1-token inference check, any format, no tools) must
+    go through the same proven gate — green on ALLaM proved nothing
+    about Claude coding. */
+ const codingAuto=(!exactIdEarly(b.model))&&(b.model==='claude-hub-auto'
+  ||((b.model||'').startsWith('auto:')&&(b.max_tokens||b.max_output_tokens||512)<=16)
+  ||format==='messages'||(canon.tools&&canon.tools.length)
   ||/claude|coding/i.test(String(client.client_id||'')+' '+String(client.profile||''))
   ||b.nika?.goal==='coding'||b.nika?.intent==='coding');
  if(codingAuto&&cands.length){

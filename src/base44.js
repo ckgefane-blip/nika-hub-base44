@@ -232,7 +232,8 @@ function liveData(db, port, setting) {
         apiKeyHint: prov && prov.keyHint ? prov.keyHint : null,
         baseUrl: prov ? prov.baseUrl : '',
         modality: H ? H.modalitiesOf(m).join('+') : (m.modality || 'chat'),
-        quality: num(m.quality), override: overrides[m.id] || null
+        quality: num(m.quality), override: overrides[m.id] || null,
+        upstreamId: m.upstream_id || null, capabilities: caps
       };
     });
   const modelById = Object.fromEntries(models.map(m => [m.id, m]));
@@ -539,6 +540,18 @@ function liveData(db, port, setting) {
     target: ch.modelIds.map(id => (modelById[id] && modelById[id].name) || id).join(' → ') || '—',
     on: !setJson('chain_disabled', []).includes(ch.name), chain: true, modelIds: ch.modelIds
   }));
+  /* rc.117: Auto label names ONLY a proven coding pick (proven-free +
+     coding-fit + tool-tested >=8k + terms + key). Queue active was
+     ALLaM — never label Auto with a weak/unproven queue entry. */
+  const provenAutoPick = (() => { try {
+    const S2 = require('./stage2'), FIT = require('./fit');
+    const cand = models.filter(m => m.effectiveCapacityClass === 'free'
+      && m.chatCapable && m.termsApproved && m.providerEnabled && m.apiKeySet
+      && S2.codingFit({ upstream_id: m.upstreamId || m.name, id: m.id, context_limit: m.context, capabilities: m.capabilities }, {}).ok
+      && FIT.toolTested({ capabilities: m.capabilities }, 8000).ok);
+    cand.sort((a, b) => (b.quality || 0) - (a.quality || 0));
+    return cand[0] ? (cand[0].upstreamId || cand[0].name) : null;
+  } catch { return null; } })();
   const routing = {
     master: set('advanced_routing') !== '0',
     features: Object.assign({ tasks: true, agents: true, priority: true, failover: true, queue: true },
@@ -548,11 +561,8 @@ function liveData(db, port, setting) {
     exhausted: set('routing_exhausted') || 'stop',
     taskRules: setJson('task_rules', []),
     agents, tiers, queue,
-    autoDisplay: (() => { const a = queueEntries.find(e => e.status === 'active');
-      const name = a ? ((modelById[a.model_id] || {}).name || a.upstream_id || a.display_name || a.model_id) : null;
-      return name ? 'NIKA Hub Auto \u00b7 ' + name : 'NIKA Hub Auto'; })(),
-    activeModel: (() => { const a = queueEntries.find(e => e.status === 'active');
-      return a ? ((modelById[a.model_id] || {}).name || a.upstream_id || a.model_id) : null; })(),
+    autoDisplay: provenAutoPick ? 'NIKA Hub Auto \u00b7 ' + provenAutoPick : 'NIKA Hub Auto',
+    activeModel: provenAutoPick,
     failover: {
       attempts: Math.min(5, Math.max(1, num(set('max_attempts')) || 3)),
       attemptsReal: num(set('max_attempts')),
@@ -679,8 +689,8 @@ function liveData(db, port, setting) {
   const localModel = models.find(m => m.capacityClass === 'local');
   const aliases = [
     { alias: 'auto:free-first',
-      target: activeEntry ? ((modelById[activeEntry.model_id] || {}).name || activeEntry.model_id) : '—',
-      why: 'Free first, then limited-time paid, then paid within your $' + ceiling + ' ceiling. Active model is first in the live queue.' },
+      target: provenAutoPick || '— (no proven coding model yet)',
+      why: 'Proven-free, coding-fit, tool-tested models only. Run Test free models for coding if none is proven yet.' },
     { alias: 'auto:best', target: bestModel ? bestModel.name : '—',
       why: 'Highest quality eligible model under the same ceiling and classification rules.' },
     { alias: 'auto:private', target: localModel ? localModel.name : '—',
