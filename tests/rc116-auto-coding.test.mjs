@@ -5,7 +5,7 @@ let r=S2.filterCoding([allam],{needTokens:12000});assert.equal(r.list.length,0,'
 const srv=fs.readFileSync('src/server.js','utf8');
 assert.match(srv,/format==='messages'\|\|\(canon\.tools/,'Claude messages = coding Auto');
 assert.match(srv,/effectiveClass\(m\)==='free'&&FIT\.toolTested\(m,8000\)/,'proven free + tool tested 8k');
-assert.match(srv,/codingFit\(x\.model,\{\}\)\.ok&&FIT\.toolTested/,'label actual coding pick only');
+assert.match(srv,/S2\.codingFit\(m,\{\}\)\.ok&&FIT\.toolTested\(m,8000\)/,'label actual coding pick only');
 assert.doesNotMatch(srv,/ierr\(res,429,'quota_exhausted'/,'no retryable 429 final');
 assert.doesNotMatch(srv,/ierr\(res,502,'provider_failure'/,'no retryable 502 final');
 assert.match(srv,/Non-retryable: wait for reset/);
